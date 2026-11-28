@@ -139,6 +139,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     private var mTempShowHiddenHandler = Handler()
     private var mCurrAsyncTask: GetMediaAsynctask? = null
     private val mMediaRequestId = AtomicInteger(0)
+    private val mMediaRequestLock = Any()
     private var mZoomListener: MyRecyclerView.MyZoomListener? = null
 
     private var mStoredAnimateGifs = true
@@ -679,27 +680,38 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     }
 
     private fun cancelActiveMediaFetch() {
-        mMediaRequestId.incrementAndGet()
-        mCurrAsyncTask?.stopFetching()
-        mCurrAsyncTask = null
-        mIsGettingMedia = false
+        synchronized(mMediaRequestLock) {
+            mMediaRequestId.incrementAndGet()
+            mCurrAsyncTask?.stopFetching()
+            mCurrAsyncTask = null
+            mIsGettingMedia = false
+        }
     }
 
     private fun getMedia() {
-        if (mIsGettingMedia) {
-            return
+        val requestId: Int
+        val shouldLoadCached: Boolean
+        synchronized(mMediaRequestLock) {
+            if (mIsGettingMedia) {
+                return
+            }
+
+            requestId = mMediaRequestId.incrementAndGet()
+            mIsGettingMedia = true
+            shouldLoadCached = !mLoadedInitialPhotos
+            mLoadedInitialPhotos = true
+            if (!shouldLoadCached) {
+                startAsyncTask(requestId)
+                return
+            }
         }
 
-        val requestId = mMediaRequestId.incrementAndGet()
-        mIsGettingMedia = true
-        if (mLoadedInitialPhotos) {
-            startAsyncTask(requestId)
-        } else {
-            getCachedMedia(
-                mPath,
-                mIsGetVideoIntent && !mIsGetImageIntent,
-                mIsGetImageIntent && !mIsGetVideoIntent
-            ) {
+        getCachedMedia(
+            mPath,
+            mIsGetVideoIntent && !mIsGetImageIntent,
+            mIsGetImageIntent && !mIsGetVideoIntent
+        ) {
+            synchronized(mMediaRequestLock) {
                 if (requestId != mMediaRequestId.get()) {
                     return@getCachedMedia
                 }
@@ -714,8 +726,6 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
                 startAsyncTask(requestId)
             }
         }
-
-        mLoadedInitialPhotos = true
     }
 
     private fun startAsyncTask(requestId: Int) {
@@ -726,17 +736,28 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             isPickImage = mIsGetImageIntent && !mIsGetVideoIntent,
             isPickVideo = mIsGetVideoIntent && !mIsGetImageIntent,
             showAll = mShowAll
-        ) {
+        ) { newMedia ->
             ensureBackgroundThread {
-                if (requestId != mMediaRequestId.get()) {
-                    return@ensureBackgroundThread
+                val oldMedia: ArrayList<ThumbnailItem>
+    
+                // Solo el chequeo del id y los cambios de estado van dentro del lock
+                synchronized(mMediaRequestLock) {
+                    if (requestId != mMediaRequestId.get()) {
+                        return@ensureBackgroundThread
+                    }
+    
+                    mCurrAsyncTask = null
+                    oldMedia = mMedia.clone() as ArrayList<ThumbnailItem>
+    
+                    try {
+                        gotMedia(newMedia, false)
+                    } catch (e: Exception) {
+                        return@ensureBackgroundThread
+                    }
                 }
-                mCurrAsyncTask = null
-                val oldMedia = mMedia.clone() as ArrayList<ThumbnailItem>
-                val newMedia = it
+    
+                // La limpieza de caché (trabajo pesado en la base de datos) va fuera del lock
                 try {
-                    gotMedia(newMedia, false)
-
                     // remove cached files that are no longer valid for whatever reason
                     val newPaths = newMedia.mapNotNull { it as? Medium }.map { it.path }
                     oldMedia
