@@ -952,7 +952,7 @@ fun Context.getCachedMedia(
                     foldersToAdd.add(it.absolutePath)
                 }
             }
-            foldersToScan.addAll(foldersToAdd)
+            foldersToScan.addAll(foldersToAdd.filterNot { config.isFolderProtected(it) })
         }
 
         val shouldShowHidden = config.shouldShowHidden
