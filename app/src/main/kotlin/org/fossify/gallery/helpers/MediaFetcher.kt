@@ -108,18 +108,23 @@ class MediaFetcher(val context: Context) {
             null
         }
 
-        val media = ArrayList<Medium>()
+        val mediaByPath = LinkedHashMap<String, Medium>()
         folders.forEach { folder ->
             if (shouldStop) {
-                return media
+                return ArrayList(mediaByPath.values)
             }
             val newMedia = getFilesFrom(
                 folder, isPickImage, isPickVideo, getProperDateTaken, getProperLastModified, getProperFileSize,
                 favoritePaths, getVideoDurations, lastModifieds, dateTakens.clone() as HashMap<String, Long>, android11Files
             )
-            media.addAll(newMedia)
+            newMedia.forEach { medium ->
+                val existing = mediaByPath[medium.path]
+                if (existing == null || (existing.isImage() && medium.isPortrait())) {
+                    mediaByPath[medium.path] = medium
+                }
+            }
         }
-        return media
+        return ArrayList(mediaByPath.values)
     }
 
     fun getFoldersToScan(): ArrayList<String> {
