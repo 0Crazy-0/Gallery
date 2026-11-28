@@ -53,5 +53,13 @@
             android:paddingBottom="@dimen/activity_margin"
             android:text="@string/use_for_this_folder" />
 
+        <org.fossify.commons.views.MyAppCompatCheckbox
+            android:id="@+id/change_view_type_dialog_include_subfolders"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="@dimen/activity_margin"
+            android:paddingBottom="@dimen/activity_margin"
+            android:text="@string/include_subfolders" />
+
     </LinearLayout>
 </ScrollView>

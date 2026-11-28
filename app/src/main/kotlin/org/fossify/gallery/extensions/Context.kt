@@ -929,6 +929,8 @@ fun Context.getCachedMedia(
         val mediaFetcher = MediaFetcher(this)
         val foldersToScan = if (path.isEmpty()) {
             mediaFetcher.getFoldersToScan()
+        } else if (config.getFolderIncludeSubfolders(path)) {
+            mediaFetcher.getSubfoldersToScan(path)
         } else {
             arrayListOf(path)
         }
@@ -950,11 +952,11 @@ fun Context.getCachedMedia(
                     foldersToAdd.add(it.absolutePath)
                 }
             }
-            foldersToScan.addAll(foldersToAdd)
+            foldersToScan.addAll(foldersToAdd.filterNot { config.isFolderProtected(it) })
         }
 
         val shouldShowHidden = config.shouldShowHidden
-        foldersToScan.filter { path.isNotEmpty() || !config.isFolderProtected(it) }.forEach {
+        foldersToScan.distinct().filter { path.isNotEmpty() || !config.isFolderProtected(it) }.forEach {
             try {
                 val currMedia = mediaDB.getMediaFromPath(it)
                 media.addAll(currMedia)

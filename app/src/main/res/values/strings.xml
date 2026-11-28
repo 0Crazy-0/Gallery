@@ -150,6 +150,7 @@
 
     <!-- View types -->
     <string name="group_direct_subfolders">Group direct subfolders</string>
+    <string name="include_subfolders">Include subfolders</string>
 
     <!-- Grouping at media thumbnails -->
     <string name="group_by">Group by</string>

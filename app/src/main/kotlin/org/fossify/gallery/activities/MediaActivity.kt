@@ -36,6 +36,7 @@ import org.fossify.commons.extensions.hideKeyboard
 import org.fossify.commons.extensions.isExternalStorageManager
 import org.fossify.commons.extensions.isGone
 import org.fossify.commons.extensions.isMediaFile
+import org.fossify.commons.extensions.isPathOnOTG
 import org.fossify.commons.extensions.isVideoFast
 import org.fossify.commons.extensions.isVisible
 import org.fossify.commons.extensions.recycleBinPath
@@ -87,6 +88,7 @@ import org.fossify.gallery.extensions.showRestoreConfirmationDialog
 import org.fossify.gallery.extensions.tryDeleteFileDirItem
 import org.fossify.gallery.extensions.updateWidgets
 import org.fossify.gallery.helpers.DIRECTORY
+import org.fossify.gallery.helpers.DIRECTORY_PATH
 import org.fossify.gallery.helpers.GET_ANY_INTENT
 import org.fossify.gallery.helpers.GET_IMAGE_INTENT
 import org.fossify.gallery.helpers.GET_VIDEO_INTENT
@@ -97,6 +99,7 @@ import org.fossify.gallery.helpers.MediaFetcher
 import org.fossify.gallery.helpers.PATH
 import org.fossify.gallery.helpers.PICKED_PATHS
 import org.fossify.gallery.helpers.RECYCLE_BIN
+import org.fossify.gallery.helpers.RESULT_OPEN_SUBFOLDERS
 import org.fossify.gallery.helpers.SET_WALLPAPER_INTENT
 import org.fossify.gallery.helpers.SHOW_ALL
 import org.fossify.gallery.helpers.SHOW_FAVORITES
@@ -112,6 +115,7 @@ import org.fossify.gallery.models.ThumbnailItem
 import org.fossify.gallery.models.ThumbnailSection
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicInteger
 
 class MediaActivity : SimpleActivity(), MediaOperationsListener {
     override var isSearchBarEnabled = true
@@ -134,6 +138,8 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     private var mLastMediaHandler = Handler()
     private var mTempShowHiddenHandler = Handler()
     private var mCurrAsyncTask: GetMediaAsynctask? = null
+    private val mMediaRequestId = AtomicInteger(0)
+    private val mMediaRequestLock = Any()
     private var mZoomListener: MyRecyclerView.MyZoomListener? = null
 
     private var mStoredAnimateGifs = true
@@ -407,6 +413,9 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
                 putExtra(PATH, item.path)
                 putExtra(SHOW_ALL, mShowAll)
                 putExtra(SLIDESHOW_START_ON_ENTER, true)
+                if (!mShowAll && config.getFolderIncludeSubfolders(mPath)) {
+                    putExtra(DIRECTORY_PATH, mPath)
+                }
                 startActivity(this)
             }
         }
@@ -623,11 +632,29 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     }
 
     private fun changeViewType() {
+        val wasIncludeSubfolders = config.getFolderIncludeSubfolders(mPath)
         ChangeViewTypeDialog(this, false, mPath) {
+            val isIncludeSubfolders = config.getFolderIncludeSubfolders(mPath)
+            val hasSubdirectories = !mShowAll && !isPathOnOTG(mPath) &&
+                (File(mPath).listFiles()?.any { it.isDirectory && !it.name.startsWith(".") } == true)
+            if (wasIncludeSubfolders && !isIncludeSubfolders && config.groupDirectSubfolders && hasSubdirectories && !isTaskRoot) {
+                setResult(RESULT_OPEN_SUBFOLDERS, Intent().putExtra(DIRECTORY_PATH, mPath))
+                finish()
+                return@ChangeViewTypeDialog
+            }
+
             refreshMenuItems()
             setupLayoutManager()
             binding.mediaGrid.adapter = null
-            setupAdapter()
+            if (wasIncludeSubfolders != isIncludeSubfolders) {
+                if (mIsGettingMedia || mCurrAsyncTask != null) {
+                    cancelActiveMediaFetch()
+                }
+                mLoadedInitialPhotos = false
+                getMedia()
+            } else {
+                setupAdapter()
+            }
         }
     }
 
@@ -652,20 +679,43 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         }
     }
 
+    private fun cancelActiveMediaFetch() {
+        synchronized(mMediaRequestLock) {
+            mMediaRequestId.incrementAndGet()
+            mCurrAsyncTask?.stopFetching()
+            mCurrAsyncTask = null
+            mIsGettingMedia = false
+        }
+    }
+
     private fun getMedia() {
-        if (mIsGettingMedia) {
-            return
+        val requestId: Int
+        val shouldLoadCached: Boolean
+        synchronized(mMediaRequestLock) {
+            if (mIsGettingMedia) {
+                return
+            }
+
+            requestId = mMediaRequestId.incrementAndGet()
+            mIsGettingMedia = true
+            shouldLoadCached = !mLoadedInitialPhotos
+            mLoadedInitialPhotos = true
+            if (!shouldLoadCached) {
+                startAsyncTask(requestId)
+                return
+            }
         }
 
-        mIsGettingMedia = true
-        if (mLoadedInitialPhotos) {
-            startAsyncTask()
-        } else {
-            getCachedMedia(
-                mPath,
-                mIsGetVideoIntent && !mIsGetImageIntent,
-                mIsGetImageIntent && !mIsGetVideoIntent
-            ) {
+        getCachedMedia(
+            mPath,
+            mIsGetVideoIntent && !mIsGetImageIntent,
+            mIsGetImageIntent && !mIsGetVideoIntent
+        ) {
+            synchronized(mMediaRequestLock) {
+                if (requestId != mMediaRequestId.get()) {
+                    return@getCachedMedia
+                }
+
                 if (it.isEmpty()) {
                     runOnUiThread {
                         binding.mediaRefreshLayout.isRefreshing = true
@@ -673,14 +723,12 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
                 } else {
                     gotMedia(it, true)
                 }
-                startAsyncTask()
+                startAsyncTask(requestId)
             }
         }
-
-        mLoadedInitialPhotos = true
     }
 
-    private fun startAsyncTask() {
+    private fun startAsyncTask(requestId: Int) {
         mCurrAsyncTask?.stopFetching()
         mCurrAsyncTask = GetMediaAsynctask(
             context = applicationContext,
@@ -688,13 +736,28 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             isPickImage = mIsGetImageIntent && !mIsGetVideoIntent,
             isPickVideo = mIsGetVideoIntent && !mIsGetImageIntent,
             showAll = mShowAll
-        ) {
+        ) { newMedia ->
             ensureBackgroundThread {
-                val oldMedia = mMedia.clone() as ArrayList<ThumbnailItem>
-                val newMedia = it
+                val oldMedia: ArrayList<ThumbnailItem>
+    
+                // Solo el chequeo del id y los cambios de estado van dentro del lock
+                synchronized(mMediaRequestLock) {
+                    if (requestId != mMediaRequestId.get()) {
+                        return@ensureBackgroundThread
+                    }
+    
+                    mCurrAsyncTask = null
+                    oldMedia = mMedia.clone() as ArrayList<ThumbnailItem>
+    
+                    try {
+                        gotMedia(newMedia, false)
+                    } catch (e: Exception) {
+                        return@ensureBackgroundThread
+                    }
+                }
+    
+                // La limpieza de caché (trabajo pesado en la base de datos) va fuera del lock
                 try {
-                    gotMedia(newMedia, false)
-
                     // remove cached files that are no longer valid for whatever reason
                     val newPaths = newMedia.mapNotNull { it as? Medium }.map { it.path }
                     oldMedia
@@ -987,6 +1050,9 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             putExtra(SHOW_FAVORITES, mPath == FAVORITES)
             putExtra(SHOW_RECYCLE_BIN, mPath == RECYCLE_BIN)
             putExtra(IS_FROM_GALLERY, true)
+            if (!mShowAll && config.getFolderIncludeSubfolders(mPath)) {
+                putExtra(DIRECTORY_PATH, mPath)
+            }
             startActivity(this)
         }
     }

@@ -81,6 +81,52 @@ class MediaFetcher(val context: Context) {
         return curMedia
     }
 
+    fun getSubfoldersToScan(rootPath: String): ArrayList<String> {
+        val normalizedRoot = rootPath.trimEnd('/')
+        val subfolderPrefix = "$normalizedRoot/"
+        val matchingFolders = getFoldersToScan().filter { folder ->
+            (folder.equals(normalizedRoot, ignoreCase = true) || folder.startsWith(subfolderPrefix, ignoreCase = true)) &&
+                (folder.equals(normalizedRoot, ignoreCase = true) || !context.config.isFolderProtected(folder))
+        }
+
+        val result = ArrayList<String>(matchingFolders.size + 1)
+        if (matchingFolders.none { it.equals(normalizedRoot, ignoreCase = true) }) {
+            result.add(normalizedRoot)
+        }
+        result.addAll(matchingFolders)
+        return result
+    }
+
+    fun getFilesFromFolders(
+        folders: List<String>, isPickImage: Boolean, isPickVideo: Boolean, getProperDateTaken: Boolean, getProperLastModified: Boolean,
+        getProperFileSize: Boolean, favoritePaths: ArrayList<String>, getVideoDurations: Boolean,
+        lastModifieds: HashMap<String, Long>, dateTakens: HashMap<String, Long>
+    ): ArrayList<Medium> {
+        val android11Files = if (isRPlus() && !isExternalStorageManager()) {
+            getAndroid11FolderMedia(isPickImage, isPickVideo, favoritePaths, false, getProperDateTaken, dateTakens.clone() as HashMap<String, Long>)
+        } else {
+            null
+        }
+
+        val mediaByPath = LinkedHashMap<String, Medium>()
+        folders.forEach { folder ->
+            if (shouldStop) {
+                return ArrayList(mediaByPath.values)
+            }
+            val newMedia = getFilesFrom(
+                folder, isPickImage, isPickVideo, getProperDateTaken, getProperLastModified, getProperFileSize,
+                favoritePaths, getVideoDurations, lastModifieds, dateTakens.clone() as HashMap<String, Long>, android11Files
+            )
+            newMedia.forEach { medium ->
+                val existing = mediaByPath[medium.path]
+                if (existing == null || (existing.isImage() && medium.isPortrait())) {
+                    mediaByPath[medium.path] = medium
+                }
+            }
+        }
+        return ArrayList(mediaByPath.values)
+    }
+
     fun getFoldersToScan(): ArrayList<String> {
         return try {
             val OTGPath = context.config.OTGPath
@@ -325,7 +371,7 @@ class MediaFetcher(val context: Context) {
             val isSvg = if (isImage || isVideo || isGif || isRaw) false else path.isSvg()
 
             if (!isImage && !isVideo && !isGif && !isRaw && !isSvg) {
-                if (showPortraits && file.name.startsWith("img_", true) && file.isDirectory) {
+                if (showPortraits && file.name.startsWith("img_", true) && file.isDirectory && !config.isFolderProtected(path)) {
                     val portraitFiles = file.listFiles() ?: continue
                     val cover = portraitFiles.firstOrNull { it.name.contains("cover", true) } ?: portraitFiles.firstOrNull()
                     if (cover != null && !files.contains(cover)) {

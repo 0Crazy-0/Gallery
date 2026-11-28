@@ -6,6 +6,7 @@ import android.os.Environment
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import org.fossify.commons.helpers.BaseConfig
+import org.fossify.commons.helpers.FAVORITES
 import org.fossify.commons.helpers.PROTECTION_PATTERN
 import org.fossify.commons.helpers.SORT_BY_DATE_MODIFIED
 import org.fossify.commons.helpers.SORT_DESCENDING
@@ -61,6 +62,24 @@ class Config(context: Context) : BaseConfig(context) {
     }
 
     fun hasCustomViewType(path: String) = prefs.contains(VIEW_TYPE_PREFIX + path.lowercase(Locale.getDefault()))
+
+    fun saveFolderIncludeSubfolders(path: String, include: Boolean) {
+        if (path.isNotEmpty() && path != SHOW_ALL && path != FAVORITES && path != RECYCLE_BIN) {
+            val key = INCLUDE_SUBFOLDERS_PREFIX + path.lowercase(Locale.getDefault())
+            if (include) {
+                prefs.edit().putBoolean(key, true).apply()
+            } else {
+                prefs.edit().remove(key).apply()
+            }
+        }
+    }
+
+    fun getFolderIncludeSubfolders(path: String): Boolean {
+        if (path.isEmpty() || path == SHOW_ALL || path == FAVORITES || path == RECYCLE_BIN) {
+            return false
+        }
+        return prefs.getBoolean(INCLUDE_SUBFOLDERS_PREFIX + path.lowercase(Locale.getDefault()), false)
+    }
 
     var wasHideFolderTooltipShown: Boolean
         get() = prefs.getBoolean(HIDE_FOLDER_TOOLTIP_SHOWN, false)
