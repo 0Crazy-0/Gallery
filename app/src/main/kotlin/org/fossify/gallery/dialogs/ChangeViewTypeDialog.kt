@@ -3,17 +3,28 @@ package org.fossify.gallery.dialogs
 import org.fossify.commons.activities.BaseSimpleActivity
 import org.fossify.commons.extensions.beVisibleIf
 import org.fossify.commons.extensions.getAlertDialogBuilder
+import org.fossify.commons.extensions.isPathOnOTG
 import org.fossify.commons.extensions.setupDialogStuff
+import org.fossify.commons.helpers.FAVORITES
 import org.fossify.commons.helpers.VIEW_TYPE_GRID
 import org.fossify.commons.helpers.VIEW_TYPE_LIST
 import org.fossify.gallery.databinding.DialogChangeViewTypeBinding
 import org.fossify.gallery.extensions.config
+import org.fossify.gallery.helpers.RECYCLE_BIN
 import org.fossify.gallery.helpers.SHOW_ALL
+import java.io.File
 
 class ChangeViewTypeDialog(val activity: BaseSimpleActivity, val fromFoldersView: Boolean, val path: String = "", val callback: () -> Unit) {
     private val binding = DialogChangeViewTypeBinding.inflate(activity.layoutInflater)
     private var config = activity.config
     private var pathToUse = if (path.isEmpty()) SHOW_ALL else path
+    private val isValidFolderPath = path.isNotEmpty() && path != SHOW_ALL && path != FAVORITES && path != RECYCLE_BIN
+    private val hasSubdirectories = !fromFoldersView && isValidFolderPath && !activity.isPathOnOTG(path) &&
+        (File(path).listFiles()?.any { it.isDirectory && !it.name.startsWith(".") } == true)
+    private val canIncludeSubfolders = isValidFolderPath && (
+        (fromFoldersView && config.groupDirectSubfolders) ||
+            (!fromFoldersView && (config.getFolderIncludeSubfolders(pathToUse) || (config.groupDirectSubfolders && hasSubdirectories)))
+        )
 
     init {
         binding.apply {
@@ -42,6 +53,11 @@ class ChangeViewTypeDialog(val activity: BaseSimpleActivity, val fromFoldersView
                 beVisibleIf(!fromFoldersView)
                 isChecked = config.hasCustomViewType(pathToUse)
             }
+
+            changeViewTypeDialogIncludeSubfolders.apply {
+                beVisibleIf(canIncludeSubfolders)
+                isChecked = canIncludeSubfolders && config.getFolderIncludeSubfolders(pathToUse)
+            }
         }
 
         activity.getAlertDialogBuilder()
@@ -69,6 +85,10 @@ class ChangeViewTypeDialog(val activity: BaseSimpleActivity, val fromFoldersView
                 config.removeFolderViewType(pathToUse)
                 config.viewTypeFiles = viewType
             }
+        }
+
+        if (canIncludeSubfolders) {
+            config.saveFolderIncludeSubfolders(pathToUse, binding.changeViewTypeDialogIncludeSubfolders.isChecked)
         }
 
 

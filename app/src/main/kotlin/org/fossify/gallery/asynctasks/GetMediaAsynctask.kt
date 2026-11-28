@@ -39,16 +39,21 @@ class GetMediaAsynctask(
 
         val media = if (showAll) {
             val foldersToScan = mediaFetcher.getFoldersToScan().filter { it != RECYCLE_BIN && it != FAVORITES && !context.config.isFolderProtected(it) }
-            val media = ArrayList<Medium>()
-            foldersToScan.forEach {
-                val newMedia = mediaFetcher.getFilesFrom(
-                    it, isPickImage, isPickVideo, getProperDateTaken, getProperLastModified, getProperFileSize,
-                    favoritePaths, getVideoDurations, lastModifieds, dateTakens.clone() as HashMap<String, Long>, null
-                )
-                media.addAll(newMedia)
-            }
+            val media = mediaFetcher.getFilesFromFolders(
+                foldersToScan, isPickImage, isPickVideo, getProperDateTaken, getProperLastModified, getProperFileSize,
+                favoritePaths, getVideoDurations, lastModifieds, dateTakens
+            )
 
             mediaFetcher.sortMedia(media, context.config.getFolderSorting(SHOW_ALL))
+            media
+        } else if (context.config.getFolderIncludeSubfolders(mPath)) {
+            val foldersToScan = mediaFetcher.getSubfoldersToScan(mPath)
+            val media = mediaFetcher.getFilesFromFolders(
+                foldersToScan, isPickImage, isPickVideo, getProperDateTaken, getProperLastModified, getProperFileSize,
+                favoritePaths, getVideoDurations, lastModifieds, dateTakens
+            )
+
+            mediaFetcher.sortMedia(media, folderSorting)
             media
         } else {
             mediaFetcher.getFilesFrom(

@@ -114,6 +114,7 @@ import org.fossify.gallery.extensions.tryDeleteFileDirItem
 import org.fossify.gallery.extensions.updateDBDirectory
 import org.fossify.gallery.extensions.updateWidgets
 import org.fossify.gallery.helpers.DIRECTORY
+import org.fossify.gallery.helpers.DIRECTORY_PATH
 import org.fossify.gallery.helpers.GET_ANY_INTENT
 import org.fossify.gallery.helpers.GET_IMAGE_INTENT
 import org.fossify.gallery.helpers.GET_VIDEO_INTENT
@@ -128,6 +129,7 @@ import org.fossify.gallery.helpers.MONTH_MILLISECONDS
 import org.fossify.gallery.helpers.MediaFetcher
 import org.fossify.gallery.helpers.PICKED_PATHS
 import org.fossify.gallery.helpers.RECYCLE_BIN
+import org.fossify.gallery.helpers.RESULT_OPEN_SUBFOLDERS
 import org.fossify.gallery.helpers.SET_WALLPAPER_INTENT
 import org.fossify.gallery.helpers.SHOW_ALL
 import org.fossify.gallery.helpers.SHOW_TEMP_HIDDEN_DURATION
@@ -180,6 +182,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
     // used at "Group direct subfolders" for navigating Up with the back button
     private var mOpenedSubfolders = arrayListOf("")
+    private var mShouldRefreshDirsOnStop = false
 
     private var mDateFormat = ""
     private var mTimeFormat = ""
@@ -362,6 +365,12 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     override fun onStop() {
         super.onStop()
 
+        if (mShouldRefreshDirsOnStop) {
+            mShouldRefreshDirsOnStop = false
+            setupLayoutManager()
+            setupAdapter(mDirs, forceRecreate = true)
+        }
+
         if (config.temporarilyShowHidden || config.tempSkipDeleteConfirmation || config.temporarilyShowExcluded) {
             mTempShowHiddenHandler.postDelayed({
                 config.temporarilyShowHidden = false
@@ -413,6 +422,22 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, resultData: Intent?) {
+        if (resultCode == RESULT_OPEN_SUBFOLDERS && resultData != null) {
+            mShouldRefreshDirsOnStop = false
+            val pathToOpen = resultData.getStringExtra(DIRECTORY_PATH).orEmpty()
+            if (pathToOpen.isNotEmpty() && config.groupDirectSubfolders) {
+                if (!mCurrentPathPrefix.equals(pathToOpen, ignoreCase = true)) {
+                    mCurrentPathPrefix = pathToOpen
+                    if (!mOpenedSubfolders.lastOrNull().equals(pathToOpen, ignoreCase = true)) {
+                        mOpenedSubfolders.add(pathToOpen)
+                    }
+                    setupAdapter(mDirs, forceRecreate = true)
+                }
+            }
+            super.onActivityResult(requestCode, resultCode, resultData)
+            return
+        }
+
         if (resultCode == RESULT_OK) {
             if (requestCode == PICK_MEDIA && resultData != null) {
                 val resultIntent = Intent()
@@ -688,11 +713,27 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     }
 
     private fun changeViewType() {
-        ChangeViewTypeDialog(this, true) {
-            refreshMenuItems()
-            setupLayoutManager()
-            binding.directoriesGrid.adapter = null
-            setupAdapter(getRecyclerAdapter()?.dirs ?: mDirs)
+        val currentPath = mCurrentPathPrefix
+        ChangeViewTypeDialog(this, true, currentPath) {
+            if (currentPath.isNotEmpty() && config.getFolderIncludeSubfolders(currentPath) && currentPath != config.tempFolderPath) {
+                if (mOpenedSubfolders.size > 1) {
+                    mOpenedSubfolders.removeAt(mOpenedSubfolders.lastIndex)
+                }
+                mCurrentPathPrefix = mOpenedSubfolders.last()
+                mShouldRefreshDirsOnStop = true
+                itemClicked(currentPath)
+            } else {
+                refreshMenuItems()
+                setupLayoutManager()
+                binding.directoriesGrid.adapter = null
+                if (!config.groupDirectSubfolders && mCurrentPathPrefix.isNotEmpty()) {
+                    mOpenedSubfolders = arrayListOf("")
+                    mCurrentPathPrefix = ""
+                    setupAdapter(mDirs)
+                } else {
+                    setupAdapter(getRecyclerAdapter()?.dirs ?: mDirs)
+                }
+            }
         }
     }
 
@@ -1500,7 +1541,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             ) {
                 val clickedDir = it as Directory
                 val path = clickedDir.path
-                if (clickedDir.subfoldersCount == 1 || !config.groupDirectSubfolders) {
+                if (config.getFolderIncludeSubfolders(path) || clickedDir.subfoldersCount == 1 || !config.groupDirectSubfolders) {
                     if (path != config.tempFolderPath) {
                         itemClicked(path)
                     }

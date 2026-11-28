@@ -6,6 +6,7 @@ import org.fossify.commons.helpers.*
 const val DIRECTORY_SORT_ORDER = "directory_sort_order"
 const val GROUP_FOLDER_PREFIX = "group_folder_"
 const val VIEW_TYPE_PREFIX = "view_type_folder_"
+const val INCLUDE_SUBFOLDERS_PREFIX = "include_subfolders_folder_"
 const val SHOW_HIDDEN_MEDIA = "show_hidden_media"
 const val TEMPORARILY_SHOW_HIDDEN = "temporarily_show_hidden"
 const val TEMPORARILY_SHOW_EXCLUDED = "temporarily_show_excluded"
@@ -160,6 +161,8 @@ const val PICKED_PATHS = "picked_paths"
 const val SHOULD_INIT_FRAGMENT = "should_init_fragment"
 const val PORTRAIT_PATH = "portrait_path"
 const val SKIP_AUTHENTICATION = "skip_authentication"
+const val DIRECTORY_PATH = "directory_path"
+const val RESULT_OPEN_SUBFOLDERS = 1001
 
 // editor
 const val TEMP_FOLDER_NAME = "images"

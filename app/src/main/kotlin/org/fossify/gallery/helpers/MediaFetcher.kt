@@ -81,6 +81,47 @@ class MediaFetcher(val context: Context) {
         return curMedia
     }
 
+    fun getSubfoldersToScan(rootPath: String): ArrayList<String> {
+        val normalizedRoot = rootPath.trimEnd('/')
+        val subfolderPrefix = "$normalizedRoot/"
+        val matchingFolders = getFoldersToScan().filter { folder ->
+            (folder.equals(normalizedRoot, ignoreCase = true) || folder.startsWith(subfolderPrefix, ignoreCase = true)) &&
+                (folder.equals(normalizedRoot, ignoreCase = true) || !context.config.isFolderProtected(folder))
+        }
+
+        val result = ArrayList<String>(matchingFolders.size + 1)
+        if (matchingFolders.none { it.equals(normalizedRoot, ignoreCase = true) }) {
+            result.add(normalizedRoot)
+        }
+        result.addAll(matchingFolders)
+        return result
+    }
+
+    fun getFilesFromFolders(
+        folders: List<String>, isPickImage: Boolean, isPickVideo: Boolean, getProperDateTaken: Boolean, getProperLastModified: Boolean,
+        getProperFileSize: Boolean, favoritePaths: ArrayList<String>, getVideoDurations: Boolean,
+        lastModifieds: HashMap<String, Long>, dateTakens: HashMap<String, Long>
+    ): ArrayList<Medium> {
+        val android11Files = if (isRPlus() && !isExternalStorageManager()) {
+            getAndroid11FolderMedia(isPickImage, isPickVideo, favoritePaths, false, getProperDateTaken, dateTakens.clone() as HashMap<String, Long>)
+        } else {
+            null
+        }
+
+        val media = ArrayList<Medium>()
+        folders.forEach { folder ->
+            if (shouldStop) {
+                return media
+            }
+            val newMedia = getFilesFrom(
+                folder, isPickImage, isPickVideo, getProperDateTaken, getProperLastModified, getProperFileSize,
+                favoritePaths, getVideoDurations, lastModifieds, dateTakens.clone() as HashMap<String, Long>, android11Files
+            )
+            media.addAll(newMedia)
+        }
+        return media
+    }
+
     fun getFoldersToScan(): ArrayList<String> {
         return try {
             val OTGPath = context.config.OTGPath

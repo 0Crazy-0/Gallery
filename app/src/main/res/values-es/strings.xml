@@ -126,6 +126,7 @@
     <string name="slideshow_ended">La presentación de diapositivas terminó</string>
     <string name="no_media_for_slideshow">No se han encontrado medios para la presentación de diapositivas</string>
     <string name="group_direct_subfolders">Agrupar subcarpetas directas</string>
+    <string name="include_subfolders">Incluir subcarpetas</string>
     <string name="group_by">Agrupar por</string>
     <string name="do_not_group_files">No agrupar</string>
     <string name="by_folder">Carpeta</string>
