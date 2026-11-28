@@ -412,6 +412,9 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
                 putExtra(PATH, item.path)
                 putExtra(SHOW_ALL, mShowAll)
                 putExtra(SLIDESHOW_START_ON_ENTER, true)
+                if (!mShowAll && config.getFolderIncludeSubfolders(mPath)) {
+                    putExtra(DIRECTORY_PATH, mPath)
+                }
                 startActivity(this)
             }
         }
