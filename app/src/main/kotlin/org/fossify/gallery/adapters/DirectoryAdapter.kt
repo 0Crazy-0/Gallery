@@ -188,6 +188,8 @@ class DirectoryAdapter(
             findItem(R.id.cab_empty_disable_recycle_bin).isVisible = isOneItemSelected && selectedPaths.first() == RECYCLE_BIN
 
             findItem(R.id.cab_create_shortcut).isVisible = isOneItemSelected
+            findItem(R.id.cab_remove_from_space)?.isVisible =
+                !config.isHomeSpaceActive() && listener != null
 
             checkHideBtnVisibility(this, selectedPaths)
             checkPinBtnVisibility(this, selectedPaths)
@@ -211,6 +213,7 @@ class DirectoryAdapter(
             R.id.cab_empty_disable_recycle_bin -> emptyAndDisableRecycleBin()
             R.id.cab_hide -> toggleFoldersVisibility(true)
             R.id.cab_unhide -> toggleFoldersVisibility(false)
+            R.id.cab_remove_from_space -> removeSelectedFoldersFromSpace()
             R.id.cab_exclude -> tryExcludeFolder()
             R.id.cab_lock -> tryLockFolder()
             R.id.cab_unlock -> unlockFolder()
@@ -498,6 +501,18 @@ class DirectoryAdapter(
             listener?.refreshItems()
             finishActMode()
         }
+    }
+
+    private fun removeSelectedFoldersFromSpace() {
+        val activeSpace = config.getActiveSpace() ?: return
+        val selectedPaths = getSelectedPaths()
+        if (selectedPaths.isEmpty()) {
+            return
+        }
+
+        config.removeFoldersFromSpace(activeSpace.id, selectedPaths)
+        finishActMode()
+        listener?.onSpaceFoldersChanged()
     }
 
     private fun tryLockFolder() {

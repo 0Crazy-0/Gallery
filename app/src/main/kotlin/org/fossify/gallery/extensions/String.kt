@@ -4,6 +4,7 @@ import android.os.Environment
 import org.fossify.commons.extensions.isExternalStorageManager
 import org.fossify.commons.helpers.NOMEDIA
 import org.fossify.commons.helpers.isRPlus
+import org.fossify.gallery.models.Space
 import java.io.File
 import java.io.IOException
 import java.util.Locale
@@ -106,4 +107,34 @@ fun String.isThisOrParentFolderHidden(): Boolean {
         }
     }
     return false
+}
+
+fun String.normalizeSpacePath(): String = if (length > 1) trimEnd('/') else this
+
+fun String.isPathInSpace(space: Space): Boolean {
+    return isPathInSpace(space.folders) && !isPathInSpace(space.excludedFolders.orEmpty())
+}
+
+fun String.isPathInSpace(spaceFolders: Collection<String>): Boolean {
+    if (isEmpty() || spaceFolders.isEmpty()) {
+        return false
+    }
+
+    val normalizedPath = normalizeSpacePath()
+    val distinctPath = getDistinctPath().normalizeSpacePath()
+    return spaceFolders.any { folder ->
+        matchesSpaceFolder(normalizedPath, folder.normalizeSpacePath()) ||
+            matchesSpaceFolder(distinctPath, folder.getDistinctPath().normalizeSpacePath())
+    }
+}
+
+private fun matchesSpaceFolder(candidatePath: String, spaceFolder: String): Boolean {
+    if (spaceFolder.isEmpty()) {
+        return false
+    }
+    if (spaceFolder == "/") {
+        return candidatePath.startsWith("/")
+    }
+    return candidatePath.equals(spaceFolder, ignoreCase = true) ||
+        "$candidatePath/".startsWith("$spaceFolder/", ignoreCase = true)
 }

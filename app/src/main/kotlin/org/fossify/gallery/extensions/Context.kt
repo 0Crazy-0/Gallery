@@ -834,6 +834,7 @@ fun Context.getCachedDirectories(
     getImagesOnly: Boolean = false,
     forceShowHidden: Boolean = false,
     forceShowExcluded: Boolean = false,
+    respectActiveSpace: Boolean = false,
     callback: (ArrayList<Directory>) -> Unit,
 ) {
     ensureBackgroundThread {
@@ -842,14 +843,23 @@ fun Context.getCachedDirectories(
         } catch (ignored: Exception) {
         }
 
+        val activeSpace = if (respectActiveSpace) config.getActiveSpace() else null
+        if (activeSpace != null && activeSpace.folders.isEmpty()) {
+            callback(ArrayList())
+            return@ensureBackgroundThread
+        }
+
         val directories = try {
             directoryDB.getAll() as ArrayList<Directory>
         } catch (e: Exception) {
             ArrayList()
         }
 
-        if (!config.showRecycleBinAtFolders) {
+        if (!config.showRecycleBinAtFolders || activeSpace != null) {
             directories.removeAll { it.isRecycleBin() }
+        }
+        if (activeSpace != null) {
+            directories.removeAll { it.areFavorites() }
         }
 
         val shouldShowHidden = config.shouldShowHidden || forceShowHidden
@@ -868,7 +878,8 @@ fun Context.getCachedDirectories(
         }
 
         var filteredDirectories = directories.filter {
-            it.path.shouldFolderBeVisible(
+            val matchesSpace = activeSpace == null || it.path.isPathInSpace(activeSpace)
+            matchesSpace && it.path.shouldFolderBeVisible(
                 excludedPaths = excludedPaths,
                 includedPaths = includedPaths,
                 showHidden = shouldShowHidden,
@@ -928,7 +939,7 @@ fun Context.getCachedMedia(
     ensureBackgroundThread {
         val mediaFetcher = MediaFetcher(this)
         val foldersToScan = if (path.isEmpty()) {
-            mediaFetcher.getFoldersToScan()
+            mediaFetcher.getFoldersToScan(respectActiveSpace = true)
         } else if (config.getFolderIncludeSubfolders(path)) {
             mediaFetcher.getSubfoldersToScan(path)
         } else {

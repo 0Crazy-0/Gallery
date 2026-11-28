@@ -12,9 +12,13 @@ import org.fossify.commons.helpers.SORT_BY_DATE_MODIFIED
 import org.fossify.commons.helpers.SORT_DESCENDING
 import org.fossify.commons.helpers.VIEW_TYPE_GRID
 import org.fossify.gallery.R
+import org.fossify.gallery.extensions.isPathInSpace
+import org.fossify.gallery.extensions.normalizeSpacePath
 import org.fossify.gallery.models.AlbumCover
+import org.fossify.gallery.models.Space
 import java.util.Arrays
 import java.util.Locale
+import java.util.UUID
 
 class Config(context: Context) : BaseConfig(context) {
     companion object {
@@ -621,4 +625,141 @@ class Config(context: Context) : BaseConfig(context) {
     var showPermissionRationale: Boolean
         get() = prefs.getBoolean(SHOW_PERMISSION_RATIONALE, false)
         set(showPermissionRationale) = prefs.edit().putBoolean(SHOW_PERMISSION_RATIONALE, showPermissionRationale).apply()
+
+    var spacesJson: String
+        get() = prefs.getString(SPACES, "") ?: ""
+        set(value) = prefs.edit().putString(SPACES, value).apply()
+
+    var activeSpaceId: String
+        get() = prefs.getString(ACTIVE_SPACE_ID, "") ?: ""
+        set(value) = prefs.edit().putString(ACTIVE_SPACE_ID, value).apply()
+
+    fun getSpaces(): ArrayList<Space> {
+        if (spacesJson.isEmpty()) {
+            return ArrayList()
+        }
+
+        return try {
+            val listType = object : TypeToken<List<Space>>() {}.type
+            Gson().fromJson<ArrayList<Space>>(spacesJson, listType) ?: ArrayList()
+        } catch (ignored: Exception) {
+            ArrayList()
+        }
+    }
+
+    fun saveSpaces(spaces: List<Space>) {
+        spacesJson = Gson().toJson(spaces)
+    }
+
+    fun getActiveSpace(): Space? {
+        val id = activeSpaceId
+        if (id.isEmpty()) {
+            return null
+        }
+
+        val space = getSpaces().firstOrNull { it.id == id }
+        if (space == null) {
+            activeSpaceId = ""
+        }
+        return space
+    }
+
+    fun isHomeSpaceActive(): Boolean = getActiveSpace() == null
+
+    fun createSpace(name: String): Space {
+        val spaces = getSpaces()
+        val newSpace = Space(
+            id = UUID.randomUUID().toString(),
+            name = name.trim()
+        )
+        spaces.add(newSpace)
+        saveSpaces(spaces)
+        activeSpaceId = newSpace.id
+        return newSpace
+    }
+
+    fun renameSpace(spaceId: String, newName: String) {
+        val spaces = getSpaces()
+        val index = spaces.indexOfFirst { it.id == spaceId }
+        if (index != -1) {
+            spaces[index] = spaces[index].copy(name = newName.trim())
+            saveSpaces(spaces)
+        }
+    }
+
+    fun deleteSpace(spaceId: String) {
+        val spaces = getSpaces()
+        val removed = spaces.removeAll { it.id == spaceId }
+        if (removed) {
+            saveSpaces(spaces)
+        }
+        if (activeSpaceId == spaceId) {
+            activeSpaceId = ""
+        }
+    }
+
+    fun addFolderToSpace(spaceId: String, folderPath: String): Boolean {
+        val normalized = folderPath.normalizeSpacePath()
+        val spaces = getSpaces()
+        val index = spaces.indexOfFirst { it.id == spaceId }
+        if (normalized.isEmpty() || index == -1) {
+            return false
+        }
+
+        val currentSpace = spaces[index]
+        val existingExcluded = currentSpace.excludedFolders.orEmpty()
+        val updatedExcluded = existingExcluded.filterNot {
+            it.isPathInSpace(listOf(normalized)) || normalized.isPathInSpace(listOf(it))
+        }.toCollection(ArrayList())
+
+        val alreadyIncluded = currentSpace.folders.any {
+            it.normalizeSpacePath().equals(normalized, ignoreCase = true)
+        }
+        if (alreadyIncluded && updatedExcluded.size == existingExcluded.size) {
+            return false
+        }
+
+        val updatedFolders = ArrayList(currentSpace.folders)
+        if (!alreadyIncluded) {
+            updatedFolders.add(normalized)
+        }
+        spaces[index] = currentSpace.copy(
+            folders = updatedFolders,
+            excludedFolders = updatedExcluded.ifEmpty { null }
+        )
+        saveSpaces(spaces)
+        return true
+    }
+
+    fun removeFoldersFromSpace(spaceId: String, folderPaths: Collection<String>) {
+        val targets = folderPaths.map { it.normalizeSpacePath() }.filter { it.isNotEmpty() }
+        val spaces = getSpaces()
+        val index = spaces.indexOfFirst { it.id == spaceId }
+        if (targets.isEmpty() || index == -1) {
+            return
+        }
+
+        val currentSpace = spaces[index]
+        val updatedFolders = currentSpace.folders.filterNot {
+            it.isPathInSpace(targets)
+        }.toCollection(ArrayList())
+
+        val updatedExcluded = currentSpace.excludedFolders.orEmpty()
+            .filter { it.isPathInSpace(updatedFolders) }
+            .toCollection(ArrayList())
+
+        targets.forEach { target ->
+            if (target.isPathInSpace(updatedFolders) &&
+                updatedExcluded.none { target.isPathInSpace(listOf(it)) }
+            ) {
+                updatedExcluded.add(target)
+            }
+        }
+
+        spaces[index] = currentSpace.copy(
+            folders = updatedFolders,
+            excludedFolders = updatedExcluded.ifEmpty { null }
+        )
+        saveSpaces(spaces)
+    }
 }

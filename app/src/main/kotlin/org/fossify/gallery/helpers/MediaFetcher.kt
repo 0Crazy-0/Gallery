@@ -127,9 +127,15 @@ class MediaFetcher(val context: Context) {
         return ArrayList(mediaByPath.values)
     }
 
-    fun getFoldersToScan(): ArrayList<String> {
+    fun getFoldersToScan(respectActiveSpace: Boolean = false): ArrayList<String> {
         return try {
-            val OTGPath = context.config.OTGPath
+            val config = context.config
+            val activeSpace = if (respectActiveSpace) config.getActiveSpace() else null
+            if (activeSpace != null && activeSpace.folders.isEmpty()) {
+                return ArrayList()
+            }
+
+            val OTGPath = config.OTGPath
             val folders = getLatestFileFolders()
             folders.addAll(arrayListOf(
                 Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM).toString(),
@@ -137,7 +143,11 @@ class MediaFetcher(val context: Context) {
                 Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES).toString()
             ).filter { context.getDoesFilePathExist(it, OTGPath) })
 
-            val filterMedia = context.config.filterMedia
+            if (activeSpace != null) {
+                folders.addAll(activeSpace.folders.filter { context.getDoesFilePathExist(it, OTGPath) })
+            }
+
+            val filterMedia = config.filterMedia
             val uri = Files.getContentUri("external")
             val projection = arrayOf(Images.Media.DATA)
             val selection = getSelectionQuery(filterMedia)
@@ -145,7 +155,6 @@ class MediaFetcher(val context: Context) {
             val cursor = context.contentResolver.query(uri, projection, selection, selectionArgs, null)
             folders.addAll(parseCursor(cursor!!))
 
-            val config = context.config
             val shouldShowHidden = config.shouldShowHidden
             val excludedPaths = if (config.temporarilyShowExcluded) {
                 HashSet()
@@ -174,7 +183,10 @@ class MediaFetcher(val context: Context) {
             }
 
             distinctPaths.filter {
-                it.shouldFolderBeVisible(excludedPaths, includedPaths, shouldShowHidden, folderNoMediaStatuses) { path, hasNoMedia ->
+                val matchesSpace = activeSpace == null || it.isPathInSpace(activeSpace)
+                matchesSpace && it.shouldFolderBeVisible(
+                    excludedPaths, includedPaths, shouldShowHidden, folderNoMediaStatuses
+                ) { path, hasNoMedia ->
                     folderNoMediaStatuses[path] = hasNoMedia
                 }
             }.toMutableList() as ArrayList<String>

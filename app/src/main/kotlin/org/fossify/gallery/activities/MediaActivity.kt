@@ -75,7 +75,6 @@ import org.fossify.gallery.extensions.getCachedMedia
 import org.fossify.gallery.extensions.getHumanizedFilename
 import org.fossify.gallery.extensions.isDownloadsFolder
 import org.fossify.gallery.extensions.launchAbout
-import org.fossify.gallery.extensions.launchCamera
 import org.fossify.gallery.extensions.launchSettings
 import org.fossify.gallery.extensions.launchGesturePlayer
 import org.fossify.gallery.extensions.mediaDB
@@ -107,6 +106,7 @@ import org.fossify.gallery.helpers.SHOW_RECYCLE_BIN
 import org.fossify.gallery.helpers.SHOW_TEMP_HIDDEN_DURATION
 import org.fossify.gallery.helpers.SKIP_AUTHENTICATION
 import org.fossify.gallery.helpers.SLIDESHOW_START_ON_ENTER
+import org.fossify.gallery.helpers.SpacesDrawerHelper
 import org.fossify.gallery.helpers.VIDEO_PLAYER_APP
 import org.fossify.gallery.helpers.VIDEO_PLAYER_SYSTEM
 import org.fossify.gallery.interfaces.MediaOperationsListener
@@ -141,6 +141,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     private val mMediaRequestId = AtomicInteger(0)
     private val mMediaRequestLock = Any()
     private var mZoomListener: MyRecyclerView.MyZoomListener? = null
+    private var mSpacesDrawerHelper: SpacesDrawerHelper? = null
 
     private var mStoredAnimateGifs = true
     private var mStoredCropThumbnails = true
@@ -180,6 +181,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
 
         setupOptionsMenu()
         refreshMenuItems()
+        setupSpacesDrawer()
         storeStateVariables()
         setupEdgeToEdge(
             padTopSystem = listOf(binding.mediaMenu),
@@ -312,7 +314,9 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     }
 
     override fun onBackPressedCompat(): Boolean {
-        return if (binding.mediaMenu.isSearchOpen) {
+        return if (mSpacesDrawerHelper?.handleBackPressed() == true) {
+            true
+        } else if (binding.mediaMenu.isSearchOpen) {
             binding.mediaMenu.closeSearch()
             true
         } else {
@@ -346,7 +350,8 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             findItem(R.id.restore_all_files).isVisible = mPath == RECYCLE_BIN
 
             findItem(R.id.folder_view).isVisible = mShowAll
-            findItem(R.id.open_camera).isVisible = mShowAll
+            findItem(R.id.open_spaces)?.isVisible =
+                !(mIsGetImageIntent || mIsGetVideoIntent || mIsGetAnyIntent)
             findItem(R.id.about).isVisible = mShowAll
             findItem(R.id.create_new_folder).isVisible =
                 !mShowAll && mPath != RECYCLE_BIN && mPath != FAVORITES
@@ -370,6 +375,14 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         binding.mediaMenu.toggleHideOnScroll(!config.scrollHorizontally)
         binding.mediaMenu.setupMenu()
 
+        binding.mediaMenu.onSearchOpenListener = {
+            mSpacesDrawerHelper?.setSearchLocked(true)
+        }
+
+        binding.mediaMenu.onSearchClosedListener = {
+            mSpacesDrawerHelper?.setSearchLocked(false)
+        }
+
         binding.mediaMenu.onSearchTextChangedListener = { text ->
             mLastSearchedText = text
             searchQueryChanged(text)
@@ -383,8 +396,8 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
                 R.id.empty_recycle_bin -> emptyRecycleBin()
                 R.id.empty_disable_recycle_bin -> emptyAndDisableRecycleBin()
                 R.id.restore_all_files -> restoreAllFiles()
+                R.id.open_spaces -> mSpacesDrawerHelper?.openDrawer()
                 R.id.toggle_filename -> toggleFilenameVisibility()
-                R.id.open_camera -> launchCamera()
                 R.id.folder_view -> switchToFolderView()
                 R.id.change_view_type -> changeViewType()
                 R.id.group -> showGroupByDialog()
@@ -423,6 +436,27 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
 
     private fun updateMenuColors() {
         binding.mediaMenu.updateColors()
+        mSpacesDrawerHelper?.updateColors()
+    }
+
+    private fun setupSpacesDrawer() {
+        val isThirdPartyPick = mIsGetImageIntent || mIsGetVideoIntent || mIsGetAnyIntent
+        mSpacesDrawerHelper = SpacesDrawerHelper(
+            activity = this,
+            drawerLayout = binding.mediaDrawerLayout,
+            drawerBinding = binding.spacesDrawer,
+            isLocked = isThirdPartyPick,
+            onSwitchToSpace = { spaceId ->
+                config.activeSpaceId = spaceId
+                config.showAll = false
+                hideKeyboard()
+                Intent(this, MainActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    startActivity(this)
+                }
+                finish()
+            }
+        )
     }
 
     private fun storeStateVariables() {

@@ -106,6 +106,10 @@ const val AVOID_SHOWING_ALL_FILES_PROMPT = "avoid_showing_all_files_prompt"
 const val SEARCH_ALL_FILES_BY_DEFAULT = "search_all_files_by_default"
 const val LAST_EXPORTED_FAVORITES_FOLDER = "last_exported_favorites_folder"
 const val SHOW_PERMISSION_RATIONALE = "show_permission_rationale"
+const val SPACES = "spaces"
+const val ACTIVE_SPACE_ID = "active_space_id"
+
+const val MAX_SPACE_NAME_LENGTH = 25
 
 // slideshow
 const val SLIDESHOW_INTERVAL = "slideshow_interval"

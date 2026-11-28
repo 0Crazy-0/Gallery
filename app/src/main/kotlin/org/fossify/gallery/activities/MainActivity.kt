@@ -54,6 +54,7 @@ import org.fossify.commons.extensions.isSvg
 import org.fossify.commons.extensions.isVideoFast
 import org.fossify.commons.extensions.launchMoreAppsFromUsIntent
 import org.fossify.commons.extensions.recycleBinPath
+import org.fossify.commons.extensions.scanPathRecursively
 import org.fossify.commons.extensions.sdCardPath
 import org.fossify.commons.extensions.showErrorToast
 import org.fossify.commons.extensions.toFileDirItem
@@ -85,6 +86,7 @@ import org.fossify.gallery.dialogs.ChangeSortingDialog
 import org.fossify.gallery.dialogs.ChangeViewTypeDialog
 import org.fossify.gallery.dialogs.FilterMediaDialog
 import org.fossify.gallery.dialogs.GrantAllFilesDialog
+import org.fossify.gallery.dialogs.ManageSpaceFoldersDialog
 import org.fossify.gallery.extensions.addTempFolderIfNeeded
 import org.fossify.gallery.extensions.config
 import org.fossify.gallery.extensions.createDirectoryFromMedia
@@ -101,8 +103,8 @@ import org.fossify.gallery.extensions.getSortedDirectories
 import org.fossify.gallery.extensions.handleExcludedFolderPasswordProtection
 import org.fossify.gallery.extensions.handleMediaManagementPrompt
 import org.fossify.gallery.extensions.isDownloadsFolder
+import org.fossify.gallery.extensions.isPathInSpace
 import org.fossify.gallery.extensions.launchAbout
-import org.fossify.gallery.extensions.launchCamera
 import org.fossify.gallery.extensions.launchSettings
 import org.fossify.gallery.extensions.mediaDB
 import org.fossify.gallery.extensions.movePathsInRecycleBin
@@ -134,6 +136,7 @@ import org.fossify.gallery.helpers.SET_WALLPAPER_INTENT
 import org.fossify.gallery.helpers.SHOW_ALL
 import org.fossify.gallery.helpers.SHOW_TEMP_HIDDEN_DURATION
 import org.fossify.gallery.helpers.SKIP_AUTHENTICATION
+import org.fossify.gallery.helpers.SpacesDrawerHelper
 import org.fossify.gallery.helpers.TYPE_GIFS
 import org.fossify.gallery.helpers.TYPE_IMAGES
 import org.fossify.gallery.helpers.TYPE_RAWS
@@ -199,6 +202,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     private var mStoredTextColor = 0
     private var mStoredPrimaryColor = 0
     private var mStoredStyleString = ""
+    private var mDisplayedSpaceId = ""
+    private var mSpacesDrawerHelper: SpacesDrawerHelper? = null
     private val binding by viewBinding(ActivityMainBinding::inflate)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -232,6 +237,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
         setupOptionsMenu()
         refreshMenuItems()
+        setupSpacesDrawer()
 
         setupEdgeToEdge(
             padBottomImeAndSystem = listOf(binding.directoriesGrid)
@@ -294,6 +300,13 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     override fun onResume() {
         super.onResume()
         updateMenuColors()
+        val currentSpaceId = config.getActiveSpace()?.id.orEmpty()
+        val spaceChanged = mDisplayedSpaceId != currentSpaceId
+        if (spaceChanged) {
+            switchToSpace(currentSpaceId)
+        } else {
+            mSpacesDrawerHelper?.refresh()
+        }
         config.isThirdPartyIntent = false
         mDateFormat = config.dateFormat
         mTimeFormat = getTimeFormat()
@@ -342,7 +355,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         binding.directoriesSwitchSearching.underlineText()
         binding.directoriesEmptyPlaceholder2.bringToFront()
 
-        if (!binding.mainMenu.isSearchOpen) {
+        if (!binding.mainMenu.isSearchOpen && !spaceChanged) {
             refreshMenuItems()
             tryLoadGallery()
         }
@@ -402,7 +415,9 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     }
 
     override fun onBackPressedCompat(): Boolean {
-        return if (binding.mainMenu.isSearchOpen) {
+        return if (mSpacesDrawerHelper?.handleBackPressed() == true) {
+            true
+        } else if (binding.mainMenu.isSearchOpen) {
             binding.mainMenu.closeSearch()
             true
         } else if (config.groupDirectSubfolders) {
@@ -473,6 +488,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     }
 
     private fun refreshMenuItems() {
+        val activeSpace = config.getActiveSpace()
         if (!mIsThirdPartyIntent) {
             binding.mainMenu.requireToolbar().menu.apply {
                 findItem(R.id.column_count).isVisible = config.viewTypeFolders == VIEW_TYPE_GRID
@@ -481,6 +497,9 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                     config.useRecycleBin && !config.showRecycleBinAtFolders
                 findItem(R.id.more_apps_from_us).isVisible =
                     resources.getBoolean(org.fossify.commons.R.bool.is_google_play_build)
+                findItem(R.id.add_folder_to_space)?.isVisible = activeSpace != null
+                findItem(R.id.remove_folder_from_space)?.isVisible =
+                    activeSpace != null && activeSpace.folders.isNotEmpty()
             }
         }
 
@@ -506,9 +525,14 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         binding.mainMenu.setupMenu()
 
         binding.mainMenu.onSearchOpenListener = {
+            mSpacesDrawerHelper?.setSearchLocked(true)
             if (config.searchAllFilesByDefault) {
                 launchSearchActivity()
             }
+        }
+
+        binding.mainMenu.onSearchClosedListener = {
+            mSpacesDrawerHelper?.setSearchLocked(false)
         }
 
         binding.mainMenu.onSearchTextChangedListener = { text ->
@@ -522,7 +546,9 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             when (menuItem.itemId) {
                 R.id.sort -> showSortingDialog()
                 R.id.filter -> showFilterMediaDialog()
-                R.id.open_camera -> launchCamera()
+                R.id.open_spaces -> mSpacesDrawerHelper?.openDrawer()
+                R.id.add_folder_to_space -> addFolderToActiveSpace()
+                R.id.remove_folder_from_space -> showRemoveFoldersFromSpaceDialog()
                 R.id.show_all -> showAllMedia()
                 R.id.change_view_type -> changeViewType()
                 R.id.temporarily_show_hidden -> tryToggleTemporarilyShowHidden()
@@ -544,6 +570,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
     private fun updateMenuColors() {
         binding.mainMenu.updateColors()
+        mSpacesDrawerHelper?.updateColors()
     }
 
     private fun getRecyclerAdapter() = binding.directoriesGrid.adapter as? DirectoryAdapter
@@ -630,7 +657,9 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             }
 
             if (!mWasDefaultFolderChecked) {
-                openDefaultFolder()
+                if (config.isHomeSpaceActive()) {
+                    openDefaultFolder()
+                }
                 mWasDefaultFolderChecked = true
             }
 
@@ -657,7 +686,11 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         val getImages = mIsPickImageIntent || mIsGetImageContentIntent
         val getVideos = mIsPickVideoIntent || mIsGetVideoContentIntent
 
-        getCachedDirectories(getVideos && !getImages, getImages && !getVideos) {
+        getCachedDirectories(
+            getVideosOnly = getVideos && !getImages,
+            getImagesOnly = getImages && !getVideos,
+            respectActiveSpace = true
+        ) {
             gotDirectories(addTempFolderIfNeeded(it))
         }
     }
@@ -1138,6 +1171,20 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         mIsGettingDirs = false
         mShouldStopFetching = false
 
+        val activeSpace = config.getActiveSpace()
+        val activeSpaceId = activeSpace?.id.orEmpty()
+        if (activeSpace != null && activeSpace.folders.isEmpty()) {
+            mDirs = ArrayList()
+            mDirsIgnoringSearch = ArrayList()
+            mLoadedInitialPhotos = true
+            runOnUiThread {
+                binding.directoriesRefreshLayout.isRefreshing = false
+                checkPlaceholderVisibility(ArrayList())
+                setupAdapter(ArrayList())
+            }
+            return
+        }
+
         // if hidden item showing is disabled but all Favorite items are hidden, hide the Favorites folder
         if (!config.shouldShowHidden) {
             val favoritesFolder = newDirs.firstOrNull { it.areFavorites() }
@@ -1180,7 +1227,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         val dateTakens = mLastMediaFetcher!!.getDateTakens()
 
         if (
-            config.showRecycleBinAtFolders
+            activeSpace == null
+            && config.showRecycleBinAtFolders
             && !config.showRecycleBinLast
             && !dirs.map { it.path }.contains(RECYCLE_BIN)
         ) {
@@ -1198,7 +1246,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             }
         }
 
-        if (dirs.map { it.path }.contains(FAVORITES)) {
+        if (activeSpace == null && dirs.map { it.path }.contains(FAVORITES)) {
             if (mediaDB.getFavoritesCount() > 0) {
                 val favorites = Directory().apply {
                     path = FAVORITES
@@ -1221,7 +1269,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         )
         try {
             for (directory in dirs) {
-                if (mShouldStopFetching || isDestroyed || isFinishing) {
+                if (mShouldStopFetching || isDestroyed || isFinishing || config.activeSpaceId != activeSpaceId) {
                     return
                 }
 
@@ -1326,18 +1374,20 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         } catch (ignored: Exception) {
         }
 
-        val foldersToScan = mLastMediaFetcher!!.getFoldersToScan()
-        foldersToScan.remove(FAVORITES)
-        foldersToScan.add(0, FAVORITES)
-        if (config.showRecycleBinAtFolders) {
-            if (foldersToScan.contains(RECYCLE_BIN)) {
-                foldersToScan.remove(RECYCLE_BIN)
-                foldersToScan.add(0, RECYCLE_BIN)
+        val foldersToScan = mLastMediaFetcher!!.getFoldersToScan(respectActiveSpace = true)
+        if (activeSpace == null) {
+            foldersToScan.remove(FAVORITES)
+            foldersToScan.add(0, FAVORITES)
+            if (config.showRecycleBinAtFolders) {
+                if (foldersToScan.contains(RECYCLE_BIN)) {
+                    foldersToScan.remove(RECYCLE_BIN)
+                    foldersToScan.add(0, RECYCLE_BIN)
+                } else {
+                    foldersToScan.add(0, RECYCLE_BIN)
+                }
             } else {
-                foldersToScan.add(0, RECYCLE_BIN)
+                foldersToScan.remove(RECYCLE_BIN)
             }
-        } else {
-            foldersToScan.remove(RECYCLE_BIN)
         }
 
         dirs.filterNot { it.path == RECYCLE_BIN || it.path == FAVORITES }.forEach {
@@ -1346,7 +1396,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
         // check the remaining folders which were not cached at all yet
         for (folder in foldersToScan) {
-            if (mShouldStopFetching || isDestroyed || isFinishing) {
+            if (mShouldStopFetching || isDestroyed || isFinishing || config.activeSpaceId != activeSpaceId) {
                 return
             }
 
@@ -1424,7 +1474,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
 
         checkInvalidDirectories(dirs)
-        if (mDirs.size > 50) {
+        if (activeSpace == null && mDirs.size > 50) {
             excludeSpamFolders()
         }
 
@@ -1475,6 +1525,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     }
 
     private fun checkPlaceholderVisibility(dirs: ArrayList<Directory>) {
+        val activeSpace = config.getActiveSpace()
         binding.directoriesEmptyPlaceholder.beVisibleIf(dirs.isEmpty() && mLoadedInitialPhotos)
         binding.directoriesEmptyPlaceholder2.beVisibleIf(dirs.isEmpty() && mLoadedInitialPhotos)
 
@@ -1482,6 +1533,12 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             binding.directoriesEmptyPlaceholder.text =
                 getString(org.fossify.commons.R.string.no_items_found)
             binding.directoriesEmptyPlaceholder2.beGone()
+        } else if (activeSpace != null && activeSpace.folders.isEmpty()) {
+            binding.directoriesEmptyPlaceholder.text = getString(R.string.space_empty_placeholder)
+            binding.directoriesEmptyPlaceholder2.text = getString(R.string.select_folders)
+            binding.directoriesEmptyPlaceholder2.setOnClickListener {
+                addFolderToActiveSpace()
+            }
         } else if (dirs.isEmpty() && config.filterMedia == getDefaultFileFilter()) {
             if (isRPlus() && !isExternalStorageManager()) {
                 binding.directoriesEmptyPlaceholder.text =
@@ -1493,8 +1550,12 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             }
 
             binding.directoriesEmptyPlaceholder2.setOnClickListener {
-                showAddIncludedFolderDialog {
-                    refreshItems()
+                if (activeSpace != null) {
+                    addFolderToActiveSpace()
+                } else {
+                    showAddIncludedFolderDialog {
+                        refreshItems()
+                    }
                 }
             }
         } else {
@@ -1784,9 +1845,88 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
     }
 
+    override fun onSpaceFoldersChanged() {
+        val activeSpace = config.getActiveSpace()
+        if (mCurrentPathPrefix.isNotEmpty() &&
+            (activeSpace == null || !mCurrentPathPrefix.isPathInSpace(activeSpace))
+        ) {
+            mCurrentPathPrefix = ""
+            mOpenedSubfolders = arrayListOf("")
+        }
+        refreshMenuItems()
+        mLoadedInitialPhotos = false
+        binding.directoriesGrid.adapter = null
+        getDirectories()
+    }
+
     private fun checkWhatsNewDialog() {
         arrayListOf<Release>().apply {
             checkWhatsNew(this, BuildConfig.VERSION_CODE)
+        }
+    }
+
+    private fun setupSpacesDrawer() {
+        mDisplayedSpaceId = config.getActiveSpace()?.id.orEmpty()
+        mSpacesDrawerHelper = SpacesDrawerHelper(
+            activity = this,
+            drawerLayout = binding.mainDrawerLayout,
+            drawerBinding = binding.spacesDrawer,
+            isLocked = mIsThirdPartyIntent,
+            onSwitchToSpace = { spaceId -> switchToSpace(spaceId) }
+        )
+    }
+
+    private fun switchToSpace(spaceId: String) {
+        config.activeSpaceId = spaceId
+        mDisplayedSpaceId = spaceId
+        mCurrentPathPrefix = ""
+        mOpenedSubfolders = arrayListOf("")
+        if (binding.mainMenu.isSearchOpen) {
+            binding.mainMenu.closeSearch()
+        }
+
+        mShouldStopFetching = true
+        mLastMediaFetcher?.shouldStop = true
+        mIsGettingDirs = false
+        mLoadedInitialPhotos = false
+        mDirs = ArrayList()
+        mDirsIgnoringSearch = ArrayList()
+        binding.directoriesGrid.adapter = null
+
+        mSpacesDrawerHelper?.refresh()
+        refreshMenuItems()
+        getDirectories()
+    }
+
+    private fun addFolderToActiveSpace() {
+        val activeSpace = config.getActiveSpace() ?: return
+        FilePickerDialog(
+            activity = this,
+            currPath = config.lastFilepickerPath,
+            pickFile = false,
+            showHidden = config.shouldShowHidden,
+            showFAB = false,
+            canAddShowHiddenButton = true
+        ) { selectedPath ->
+            config.lastFilepickerPath = selectedPath
+            val added = config.addFolderToSpace(activeSpace.id, selectedPath)
+            if (added) {
+                refreshMenuItems()
+                mLoadedInitialPhotos = false
+                binding.directoriesGrid.adapter = null
+                getDirectories()
+                ensureBackgroundThread {
+                    scanPathRecursively(selectedPath)
+                }
+            }
+        }
+    }
+
+    private fun showRemoveFoldersFromSpaceDialog() {
+        val activeSpace = config.getActiveSpace() ?: return
+        ManageSpaceFoldersDialog(this, activeSpace) { foldersToRemove ->
+            config.removeFoldersFromSpace(activeSpace.id, foldersToRemove)
+            onSpaceFoldersChanged()
         }
     }
 }

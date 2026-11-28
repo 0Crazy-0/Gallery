@@ -4,9 +4,9 @@
     xmlns:tools="http://schemas.android.com/tools"
     tools:ignore="AppCompatResource">
     <item
-        android:id="@+id/open_camera"
-        android:icon="@drawable/ic_camera_vector"
-        android:title="@string/open_camera"
+        android:id="@+id/open_spaces"
+        android:icon="@drawable/ic_spaces_menu_vector"
+        android:title="@string/spaces"
         app:showAsAction="always" />
     <item
         android:id="@+id/show_all"
@@ -27,6 +27,16 @@
         android:id="@+id/change_view_type"
         android:showAsAction="never"
         android:title="@string/change_view_type"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/add_folder_to_space"
+        android:showAsAction="never"
+        android:title="@string/add_folder_to_space"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/remove_folder_from_space"
+        android:showAsAction="never"
+        android:title="@string/remove_folder_from_space"
         app:showAsAction="never" />
     <item
         android:id="@+id/temporarily_show_hidden"

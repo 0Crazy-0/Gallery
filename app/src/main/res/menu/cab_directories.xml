@@ -81,6 +81,11 @@
         android:title="@string/empty_and_disable_recycle_bin"
         app:showAsAction="never" />
     <item
+        android:id="@+id/cab_remove_from_space"
+        android:showAsAction="never"
+        android:title="@string/remove_from_space"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/cab_exclude"
         android:showAsAction="never"
         android:title="@string/exclude"
