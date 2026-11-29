@@ -75,7 +75,6 @@ import org.fossify.gallery.extensions.getCachedMedia
 import org.fossify.gallery.extensions.getHumanizedFilename
 import org.fossify.gallery.extensions.isDownloadsFolder
 import org.fossify.gallery.extensions.launchAbout
-import org.fossify.gallery.extensions.launchCamera
 import org.fossify.gallery.extensions.launchSettings
 import org.fossify.gallery.extensions.launchGesturePlayer
 import org.fossify.gallery.extensions.mediaDB
@@ -99,6 +98,7 @@ import org.fossify.gallery.helpers.MediaFetcher
 import org.fossify.gallery.helpers.PATH
 import org.fossify.gallery.helpers.PICKED_PATHS
 import org.fossify.gallery.helpers.RECYCLE_BIN
+import org.fossify.gallery.helpers.RESPECT_ACTIVE_SPACE
 import org.fossify.gallery.helpers.RESULT_OPEN_SUBFOLDERS
 import org.fossify.gallery.helpers.SET_WALLPAPER_INTENT
 import org.fossify.gallery.helpers.SHOW_ALL
@@ -107,6 +107,7 @@ import org.fossify.gallery.helpers.SHOW_RECYCLE_BIN
 import org.fossify.gallery.helpers.SHOW_TEMP_HIDDEN_DURATION
 import org.fossify.gallery.helpers.SKIP_AUTHENTICATION
 import org.fossify.gallery.helpers.SLIDESHOW_START_ON_ENTER
+import org.fossify.gallery.helpers.SpacesDrawerHelper
 import org.fossify.gallery.helpers.VIDEO_PLAYER_APP
 import org.fossify.gallery.helpers.VIDEO_PLAYER_SYSTEM
 import org.fossify.gallery.interfaces.MediaOperationsListener
@@ -126,6 +127,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     private var mIsGetImageIntent = false
     private var mIsGetVideoIntent = false
     private var mIsGetAnyIntent = false
+    private var mRespectActiveSpace = true
     private var mIsGettingMedia = false
     private var mAllowPickingMultiple = false
     private var mShowAll = false
@@ -141,6 +143,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     private val mMediaRequestId = AtomicInteger(0)
     private val mMediaRequestLock = Any()
     private var mZoomListener: MyRecyclerView.MyZoomListener? = null
+    private var mSpacesDrawerHelper: SpacesDrawerHelper? = null
 
     private var mStoredAnimateGifs = true
     private var mStoredCropThumbnails = true
@@ -167,6 +170,10 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             mIsGetVideoIntent = getBooleanExtra(GET_VIDEO_INTENT, false)
             mIsGetAnyIntent = getBooleanExtra(GET_ANY_INTENT, false)
             mAllowPickingMultiple = getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false)
+            mRespectActiveSpace = getBooleanExtra(
+                RESPECT_ACTIVE_SPACE,
+                !(mIsGetImageIntent || mIsGetVideoIntent || mIsGetAnyIntent || isSetWallpaperIntent())
+            )
         }
 
         binding.mediaRefreshLayout.setOnRefreshListener { getMedia() }
@@ -180,6 +187,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
 
         setupOptionsMenu()
         refreshMenuItems()
+        setupSpacesDrawer()
         storeStateVariables()
         setupEdgeToEdge(
             padTopSystem = listOf(binding.mediaMenu),
@@ -312,7 +320,9 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     }
 
     override fun onBackPressedCompat(): Boolean {
-        return if (binding.mediaMenu.isSearchOpen) {
+        return if (mSpacesDrawerHelper?.handleBackPressed() == true) {
+            true
+        } else if (binding.mediaMenu.isSearchOpen) {
             binding.mediaMenu.closeSearch()
             true
         } else {
@@ -346,7 +356,9 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             findItem(R.id.restore_all_files).isVisible = mPath == RECYCLE_BIN
 
             findItem(R.id.folder_view).isVisible = mShowAll
-            findItem(R.id.open_camera).isVisible = mShowAll
+            val isThirdPartyPick =
+                mIsGetImageIntent || mIsGetVideoIntent || mIsGetAnyIntent || isSetWallpaperIntent()
+            findItem(R.id.open_spaces)?.isVisible = mRespectActiveSpace && !isThirdPartyPick
             findItem(R.id.about).isVisible = mShowAll
             findItem(R.id.create_new_folder).isVisible =
                 !mShowAll && mPath != RECYCLE_BIN && mPath != FAVORITES
@@ -370,6 +382,14 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         binding.mediaMenu.toggleHideOnScroll(!config.scrollHorizontally)
         binding.mediaMenu.setupMenu()
 
+        binding.mediaMenu.onSearchOpenListener = {
+            mSpacesDrawerHelper?.setSearchLocked(true)
+        }
+
+        binding.mediaMenu.onSearchClosedListener = {
+            mSpacesDrawerHelper?.setSearchLocked(false)
+        }
+
         binding.mediaMenu.onSearchTextChangedListener = { text ->
             mLastSearchedText = text
             searchQueryChanged(text)
@@ -383,8 +403,8 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
                 R.id.empty_recycle_bin -> emptyRecycleBin()
                 R.id.empty_disable_recycle_bin -> emptyAndDisableRecycleBin()
                 R.id.restore_all_files -> restoreAllFiles()
+                R.id.open_spaces -> mSpacesDrawerHelper?.openDrawer()
                 R.id.toggle_filename -> toggleFilenameVisibility()
-                R.id.open_camera -> launchCamera()
                 R.id.folder_view -> switchToFolderView()
                 R.id.change_view_type -> changeViewType()
                 R.id.group -> showGroupByDialog()
@@ -423,6 +443,28 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
 
     private fun updateMenuColors() {
         binding.mediaMenu.updateColors()
+        mSpacesDrawerHelper?.updateColors()
+    }
+
+    private fun setupSpacesDrawer() {
+        val isThirdPartyPick = !mRespectActiveSpace ||
+            mIsGetImageIntent || mIsGetVideoIntent || mIsGetAnyIntent || isSetWallpaperIntent()
+        mSpacesDrawerHelper = SpacesDrawerHelper(
+            activity = this,
+            drawerLayout = binding.mediaDrawerLayout,
+            drawerBinding = binding.spacesDrawer,
+            isLocked = isThirdPartyPick,
+            onSwitchToSpace = { spaceId ->
+                config.activeSpaceId = spaceId
+                config.showAll = false
+                hideKeyboard()
+                Intent(this, MainActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    startActivity(this)
+                }
+                finish()
+            }
+        )
     }
 
     private fun storeStateVariables() {
@@ -709,60 +751,70 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         getCachedMedia(
             mPath,
             mIsGetVideoIntent && !mIsGetImageIntent,
-            mIsGetImageIntent && !mIsGetVideoIntent
+            mIsGetImageIntent && !mIsGetVideoIntent,
+            respectActiveSpace = mRespectActiveSpace
         ) {
+            val cachedMedia = ArrayList(it)
             synchronized(mMediaRequestLock) {
                 if (requestId != mMediaRequestId.get()) {
                     return@getCachedMedia
                 }
 
-                if (it.isEmpty()) {
+                if (cachedMedia.isEmpty()) {
                     runOnUiThread {
                         binding.mediaRefreshLayout.isRefreshing = true
                     }
                 } else {
-                    gotMedia(it, true)
+                    gotMedia(ArrayList(cachedMedia), true)
                 }
-                startAsyncTask(requestId)
+                startAsyncTask(requestId, cachedMedia)
             }
         }
     }
 
-    private fun startAsyncTask(requestId: Int) {
+    private fun startAsyncTask(
+        requestId: Int,
+        cachedMedia: List<ThumbnailItem> = emptyList()
+    ) {
         mCurrAsyncTask?.stopFetching()
-        mCurrAsyncTask = GetMediaAsynctask(
+        var task: GetMediaAsynctask? = null
+        task = GetMediaAsynctask(
             context = applicationContext,
             mPath = mPath,
             isPickImage = mIsGetImageIntent && !mIsGetVideoIntent,
             isPickVideo = mIsGetVideoIntent && !mIsGetImageIntent,
-            showAll = mShowAll
+            showAll = mShowAll,
+            respectActiveSpace = mRespectActiveSpace
         ) { newMedia ->
             ensureBackgroundThread {
-                val oldMedia: ArrayList<ThumbnailItem>
-    
                 // Solo el chequeo del id y los cambios de estado van dentro del lock
                 synchronized(mMediaRequestLock) {
                     if (requestId != mMediaRequestId.get()) {
                         return@ensureBackgroundThread
                     }
-    
+
                     mCurrAsyncTask = null
-                    oldMedia = mMedia.clone() as ArrayList<ThumbnailItem>
-    
+
                     try {
                         gotMedia(newMedia, false)
                     } catch (e: Exception) {
                         return@ensureBackgroundThread
                     }
                 }
-    
+
                 // La limpieza de caché (trabajo pesado en la base de datos) va fuera del lock
                 try {
                     // remove cached files that are no longer valid for whatever reason
-                    val newPaths = newMedia.mapNotNull { it as? Medium }.map { it.path }
-                    oldMedia
+                    val newPaths = newMedia.asSequence()
+                        .mapNotNull { (it as? Medium)?.path }
+                        .toHashSet()
+                    cachedMedia
+                        .asSequence()
                         .mapNotNull { it as? Medium }
-                        .filter { !newPaths.contains(it.path) }
+                        .filter {
+                            !newPaths.contains(it.path) &&
+                                task?.isExcludedByActiveSpace(it) != true
+                        }
                         .forEach {
                             if (mPath == FAVORITES && getDoesFilePathExist(it.path)) {
                                 favoritesDB.deleteFavoritePath(it.path)
@@ -776,7 +828,8 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             }
         }
 
-        mCurrAsyncTask!!.execute()
+        mCurrAsyncTask = task
+        task.execute()
     }
 
     private fun isDirEmpty(): Boolean {

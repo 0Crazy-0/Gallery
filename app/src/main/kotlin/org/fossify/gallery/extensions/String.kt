@@ -4,6 +4,7 @@ import android.os.Environment
 import org.fossify.commons.extensions.isExternalStorageManager
 import org.fossify.commons.helpers.NOMEDIA
 import org.fossify.commons.helpers.isRPlus
+import org.fossify.gallery.models.Space
 import java.io.File
 import java.io.IOException
 import java.util.Locale
@@ -106,4 +107,79 @@ fun String.isThisOrParentFolderHidden(): Boolean {
         }
     }
     return false
+}
+
+fun String.normalizeSpacePath(): String = if (length > 1) trimEnd('/') else this
+
+fun Collection<String>.compactSpaceFolders(
+    excludedFolders: Collection<String> = emptyList()
+): ArrayList<String> {
+    val normalized = map { it.normalizeSpacePath() }
+        .filter { it.isNotEmpty() }
+        .distinctBy { it.getDistinctPath().normalizeSpacePath() }
+    val normalizedExcluded = excludedFolders
+        .map { it.normalizeSpacePath() }
+        .filter { it.isNotEmpty() }
+
+    return normalized.filter { candidate ->
+        normalized.none { other ->
+            !other.equals(candidate, ignoreCase = true) &&
+                candidate.isPathInSpace(listOf(other)) &&
+                normalizedExcluded.none { excluded ->
+                    candidate.isPathInSpace(listOf(excluded)) &&
+                        !other.isPathInSpace(listOf(excluded)) &&
+                        !excluded.isPathInSpace(listOf(candidate))
+                }
+        }
+    }.toCollection(ArrayList())
+}
+
+fun String.isPathInSpace(space: Space): Boolean {
+    if (isEmpty() || space.folders.isEmpty()) {
+        return false
+    }
+
+    val normalizedPath = normalizeSpacePath()
+    val distinctPath = getDistinctPath().normalizeSpacePath()
+    val maxMatchLength: (Collection<String>) -> Int = { paths ->
+        paths.maxOfOrNull { folder ->
+            val normalizedFolder = folder.normalizeSpacePath()
+            val distinctFolder = folder.getDistinctPath().normalizeSpacePath()
+            when {
+                matchesSpaceFolder(distinctPath, distinctFolder) -> distinctFolder.length
+                matchesSpaceFolder(normalizedPath, normalizedFolder) -> normalizedFolder.length
+                else -> -1
+            }
+        } ?: -1
+    }
+
+    val includedDepth = maxMatchLength(space.folders)
+    if (includedDepth < 0) {
+        return false
+    }
+    return includedDepth > maxMatchLength(space.excludedFolders.orEmpty())
+}
+
+fun String.isPathInSpace(spaceFolders: Collection<String>): Boolean {
+    if (isEmpty() || spaceFolders.isEmpty()) {
+        return false
+    }
+
+    val normalizedPath = normalizeSpacePath()
+    val distinctPath = getDistinctPath().normalizeSpacePath()
+    return spaceFolders.any { folder ->
+        matchesSpaceFolder(normalizedPath, folder.normalizeSpacePath()) ||
+            matchesSpaceFolder(distinctPath, folder.getDistinctPath().normalizeSpacePath())
+    }
+}
+
+private fun matchesSpaceFolder(candidatePath: String, spaceFolder: String): Boolean {
+    if (spaceFolder.isEmpty()) {
+        return false
+    }
+    if (spaceFolder == "/") {
+        return candidatePath.startsWith("/")
+    }
+    return candidatePath.equals(spaceFolder, ignoreCase = true) ||
+        "$candidatePath/".startsWith("$spaceFolder/", ignoreCase = true)
 }

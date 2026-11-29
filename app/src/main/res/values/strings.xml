@@ -300,6 +300,43 @@
     <string name="faq_17_text">That stopped working due to the system changes that came with Android 11 too, the app cannot browse real folders anymore, it relies on the so called MediaStore at fetching data.</string>
     <string name="faq_18_title">Why do I see ads during video playback?</string>
     <string name="faq_18_text">Our apps have no ads whatsoever. If you see them during video playback, you must be using some other apps video player. Try finding your default video player in the device settings, then do a \"Clear defaults\" on it. The next time you invoke some video intent you will see an app picker prompt, where you can select what app you want to use.</string>
+    <string name="spaces">Spaces</string>
+    <string name="manage_spaces">Manage spaces</string>
+    <string name="add_space">Add space</string>
+    <string name="space_home">Home</string>
+    <string name="space_name">Space name</string>
+    <string name="rename_space">Rename space</string>
+    <string name="delete_space">Delete space</string>
+    <string name="reorder_space">Reorder space</string>
+    <string name="delete_space_confirmation">Are you sure you want to delete the space \"%s\"? Your folders and files will not be deleted.</string>
+    <string name="space_name_empty">Please enter a space name</string>
+    <string name="space_name_too_long">Space name cannot exceed %d characters</string>
+    <plurals name="space_characters_remaining">
+        <item quantity="one">%d character remaining</item>
+        <item quantity="other">%d characters remaining</item>
+    </plurals>
+    <string name="space_character_limit_reached">Character limit reached</string>
+    <string name="space_name_reserved">\"Home\" is reserved and cannot be used</string>
+    <string name="space_name_exists">A space with this name already exists</string>
+    <string name="space_empty_placeholder">This space has no folders yet. Select the folders you want to show here</string>
+    <string name="select_folders">Select folders</string>
+    <string name="add_folder_to_space">Add folder to space</string>
+    <string name="remove_folder_from_space">Remove folder from space</string>
+    <string name="remove_from_space">Remove from space</string>
+    <string name="space_folders">Space folders</string>
+    <string name="space_no_folders">No folders selected in this space</string>
+    <string name="space_no_subfolders">No subfolders</string>
+    <plurals name="space_subfolders_count">
+        <item quantity="one">%d subfolder</item>
+        <item quantity="other">%d subfolders</item>
+    </plurals>
+    <string name="space_folder_already_added">Already in space</string>
+    <string name="space_folder_included_in_selection">Included in selected parent</string>
+    <string name="space_folder_restore_excluded">Select to restore excluded subfolders</string>
+    <string name="space_import_conflict_title">Space name conflict</string>
+    <string name="space_import_conflict_message">A space named \"%s\" already exists. Do you want to skip it and keep the existing space, or replace it with the one from the backup?</string>
+    <string name="space_import_skip">Skip</string>
+    <string name="space_import_replace">Replace</string>
     <!--
         Haven't found some strings? There's more at
         https://github.com/FossifyOrg/Commons/tree/master/commons/src/main/res
