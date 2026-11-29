@@ -13,4 +13,6 @@ interface DirectoryOperationsListener {
     fun updateDirectories(directories: ArrayList<Directory>)
 
     fun onSpaceFoldersChanged() {}
+
+    fun onFoldersAddedToSpace(spaceId: String, addedPaths: List<String>) {}
 }

@@ -2093,10 +2093,18 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             mDirs = ArrayList()
             mDirsIgnoringSearch = ArrayList()
         }
+        mSpacesDrawerHelper?.refresh()
         refreshMenuItems()
         mLoadedInitialPhotos = false
         binding.directoriesGrid.adapter = null
         getDirectories()
+    }
+
+    override fun onFoldersAddedToSpace(spaceId: String, addedPaths: List<String>) {
+        mSpacesDrawerHelper?.refresh()
+        if (spaceId == config.activeSpaceId) {
+            onSpaceFoldersChanged()
+        }
     }
 
     private fun checkWhatsNewDialog() {
