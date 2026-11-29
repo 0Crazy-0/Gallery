@@ -121,7 +121,10 @@ class SpacesDrawerHelper(
     }
 
     fun closeDrawer() {
-        isEditMode = false
+        if (isEditMode) {
+            isEditMode = false
+            refresh()
+        }
         if (drawerLayout.isDrawerOpen()) {
             drawerLayout.closeDrawer()
         }
