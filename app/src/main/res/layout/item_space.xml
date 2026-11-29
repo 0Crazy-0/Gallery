@@ -4,24 +4,27 @@
     android:id="@+id/space_item_holder"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="?attr/selectableItemBackground"
+    android:layout_marginStart="12dp"
+    android:layout_marginTop="2dp"
+    android:layout_marginEnd="12dp"
+    android:layout_marginBottom="2dp"
     android:clickable="true"
     android:focusable="true"
     android:gravity="center_vertical"
     android:minHeight="48dp"
     android:orientation="horizontal"
-    android:paddingStart="@dimen/activity_margin"
-    android:paddingTop="@dimen/small_margin"
-    android:paddingEnd="@dimen/small_margin"
-    android:paddingBottom="@dimen/small_margin">
+    android:paddingStart="16dp"
+    android:paddingTop="8dp"
+    android:paddingEnd="12dp"
+    android:paddingBottom="8dp">
 
     <ImageView
         android:id="@+id/space_item_drag_handle"
-        android:layout_width="32dp"
-        android:layout_height="36dp"
-        android:layout_marginEnd="@dimen/small_margin"
+        android:layout_width="28dp"
+        android:layout_height="34dp"
+        android:layout_marginEnd="8dp"
         android:contentDescription="@string/reorder_space"
-        android:padding="@dimen/small_margin"
+        android:padding="4dp"
         android:src="@drawable/ic_drag_indicator_vector"
         android:visibility="gone"
         tools:visibility="visible" />
@@ -36,24 +39,35 @@
         android:textSize="@dimen/bigger_text_size"
         tools:text="Trabajo" />
 
+    <org.fossify.commons.views.MyTextView
+        android:id="@+id/space_item_count"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="8dp"
+        android:layout_marginEnd="4dp"
+        android:textSize="@dimen/smaller_text_size"
+        android:visibility="gone"
+        tools:text="4"
+        tools:visibility="visible" />
+
     <ImageView
         android:id="@+id/space_item_rename"
-        android:layout_width="36dp"
-        android:layout_height="36dp"
-        android:layout_marginStart="@dimen/small_margin"
-        android:layout_marginEnd="@dimen/tiny_margin"
+        android:layout_width="34dp"
+        android:layout_height="34dp"
+        android:layout_marginStart="4dp"
+        android:layout_marginEnd="2dp"
         android:background="?attr/selectableItemBackgroundBorderless"
         android:contentDescription="@string/rename_space"
-        android:padding="9dp"
+        android:padding="8dp"
         android:src="@drawable/ic_edit_outline_vector" />
 
     <ImageView
         android:id="@+id/space_item_delete"
-        android:layout_width="36dp"
-        android:layout_height="36dp"
+        android:layout_width="34dp"
+        android:layout_height="34dp"
         android:background="?attr/selectableItemBackgroundBorderless"
         android:contentDescription="@string/delete_space"
-        android:padding="9dp"
+        android:padding="8dp"
         android:src="@drawable/ic_delete_outline_vector" />
 
 </LinearLayout>
