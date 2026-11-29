@@ -112,6 +112,7 @@ import org.fossify.gallery.models.AlbumCover
 import org.fossify.gallery.models.Directory
 import org.fossify.gallery.models.Favorite
 import org.fossify.gallery.models.Medium
+import org.fossify.gallery.models.Space
 import org.fossify.gallery.models.ThumbnailItem
 import org.fossify.gallery.svg.SvgSoftwareLayerSetter
 import java.io.File
@@ -260,7 +261,8 @@ fun Context.getSortedDirectories(source: ArrayList<Directory>): ArrayList<Direct
 fun Context.getDirsToShow(
     dirs: ArrayList<Directory>,
     allDirs: ArrayList<Directory>,
-    currentPathPrefix: String
+    currentPathPrefix: String,
+    activeSpace: Space? = null
 ): ArrayList<Directory> {
     return if (config.groupDirectSubfolders) {
         dirs.forEach {
@@ -268,8 +270,8 @@ fun Context.getDirsToShow(
             it.subfoldersMediaCount = it.mediaCnt
         }
 
-        val filledDirs = fillWithSharedDirectParents(dirs)
-        val parentDirs = getDirectParentSubfolders(filledDirs, currentPathPrefix)
+        val filledDirs = fillWithSharedDirectParents(dirs, activeSpace)
+        val parentDirs = getDirectParentSubfolders(filledDirs, currentPathPrefix, activeSpace)
         updateSubfolderCounts(filledDirs, parentDirs)
 
         // show the current folder as an available option too, not just subfolders
@@ -336,7 +338,27 @@ private fun Context.addParentWithoutMediaFiles(into: ArrayList<Directory>, path:
     return false
 }
 
-fun Context.fillWithSharedDirectParents(dirs: ArrayList<Directory>): ArrayList<Directory> {
+private fun String?.canBeGroupedAsVirtualParent(activeSpace: Space?): Boolean {
+    return this != null && (activeSpace == null || isPathInSpace(activeSpace))
+}
+
+private fun shouldGroupFolderUnderParent(
+    path: String,
+    folders: Set<String>,
+    activeSpace: Space?
+): Boolean {
+    val parent = File(path).parent ?: return false
+    val hasParentInFolders = folders.any { !it.equals(path, true) && parent.equals(it, true) }
+    val canGroupWithSiblings = parent.canBeGroupedAsVirtualParent(activeSpace) && folders.any {
+        !it.equals(path, true) && File(it).parent.equals(parent, true)
+    }
+    return hasParentInFolders || canGroupWithSiblings
+}
+
+fun Context.fillWithSharedDirectParents(
+    dirs: ArrayList<Directory>,
+    activeSpace: Space? = null
+): ArrayList<Directory> {
     val allDirs = ArrayList<Directory>(dirs)
     val childCounts = mutableMapOf<String, Int>()
     for (dir in dirs) {
@@ -347,7 +369,11 @@ fun Context.fillWithSharedDirectParents(dirs: ArrayList<Directory>): ArrayList<D
     }
 
     childCounts
-        .filter { dir -> dir.value > 1 && dirs.none { it.path.equals(dir.key, true) } }
+        .filter { dir ->
+            dir.value > 1 &&
+                dirs.none { it.path.equals(dir.key, true) } &&
+                dir.key.canBeGroupedAsVirtualParent(activeSpace)
+        }
         .toList()
         .sortedByDescending { it.first.length }
         .forEach { (parent, _) ->
@@ -358,7 +384,8 @@ fun Context.fillWithSharedDirectParents(dirs: ArrayList<Directory>): ArrayList<D
 
 fun Context.getDirectParentSubfolders(
     dirs: ArrayList<Directory>,
-    currentPathPrefix: String
+    currentPathPrefix: String,
+    activeSpace: Space? = null
 ): ArrayList<Directory> {
     val folders = dirs.map { it.path }.sorted().toMutableSet() as HashSet<String>
     val currentPaths = LinkedHashSet<String>()
@@ -385,12 +412,7 @@ fun Context.getDirectParentSubfolders(
             || File(path).parent.equals(currentPathPrefix, true)
         ) {
             currentPaths.add(path)
-        } else if (
-            folders.any {
-                !it.equals(path, true) && (File(path).parent.equals(it, true)
-                        || File(it).parent.equals(File(path).parent, true))
-            }
-        ) {
+        } else if (shouldGroupFolderUnderParent(path, folders, activeSpace)) {
             // if we have folders like
             // /storage/emulated/0/Pictures/Images and
             // /storage/emulated/0/Pictures/Screenshots,
@@ -442,7 +464,7 @@ fun Context.getDirectParentSubfolders(
 
     val dirsToShow = dirs.filter { folders.contains(it.path) } as ArrayList<Directory>
     return if (areDirectSubfoldersAvailable) {
-        getDirectParentSubfolders(dirsToShow, currentPathPrefix)
+        getDirectParentSubfolders(dirsToShow, currentPathPrefix, activeSpace)
     } else {
         dirsToShow
     }
