@@ -941,7 +941,13 @@ fun Context.getCachedMedia(
         val foldersToScan = if (path.isEmpty()) {
             mediaFetcher.getFoldersToScan(respectActiveSpace = true)
         } else if (config.getFolderIncludeSubfolders(path)) {
-            mediaFetcher.getSubfoldersToScan(path)
+            val activeSpace = config.getActiveSpace()
+            val subfolders = mediaFetcher.getSubfoldersToScan(path)
+            if (activeSpace == null) {
+                subfolders
+            } else {
+                subfolders.filterTo(ArrayList()) { it.isPathInSpace(activeSpace) }
+            }
         } else {
             arrayListOf(path)
         }
