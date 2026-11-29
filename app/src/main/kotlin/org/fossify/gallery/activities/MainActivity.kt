@@ -1902,13 +1902,12 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         val activeSpace = config.getActiveSpace() ?: return
         FilePickerDialog(
             activity = this,
-            currPath = config.lastFilepickerPath,
+            currPath = internalStoragePath,
             pickFile = false,
             showHidden = config.shouldShowHidden,
             showFAB = false,
             canAddShowHiddenButton = true
         ) { selectedPath ->
-            config.lastFilepickerPath = selectedPath
             val added = config.addFolderToSpace(activeSpace.id, selectedPath)
             if (added) {
                 refreshMenuItems()
