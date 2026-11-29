@@ -20,20 +20,11 @@ fun String.shouldFolderBeVisible(
     excludedPaths: MutableSet<String>, includedPaths: MutableSet<String>, showHidden: Boolean,
     folderNoMediaStatuses: HashMap<String, Boolean>, callback: (path: String, hasNoMedia: Boolean) -> Unit
 ): Boolean {
-    if (isEmpty()) {
+    if (isEmpty() || isBurstFolder()) {
         return false
     }
 
-    val file = File(this)
-    val filename = file.name
-    if (filename.startsWith("img_", true) && file.isDirectory) {
-        val files = file.list()
-        if (files != null) {
-            if (files.any { it.contains("burst", true) }) {
-                return false
-            }
-        }
-    }
+    val filename = File(this).name
 
     if (!showHidden && filename.startsWith('.')) {
         return false

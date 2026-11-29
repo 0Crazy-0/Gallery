@@ -47,6 +47,7 @@ import org.fossify.commons.extensions.getParentPath
 import org.fossify.commons.extensions.getStringValue
 import org.fossify.commons.extensions.humanizePath
 import org.fossify.commons.extensions.internalStoragePath
+import org.fossify.commons.extensions.isExternalStorageManager
 import org.fossify.commons.extensions.isGif
 import org.fossify.commons.extensions.isPathOnOTG
 import org.fossify.commons.extensions.isPathOnSD
@@ -75,6 +76,7 @@ import org.fossify.commons.helpers.SORT_BY_SIZE
 import org.fossify.commons.helpers.SORT_DESCENDING
 import org.fossify.commons.helpers.SORT_USE_NUMERIC_VALUE
 import org.fossify.commons.helpers.ensureBackgroundThread
+import org.fossify.commons.helpers.isRPlus
 import org.fossify.commons.helpers.sumByLong
 import org.fossify.commons.views.MySquareImageView
 import org.fossify.gallery.R
@@ -967,52 +969,49 @@ fun Context.getCachedMedia(
     ensureBackgroundThread {
         val mediaFetcher = MediaFetcher(this)
         val activeSpace = if (respectActiveSpace) config.getActiveSpace() else null
-        val foldersToScan = when {
-            path.isEmpty() -> mediaFetcher.getFoldersToScan(respectActiveSpace = respectActiveSpace)
-            config.getFolderIncludeSubfolders(path) -> {
-                val subfolders = mediaFetcher.getSubfoldersToScan(path)
-                if (activeSpace == null) {
-                    subfolders
-                } else {
-                    subfolders.filterTo(ArrayList()) { it.isPathInSpace(activeSpace) }
-                }
-            }
-            activeSpace == null || path == FAVORITES || path == RECYCLE_BIN -> arrayListOf(path)
-            path.isPathInSpace(activeSpace) -> arrayListOf(path)
-            else -> ArrayList()
-        }
-
-        var media = ArrayList<Medium>()
-        if (path == FAVORITES) {
-            media.addAll(mediaDB.getFavorites())
-        }
-
-        if (path == RECYCLE_BIN) {
-            media.addAll(getUpdatedDeletedMedia())
-        }
-
-        if (config.filterMedia and TYPE_PORTRAITS != 0) {
-            val foldersToAdd = ArrayList<String>()
-            for (folder in foldersToScan) {
-                val allFiles = File(folder).listFiles() ?: continue
-                allFiles.filter { it.name.startsWith("img_", true) && it.isDirectory }.forEach {
-                    foldersToAdd.add(it.absolutePath)
-                }
-            }
-            foldersToScan.addAll(
-                foldersToAdd.filterNot {
-                    config.isFolderProtected(it) ||
-                        (activeSpace != null && !it.isPathInSpace(activeSpace))
-                }
-            )
-        }
-
         val shouldShowHidden = config.shouldShowHidden
-        foldersToScan.distinct().filter { path.isNotEmpty() || !config.isFolderProtected(it) }.forEach {
-            try {
-                val currMedia = mediaDB.getMediaFromPath(it)
-                media.addAll(currMedia)
-            } catch (ignored: Exception) {
+        var media = ArrayList<Medium>()
+
+        if (path.isNotEmpty() && config.getFolderIncludeSubfolders(path)) {
+            media.addAll(getCachedSubfolderMedia(path, shouldShowHidden))
+        } else {
+            val foldersToScan = when {
+                path.isEmpty() -> mediaFetcher.getFoldersToScan(respectActiveSpace = respectActiveSpace)
+                activeSpace == null || path == FAVORITES || path == RECYCLE_BIN -> arrayListOf(path)
+                path.isPathInSpace(activeSpace) -> arrayListOf(path)
+                else -> ArrayList()
+            }
+
+            if (path == FAVORITES) {
+                media.addAll(mediaDB.getFavorites())
+            }
+
+            if (path == RECYCLE_BIN) {
+                media.addAll(getUpdatedDeletedMedia())
+            }
+
+            if (config.filterMedia and TYPE_PORTRAITS != 0) {
+                val foldersToAdd = ArrayList<String>()
+                for (folder in foldersToScan) {
+                    val allFiles = File(folder).listFiles() ?: continue
+                    allFiles.filter { it.name.startsWith("img_", true) && it.isDirectory }.forEach {
+                        foldersToAdd.add(it.absolutePath)
+                    }
+                }
+                foldersToScan.addAll(
+                    foldersToAdd.filterNot {
+                        config.isFolderProtected(it) ||
+                            (activeSpace != null && !it.isPathInSpace(activeSpace))
+                    }
+                )
+            }
+
+            foldersToScan.distinct().filter { path.isNotEmpty() || !config.isFolderProtected(it) }.forEach {
+                try {
+                    val currMedia = mediaDB.getMediaFromPath(it)
+                    media.addAll(currMedia)
+                } catch (ignored: Exception) {
+                }
             }
         }
 
@@ -1073,6 +1072,111 @@ fun Context.getCachedMedia(
         } catch (ignored: Exception) {
         }
     }
+}
+
+private fun Context.getCachedSubfolderMedia(rootPath: String, showHidden: Boolean): List<Medium> {
+    val normalizedRoot = rootPath.trimEnd('/').ifEmpty { "/" }
+    val subfolderPrefix = if (normalizedRoot == "/") "/" else "$normalizedRoot/"
+    val subfolderPattern = if (normalizedRoot == "/") "/%" else "${escapeSqlLike(normalizedRoot)}/%"
+    val cachedMedia = try {
+        mediaDB.getMediaFromPathWithSubfolders(normalizedRoot, subfolderPattern)
+    } catch (ignored: Exception) {
+        return emptyList()
+    }
+
+    val excludedPaths = if (config.temporarilyShowExcluded) HashSet() else config.excludedFolders
+    val includedPaths = config.includedFolders
+    val showPortraits = config.filterMedia and TYPE_PORTRAITS != 0
+    val folderNoMediaStatuses = HashMap<String, Boolean>()
+    if (!showHidden) {
+        getNoMediaFoldersSync().forEach { folder ->
+            folderNoMediaStatuses["$folder/$NOMEDIA"] = true
+        }
+    }
+    val subfolderVisibilityCache = HashMap<String, Boolean>()
+
+    return cachedMedia.filter { medium ->
+        val parentPath = medium.parentPath.ifEmpty { medium.path.getParentPath() }.trimEnd('/').ifEmpty { "/" }
+        when {
+            parentPath.equals(normalizedRoot, ignoreCase = true) -> true
+            !parentPath.startsWith(subfolderPrefix, ignoreCase = true) -> false
+            else -> subfolderVisibilityCache.getOrPut(parentPath) {
+                isCachedSubfolderVisible(
+                    folderPath = parentPath,
+                    normalizedRoot = normalizedRoot,
+                    subfolderPrefix = subfolderPrefix,
+                    excludedPaths = excludedPaths,
+                    includedPaths = includedPaths,
+                    showHidden = showHidden,
+                    showPortraits = showPortraits,
+                    folderNoMediaStatuses = folderNoMediaStatuses
+                )
+            }
+        }
+    }
+}
+
+private fun Context.isCachedSubfolderVisible(
+    folderPath: String,
+    normalizedRoot: String,
+    subfolderPrefix: String,
+    excludedPaths: MutableSet<String>,
+    includedPaths: MutableSet<String>,
+    showHidden: Boolean,
+    showPortraits: Boolean,
+    folderNoMediaStatuses: HashMap<String, Boolean>
+): Boolean {
+    var current = folderPath
+    while (current.length > normalizedRoot.length && current.startsWith(subfolderPrefix, ignoreCase = true)) {
+        if (config.isFolderProtected(current)) {
+            return false
+        }
+        current = current.substringBeforeLast('/', "")
+    }
+
+    return when {
+        !showPortraits && folderPath.isBurstFolder() -> false
+        includedPaths.any { folderPath.equals(it, ignoreCase = true) } -> true
+        !showHidden && folderPath.hasNoMedia(folderNoMediaStatuses) -> false
+        excludedPaths.any { folderPath.equals(it, ignoreCase = true) } -> false
+        folderPath.isThisOrParentIncluded(includedPaths) -> true
+        folderPath.isThisOrParentExcluded(excludedPaths) -> false
+        !showHidden -> !folderPath.hasParentNoMedia(folderNoMediaStatuses)
+        else -> true
+    }
+}
+
+private fun String.hasNoMedia(folderNoMediaStatuses: HashMap<String, Boolean>): Boolean {
+    val noMediaPath = "$this/$NOMEDIA"
+    folderNoMediaStatuses[noMediaPath]?.let { return it }
+    val exists = (!isRPlus() || isExternalStorageManager()) && File(this, NOMEDIA).exists()
+    folderNoMediaStatuses[noMediaPath] = exists
+    return exists
+}
+
+private fun String.hasParentNoMedia(folderNoMediaStatuses: HashMap<String, Boolean>): Boolean {
+    var curPath = this
+    repeat(count { it == '/' } - 1) {
+        curPath = curPath.substringBeforeLast('/')
+        if (curPath.hasNoMedia(folderNoMediaStatuses)) {
+            return true
+        }
+    }
+    return false
+}
+
+internal fun String.isBurstFolder(): Boolean {
+    val file = File(this)
+    return file.name.startsWith("img_", true) &&
+        file.isDirectory &&
+        file.list()?.any { it.contains("burst", true) } == true
+}
+
+private fun escapeSqlLike(value: String): String {
+    return value
+        .replace("\\", "\\\\")
+        .replace("%", "\\%")
+        .replace("_", "\\_")
 }
 
 fun Context.removeInvalidDBDirectories(dirs: ArrayList<Directory>? = null) {
