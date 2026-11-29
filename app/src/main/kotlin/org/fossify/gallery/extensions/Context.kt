@@ -47,6 +47,7 @@ import org.fossify.commons.extensions.getParentPath
 import org.fossify.commons.extensions.getStringValue
 import org.fossify.commons.extensions.humanizePath
 import org.fossify.commons.extensions.internalStoragePath
+import org.fossify.commons.extensions.isExternalStorageManager
 import org.fossify.commons.extensions.isGif
 import org.fossify.commons.extensions.isPathOnOTG
 import org.fossify.commons.extensions.isPathOnSD
@@ -75,6 +76,7 @@ import org.fossify.commons.helpers.SORT_BY_SIZE
 import org.fossify.commons.helpers.SORT_DESCENDING
 import org.fossify.commons.helpers.SORT_USE_NUMERIC_VALUE
 import org.fossify.commons.helpers.ensureBackgroundThread
+import org.fossify.commons.helpers.isRPlus
 import org.fossify.commons.helpers.sumByLong
 import org.fossify.commons.views.MySquareImageView
 import org.fossify.gallery.R
@@ -967,10 +969,11 @@ fun Context.getCachedMedia(
     ensureBackgroundThread {
         val mediaFetcher = MediaFetcher(this)
         val activeSpace = if (respectActiveSpace) config.getActiveSpace() else null
+        val shouldShowHidden = config.shouldShowHidden
         var media = ArrayList<Medium>()
 
         if (path.isNotEmpty() && config.getFolderIncludeSubfolders(path)) {
-            media.addAll(getCachedSubfolderMedia(path))
+            media.addAll(getCachedSubfolderMedia(path, shouldShowHidden))
         } else {
             val foldersToScan = when {
                 path.isEmpty() -> mediaFetcher.getFoldersToScan(respectActiveSpace = respectActiveSpace)
@@ -1011,8 +1014,6 @@ fun Context.getCachedMedia(
                 }
             }
         }
-
-        val shouldShowHidden = config.shouldShowHidden
 
         if (activeSpace != null && path != FAVORITES && path != RECYCLE_BIN) {
             media = media.filterTo(ArrayList(media.size)) { medium ->
@@ -1073,7 +1074,7 @@ fun Context.getCachedMedia(
     }
 }
 
-private fun Context.getCachedSubfolderMedia(rootPath: String): List<Medium> {
+private fun Context.getCachedSubfolderMedia(rootPath: String, showHidden: Boolean): List<Medium> {
     val normalizedRoot = rootPath.trimEnd('/').ifEmpty { "/" }
     val subfolderPrefix = if (normalizedRoot == "/") "/" else "$normalizedRoot/"
     val subfolderPattern = if (normalizedRoot == "/") "/%" else "${escapeSqlLike(normalizedRoot)}/%"
@@ -1086,6 +1087,12 @@ private fun Context.getCachedSubfolderMedia(rootPath: String): List<Medium> {
     val excludedPaths = if (config.temporarilyShowExcluded) HashSet() else config.excludedFolders
     val includedPaths = config.includedFolders
     val showPortraits = config.filterMedia and TYPE_PORTRAITS != 0
+    val folderNoMediaStatuses = HashMap<String, Boolean>()
+    if (!showHidden) {
+        getNoMediaFoldersSync().forEach { folder ->
+            folderNoMediaStatuses["$folder/$NOMEDIA"] = true
+        }
+    }
     val subfolderVisibilityCache = HashMap<String, Boolean>()
 
     return cachedMedia.filter { medium ->
@@ -1100,7 +1107,9 @@ private fun Context.getCachedSubfolderMedia(rootPath: String): List<Medium> {
                     subfolderPrefix = subfolderPrefix,
                     excludedPaths = excludedPaths,
                     includedPaths = includedPaths,
-                    showPortraits = showPortraits
+                    showHidden = showHidden,
+                    showPortraits = showPortraits,
+                    folderNoMediaStatuses = folderNoMediaStatuses
                 )
             }
         }
@@ -1113,7 +1122,9 @@ private fun Context.isCachedSubfolderVisible(
     subfolderPrefix: String,
     excludedPaths: MutableSet<String>,
     includedPaths: MutableSet<String>,
-    showPortraits: Boolean
+    showHidden: Boolean,
+    showPortraits: Boolean,
+    folderNoMediaStatuses: HashMap<String, Boolean>
 ): Boolean {
     var current = folderPath
     while (current.length > normalizedRoot.length && current.startsWith(subfolderPrefix, ignoreCase = true)) {
@@ -1126,10 +1137,32 @@ private fun Context.isCachedSubfolderVisible(
     return when {
         !showPortraits && folderPath.isBurstFolder() -> false
         includedPaths.any { folderPath.equals(it, ignoreCase = true) } -> true
+        !showHidden && folderPath.hasNoMedia(folderNoMediaStatuses) -> false
         excludedPaths.any { folderPath.equals(it, ignoreCase = true) } -> false
         folderPath.isThisOrParentIncluded(includedPaths) -> true
-        else -> !folderPath.isThisOrParentExcluded(excludedPaths)
+        folderPath.isThisOrParentExcluded(excludedPaths) -> false
+        !showHidden -> !folderPath.hasParentNoMedia(folderNoMediaStatuses)
+        else -> true
     }
+}
+
+private fun String.hasNoMedia(folderNoMediaStatuses: HashMap<String, Boolean>): Boolean {
+    val noMediaPath = "$this/$NOMEDIA"
+    folderNoMediaStatuses[noMediaPath]?.let { return it }
+    val exists = (!isRPlus() || isExternalStorageManager()) && File(this, NOMEDIA).exists()
+    folderNoMediaStatuses[noMediaPath] = exists
+    return exists
+}
+
+private fun String.hasParentNoMedia(folderNoMediaStatuses: HashMap<String, Boolean>): Boolean {
+    var curPath = this
+    repeat(count { it == '/' } - 1) {
+        curPath = curPath.substringBeforeLast('/')
+        if (curPath.hasNoMedia(folderNoMediaStatuses)) {
+            return true
+        }
+    }
+    return false
 }
 
 internal fun String.isBurstFolder(): Boolean {
