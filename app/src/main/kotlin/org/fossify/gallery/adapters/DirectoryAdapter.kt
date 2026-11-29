@@ -71,6 +71,7 @@ import org.fossify.gallery.databinding.DirectoryItemListBinding
 import org.fossify.gallery.dialogs.ConfirmDeleteFolderDialog
 import org.fossify.gallery.dialogs.ExcludeFolderDialog
 import org.fossify.gallery.dialogs.PickMediumDialog
+import org.fossify.gallery.dialogs.SelectSpaceDialog
 import org.fossify.gallery.extensions.addNoMedia
 import org.fossify.gallery.extensions.checkAppendingHidden
 import org.fossify.gallery.extensions.config
@@ -188,6 +189,9 @@ class DirectoryAdapter(
             findItem(R.id.cab_empty_disable_recycle_bin).isVisible = isOneItemSelected && selectedPaths.first() == RECYCLE_BIN
 
             findItem(R.id.cab_create_shortcut).isVisible = isOneItemSelected
+            findItem(R.id.cab_add_to_space)?.isVisible =
+                !isPickIntent && listener != null && config.getSpaces().isNotEmpty() &&
+                    getAddableSelectedPaths(selectedPaths).isNotEmpty()
             findItem(R.id.cab_remove_from_space)?.isVisible =
                 !config.isHomeSpaceActive() && listener != null
 
@@ -213,6 +217,7 @@ class DirectoryAdapter(
             R.id.cab_empty_disable_recycle_bin -> emptyAndDisableRecycleBin()
             R.id.cab_hide -> toggleFoldersVisibility(true)
             R.id.cab_unhide -> toggleFoldersVisibility(false)
+            R.id.cab_add_to_space -> addSelectedFoldersToSpace()
             R.id.cab_remove_from_space -> removeSelectedFoldersFromSpace()
             R.id.cab_exclude -> tryExcludeFolder()
             R.id.cab_lock -> tryLockFolder()
@@ -500,6 +505,39 @@ class DirectoryAdapter(
             config.addExcludedFolders(paths)
             listener?.refreshItems()
             finishActMode()
+        }
+    }
+
+    private fun getAddableSelectedPaths(selectedPaths: Collection<String>): List<String> {
+        val tempFolderPath = config.tempFolderPath
+        return selectedPaths.filter {
+            it != FAVORITES && it != RECYCLE_BIN && (tempFolderPath.isEmpty() || it != tempFolderPath)
+        }
+    }
+
+    private fun addSelectedFoldersToSpace() {
+        val selectedPaths = getAddableSelectedPaths(getSelectedPaths())
+        val spaces = config.getSpaces()
+        if (selectedPaths.isEmpty() || spaces.isEmpty()) {
+            return
+        }
+
+        SelectSpaceDialog(activity, spaces, selectedPaths) { selectedSpace ->
+            val addedPaths = config.addFoldersToSpace(selectedSpace.id, selectedPaths)
+            finishActMode()
+            if (addedPaths.isNotEmpty()) {
+                listener?.onFoldersAddedToSpace(selectedSpace.id, addedPaths)
+                activity.toast(
+                    activity.resources.getQuantityString(
+                        R.plurals.space_folders_added,
+                        addedPaths.size,
+                        addedPaths.size,
+                        selectedSpace.name
+                    )
+                )
+            } else {
+                activity.toast(R.string.space_folder_already_added)
+            }
         }
     }
 

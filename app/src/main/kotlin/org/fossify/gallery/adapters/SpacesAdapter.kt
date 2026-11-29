@@ -2,9 +2,11 @@ package org.fossify.gallery.adapters
 
 import android.annotation.SuppressLint
 import android.graphics.Typeface
+import android.view.HapticFeedbackConstants
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.animation.AccelerateInterpolator
 import android.view.animation.DecelerateInterpolator
@@ -19,6 +21,7 @@ import org.fossify.gallery.databinding.ItemSpaceBinding
 import org.fossify.gallery.helpers.createSpaceItemBackground
 import org.fossify.gallery.models.Space
 import java.util.Collections
+import kotlin.math.abs
 
 /** Displays user-created spaces inside the navigation drawer with reorder, rename, and delete actions. */
 class SpacesAdapter(
@@ -26,6 +29,7 @@ class SpacesAdapter(
     private var activeSpaceId: String,
     private var isEditMode: Boolean = false,
     private val onSelectSpace: (Space) -> Unit,
+    private val onEnterEditMode: () -> Unit = {},
     private val onRenameSpace: (Space) -> Unit,
     private val onDeleteSpace: (Space) -> Unit,
     private val onStartDrag: (RecyclerView.ViewHolder) -> Unit = {},
@@ -129,13 +133,24 @@ class SpacesAdapter(
     inner class SpaceViewHolder(private val binding: ItemSpaceBinding) :
         RecyclerView.ViewHolder(binding.root) {
 
+        private val longPressTrigger = LongPressEditTrigger(
+            targetView = binding.spaceItemHolder,
+            canTrigger = { !isEditMode },
+            onTrigger = onEnterEditMode
+        )
+
         private val actionViews = listOf(
             binding.spaceItemDragHandle,
             binding.spaceItemRename,
             binding.spaceItemDelete
         )
 
+        init {
+            binding.spaceItemHolder.setOnTouchListener(longPressTrigger)
+        }
+
         fun bind(space: Space) {
+            longPressTrigger.cancel()
             val context = binding.root.context
             val isActive = space.id == activeSpaceId
             val baseTextColor = context.getProperTextColor()
@@ -352,6 +367,83 @@ class SpacesAdapter(
                 isClickable = enabled
                 setOnClickListener(if (enabled) View.OnClickListener { onDeleteSpace(space) } else null)
             }
+        }
+    }
+}
+
+private class LongPressEditTrigger(
+    private val targetView: View,
+    private val canTrigger: () -> Boolean,
+    private val onTrigger: () -> Unit
+) : View.OnTouchListener, View.OnAttachStateChangeListener {
+    private val touchSlop = ViewConfiguration.get(targetView.context).scaledTouchSlop
+    private var downX = 0f
+    private var downY = 0f
+    private var triggered = false
+
+    init {
+        targetView.addOnAttachStateChangeListener(this)
+    }
+
+    private val triggerRunnable = Runnable {
+        if (!targetView.isAttachedToWindow || !canTrigger()) {
+            return@Runnable
+        }
+        triggered = true
+        targetView.isPressed = false
+        targetView.parent?.requestDisallowInterceptTouchEvent(true)
+        targetView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        onTrigger()
+    }
+
+    fun cancel() {
+        targetView.removeCallbacks(triggerRunnable)
+        triggered = false
+    }
+
+    override fun onViewAttachedToWindow(v: View) = Unit
+
+    override fun onViewDetachedFromWindow(v: View) {
+        cancel()
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouch(view: View, event: MotionEvent): Boolean {
+        return when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                cancel()
+                if (canTrigger()) {
+                    downX = event.x
+                    downY = event.y
+                    view.postDelayed(triggerRunnable, ViewConfiguration.getLongPressTimeout().toLong())
+                }
+                false
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (triggered) {
+                    true
+                } else {
+                    if (abs(event.x - downX) > touchSlop || abs(event.y - downY) > touchSlop) {
+                        cancel()
+                    }
+                    false
+                }
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                view.removeCallbacks(triggerRunnable)
+                false
+            }
+            MotionEvent.ACTION_UP -> {
+                view.removeCallbacks(triggerRunnable)
+                val consumed = triggered
+                triggered = false
+                consumed
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                cancel()
+                false
+            }
+            else -> false
         }
     }
 }

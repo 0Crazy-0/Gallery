@@ -88,6 +88,14 @@ class SpacesDrawerHelper(
             insets
         }
 
+        fun setEditMode(enabled: Boolean) {
+            if (isEditMode == enabled) {
+                return
+            }
+            isEditMode = enabled
+            refresh(animateEditMode = true)
+        }
+
         spacesAdapter = SpacesAdapter(
             spaces = config.getSpaces(),
             activeSpaceId = config.getActiveSpace()?.id.orEmpty(),
@@ -97,6 +105,7 @@ class SpacesDrawerHelper(
                     onSwitchToSpace(space.id)
                 }
             },
+            onEnterEditMode = { setEditMode(true) },
             onRenameSpace = { space -> showRenameSpaceDialog(space) },
             onDeleteSpace = { space -> showDeleteSpaceDialog(space) },
             onStartDrag = { viewHolder ->
@@ -122,8 +131,7 @@ class SpacesDrawerHelper(
         }
 
         drawerBinding.spacesManageButton.setOnClickListener {
-            isEditMode = !isEditMode
-            refresh(animateEditMode = true)
+            setEditMode(!isEditMode)
         }
 
         drawerBinding.spacesHomeHolder.setOnClickListener {
