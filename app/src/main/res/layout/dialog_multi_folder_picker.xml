@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.coordinatorlayout.widget.CoordinatorLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/multi_folder_picker_coordinator"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <RelativeLayout
+        android:id="@+id/multi_folder_picker_holder"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content">
+
+        <org.fossify.commons.views.Breadcrumbs
+            android:id="@+id/multi_folder_picker_breadcrumbs"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/medium_margin"
+            android:minHeight="@dimen/breadcrumbs_layout_height"
+            android:paddingStart="@dimen/activity_margin"
+            android:paddingTop="@dimen/small_margin"
+            android:paddingEnd="@dimen/small_margin"
+            android:paddingBottom="@dimen/small_margin" />
+
+        <org.fossify.commons.views.MyTextView
+            android:id="@+id/multi_folder_picker_placeholder"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_below="@+id/multi_folder_picker_breadcrumbs"
+            android:layout_centerHorizontal="true"
+            android:alpha="0.8"
+            android:gravity="center"
+            android:paddingStart="@dimen/activity_margin"
+            android:paddingTop="@dimen/activity_margin"
+            android:paddingEnd="@dimen/activity_margin"
+            android:paddingBottom="@dimen/activity_margin"
+            android:text="@string/loading"
+            android:textSize="@dimen/bigger_text_size"
+            android:textStyle="italic" />
+
+        <com.qtalk.recyclerviewfastscroller.RecyclerViewFastScroller
+            android:id="@+id/multi_folder_picker_fastscroller"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_below="@+id/multi_folder_picker_breadcrumbs">
+
+            <org.fossify.commons.views.MyRecyclerView
+                android:id="@+id/multi_folder_picker_list"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:layout_marginStart="@dimen/medium_margin"
+                android:scrollbars="none"
+                app:layoutManager="org.fossify.commons.views.MyLinearLayoutManager" />
+
+        </com.qtalk.recyclerviewfastscroller.RecyclerViewFastScroller>
+
+    </RelativeLayout>
+
+    <org.fossify.commons.views.MyFloatingActionButton
+        android:id="@+id/multi_folder_picker_fab_show_hidden"
+        android:layout_width="@dimen/fab_size"
+        android:layout_height="@dimen/fab_size"
+        android:layout_gravity="bottom|end"
+        android:layout_marginEnd="@dimen/activity_margin"
+        android:layout_marginBottom="@dimen/activity_margin"
+        android:contentDescription="@string/show_hidden_items"
+        android:src="@drawable/ic_unhide_vector"
+        android:visibility="gone" />
+
+</androidx.coordinatorlayout.widget.CoordinatorLayout>

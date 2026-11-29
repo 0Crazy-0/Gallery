@@ -298,6 +298,14 @@
     <string name="remove_from_space">Quitar del espacio</string>
     <string name="space_folders">Carpetas del espacio</string>
     <string name="space_no_folders">No hay carpetas seleccionadas en este espacio</string>
+    <string name="space_no_subfolders">No hay subcarpetas</string>
+    <plurals name="space_subfolders_count">
+        <item quantity="one">%d subcarpeta</item>
+        <item quantity="many">%d subcarpetas</item>
+        <item quantity="other">%d subcarpetas</item>
+    </plurals>
+    <string name="space_folder_already_added">Ya está en el espacio</string>
+    <string name="space_folder_included_in_selection">Incluida en la carpeta seleccionada</string>
     <string name="space_import_conflict_title">Conflicto de nombre de espacio</string>
     <string name="space_import_conflict_message">Ya existe un espacio llamado \"%s\". ¿Quieres omitirlo y mantener el existente, o reemplazarlo con el del respaldo?</string>
     <string name="space_import_skip">Omitir</string>

@@ -9,6 +9,7 @@ import org.fossify.commons.extensions.getProperTextColor
 import org.fossify.commons.extensions.setupDialogStuff
 import org.fossify.commons.views.MyTextView
 import org.fossify.gallery.R
+import org.fossify.gallery.extensions.compactSpaceFolders
 import org.fossify.gallery.extensions.config
 import org.fossify.gallery.extensions.normalizeSpacePath
 import org.fossify.gallery.models.Space
@@ -96,7 +97,7 @@ object SpacesBackupHelper {
 
             if (trimmedName.isNotEmpty() && !isHome && isValidLength && seenNames.add(lowerName)) {
                 val cleanId = raw.id.ifBlank { UUID.randomUUID().toString() }
-                val cleanFolders = normalizePathList(raw.folders)
+                val cleanFolders = raw.folders.compactSpaceFolders()
                 val cleanExcluded = normalizePathList(raw.excludedFolders.orEmpty())
                 result.add(
                     Space(

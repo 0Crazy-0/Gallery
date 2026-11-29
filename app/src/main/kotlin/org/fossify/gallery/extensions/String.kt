@@ -111,6 +111,19 @@ fun String.isThisOrParentFolderHidden(): Boolean {
 
 fun String.normalizeSpacePath(): String = if (length > 1) trimEnd('/') else this
 
+fun Collection<String>.compactSpaceFolders(): ArrayList<String> {
+    val normalized = map { it.normalizeSpacePath() }
+        .filter { it.isNotEmpty() }
+        .distinctBy { it.lowercase() }
+
+    return normalized.filter { candidate ->
+        normalized.none { other ->
+            !other.equals(candidate, ignoreCase = true) &&
+                candidate.isPathInSpace(listOf(other))
+        }
+    }.toCollection(ArrayList())
+}
+
 fun String.isPathInSpace(space: Space): Boolean {
     return isPathInSpace(space.folders) && !isPathInSpace(space.excludedFolders.orEmpty())
 }

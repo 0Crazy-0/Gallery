@@ -87,6 +87,7 @@ import org.fossify.gallery.dialogs.ChangeViewTypeDialog
 import org.fossify.gallery.dialogs.FilterMediaDialog
 import org.fossify.gallery.dialogs.GrantAllFilesDialog
 import org.fossify.gallery.dialogs.ManageSpaceFoldersDialog
+import org.fossify.gallery.dialogs.MultiFolderPickerDialog
 import org.fossify.gallery.extensions.addTempFolderIfNeeded
 import org.fossify.gallery.extensions.config
 import org.fossify.gallery.extensions.createDirectoryFromMedia
@@ -1900,22 +1901,24 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
     private fun addFolderToActiveSpace() {
         val activeSpace = config.getActiveSpace() ?: return
-        FilePickerDialog(
+        MultiFolderPickerDialog(
             activity = this,
-            currPath = internalStoragePath,
-            pickFile = false,
+            initialPath = internalStoragePath,
+            existingFolders = activeSpace.folders,
+            existingExcludedFolders = activeSpace.excludedFolders.orEmpty(),
             showHidden = config.shouldShowHidden,
-            showFAB = false,
             canAddShowHiddenButton = true
-        ) { selectedPath ->
-            val added = config.addFolderToSpace(activeSpace.id, selectedPath)
-            if (added) {
+        ) { selectedPaths ->
+            val addedPaths = config.addFoldersToSpace(activeSpace.id, selectedPaths)
+            if (addedPaths.isNotEmpty()) {
                 refreshMenuItems()
                 mLoadedInitialPhotos = false
                 binding.directoriesGrid.adapter = null
                 getDirectories()
                 ensureBackgroundThread {
-                    scanPathRecursively(selectedPath)
+                    addedPaths.forEach { path ->
+                        scanPathRecursively(path)
+                    }
                 }
             }
         }
@@ -1923,7 +1926,11 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
     private fun showRemoveFoldersFromSpaceDialog() {
         val activeSpace = config.getActiveSpace() ?: return
-        ManageSpaceFoldersDialog(this, activeSpace) { foldersToRemove ->
+        ManageSpaceFoldersDialog(
+            activity = this,
+            space = activeSpace,
+            initialPath = mCurrentPathPrefix
+        ) { foldersToRemove ->
             config.removeFoldersFromSpace(activeSpace.id, foldersToRemove)
             onSpaceFoldersChanged()
         }
