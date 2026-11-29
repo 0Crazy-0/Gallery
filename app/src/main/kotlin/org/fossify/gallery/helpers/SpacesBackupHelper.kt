@@ -220,7 +220,8 @@ object SpacesBackupHelper {
         }
 
         val existing = spaces[existingIndex]
-        val finalId = if (config.activeSpaceId == existing.id && importedActiveSpaceId == null) {
+        val isReplacedActive = config.activeSpaceId == existing.id
+        val finalId = if (isReplacedActive && importedActiveSpaceId == null) {
             existing.id
         } else {
             imported.id
@@ -230,6 +231,9 @@ object SpacesBackupHelper {
         val safeId = if (idTakenByOther) existing.id else finalId
         spaces[existingIndex] = imported.copy(id = safeId)
         config.saveSpaces(spaces)
+        if (isReplacedActive) {
+            config.activeSpaceId = safeId
+        }
         idMapping[imported.id] = safeId
     }
 

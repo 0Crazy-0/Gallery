@@ -246,7 +246,18 @@ class MultiFolderPickerDialog(
         prevPath = currPath
     }
 
-    private fun isAlreadyInSpace(path: String): Boolean = path.isPathInSpace(existingSpace)
+    private fun hasExcludedDescendants(path: String): Boolean {
+        val excluded = existingSpace.excludedFolders ?: return false
+        return excluded.any { it.isPathInSpace(listOf(path)) }
+    }
+
+    private fun isAlreadyInSpace(path: String): Boolean {
+        return path.isPathInSpace(existingSpace) && !hasExcludedDescendants(path)
+    }
+
+    private fun isPartiallyInSpace(path: String): Boolean {
+        return path.isPathInSpace(existingSpace) && hasExcludedDescendants(path)
+    }
 
     private fun isCoveredBySelectedParent(path: String, key: String): Boolean {
         return !selectedPaths.containsKey(key) && path.isPathInSpace(selectedPaths.values)
@@ -325,6 +336,7 @@ class MultiFolderPickerDialog(
                 val normalized = item.path.normalizeSpacePath()
                 val key = normalized.lowercase()
                 val alreadyInSpace = isAlreadyInSpace(normalized)
+                val partiallyInSpace = isPartiallyInSpace(normalized)
                 val coveredBySelectedParent = isCoveredBySelectedParent(normalized, key)
                 val isLocked = alreadyInSpace || coveredBySelectedParent
                 val isSelected = isLocked || selectedPaths.containsKey(key)
@@ -341,6 +353,7 @@ class MultiFolderPickerDialog(
                         coveredBySelectedParent -> {
                             activity.getString(R.string.space_folder_included_in_selection)
                         }
+                        partiallyInSpace -> activity.getString(R.string.space_folder_restore_excluded)
                         else -> activity.resources.getQuantityString(
                             org.fossify.commons.R.plurals.items,
                             item.children,

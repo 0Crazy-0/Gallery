@@ -98,6 +98,7 @@ import org.fossify.gallery.helpers.MediaFetcher
 import org.fossify.gallery.helpers.PATH
 import org.fossify.gallery.helpers.PICKED_PATHS
 import org.fossify.gallery.helpers.RECYCLE_BIN
+import org.fossify.gallery.helpers.RESPECT_ACTIVE_SPACE
 import org.fossify.gallery.helpers.RESULT_OPEN_SUBFOLDERS
 import org.fossify.gallery.helpers.SET_WALLPAPER_INTENT
 import org.fossify.gallery.helpers.SHOW_ALL
@@ -126,6 +127,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     private var mIsGetImageIntent = false
     private var mIsGetVideoIntent = false
     private var mIsGetAnyIntent = false
+    private var mRespectActiveSpace = true
     private var mIsGettingMedia = false
     private var mAllowPickingMultiple = false
     private var mShowAll = false
@@ -168,6 +170,10 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             mIsGetVideoIntent = getBooleanExtra(GET_VIDEO_INTENT, false)
             mIsGetAnyIntent = getBooleanExtra(GET_ANY_INTENT, false)
             mAllowPickingMultiple = getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false)
+            mRespectActiveSpace = getBooleanExtra(
+                RESPECT_ACTIVE_SPACE,
+                !(mIsGetImageIntent || mIsGetVideoIntent || mIsGetAnyIntent || isSetWallpaperIntent())
+            )
         }
 
         binding.mediaRefreshLayout.setOnRefreshListener { getMedia() }
@@ -350,8 +356,9 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             findItem(R.id.restore_all_files).isVisible = mPath == RECYCLE_BIN
 
             findItem(R.id.folder_view).isVisible = mShowAll
-            findItem(R.id.open_spaces)?.isVisible =
-                !(mIsGetImageIntent || mIsGetVideoIntent || mIsGetAnyIntent)
+            val isThirdPartyPick =
+                mIsGetImageIntent || mIsGetVideoIntent || mIsGetAnyIntent || isSetWallpaperIntent()
+            findItem(R.id.open_spaces)?.isVisible = mRespectActiveSpace && !isThirdPartyPick
             findItem(R.id.about).isVisible = mShowAll
             findItem(R.id.create_new_folder).isVisible =
                 !mShowAll && mPath != RECYCLE_BIN && mPath != FAVORITES
@@ -440,7 +447,8 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     }
 
     private fun setupSpacesDrawer() {
-        val isThirdPartyPick = mIsGetImageIntent || mIsGetVideoIntent || mIsGetAnyIntent
+        val isThirdPartyPick = !mRespectActiveSpace ||
+            mIsGetImageIntent || mIsGetVideoIntent || mIsGetAnyIntent || isSetWallpaperIntent()
         mSpacesDrawerHelper = SpacesDrawerHelper(
             activity = this,
             drawerLayout = binding.mediaDrawerLayout,
@@ -743,7 +751,8 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         getCachedMedia(
             mPath,
             mIsGetVideoIntent && !mIsGetImageIntent,
-            mIsGetImageIntent && !mIsGetVideoIntent
+            mIsGetImageIntent && !mIsGetVideoIntent,
+            respectActiveSpace = mRespectActiveSpace
         ) {
             synchronized(mMediaRequestLock) {
                 if (requestId != mMediaRequestId.get()) {
@@ -769,7 +778,8 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             mPath = mPath,
             isPickImage = mIsGetImageIntent && !mIsGetVideoIntent,
             isPickVideo = mIsGetVideoIntent && !mIsGetImageIntent,
-            showAll = mShowAll
+            showAll = mShowAll,
+            respectActiveSpace = mRespectActiveSpace
         ) { newMedia ->
             ensureBackgroundThread {
                 val oldMedia: ArrayList<ThumbnailItem>

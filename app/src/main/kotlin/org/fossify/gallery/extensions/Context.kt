@@ -533,13 +533,14 @@ fun Context.rescanFolderMedia(path: String) {
 }
 
 fun Context.rescanFolderMediaSync(path: String) {
-    getCachedMedia(path) { cached ->
+    getCachedMedia(path, respectActiveSpace = false) { cached ->
         GetMediaAsynctask(
             context = applicationContext,
             mPath = path,
             isPickImage = false,
             isPickVideo = false,
-            showAll = false
+            showAll = false,
+            respectActiveSpace = false
         ) { newMedia ->
             ensureBackgroundThread {
                 val media = newMedia.filterIsInstance<Medium>() as ArrayList<Medium>
@@ -636,9 +637,13 @@ fun Context.loadImage(
     }
 }
 
-fun Context.addTempFolderIfNeeded(dirs: ArrayList<Directory>): ArrayList<Directory> {
+fun Context.addTempFolderIfNeeded(
+    dirs: ArrayList<Directory>,
+    respectActiveSpace: Boolean = false
+): ArrayList<Directory> {
     val tempFolderPath = config.tempFolderPath
-    return if (tempFolderPath.isNotEmpty()) {
+    val activeSpace = if (respectActiveSpace) config.getActiveSpace() else null
+    return if (tempFolderPath.isNotEmpty() && (activeSpace == null || tempFolderPath.isPathInSpace(activeSpace))) {
         val directories = ArrayList<Directory>()
         val newFolder = Directory(
             id = null,
@@ -934,22 +939,25 @@ fun Context.getCachedMedia(
     path: String,
     getVideosOnly: Boolean = false,
     getImagesOnly: Boolean = false,
+    respectActiveSpace: Boolean = true,
     callback: (ArrayList<ThumbnailItem>) -> Unit
 ) {
     ensureBackgroundThread {
         val mediaFetcher = MediaFetcher(this)
-        val foldersToScan = if (path.isEmpty()) {
-            mediaFetcher.getFoldersToScan(respectActiveSpace = true)
-        } else if (config.getFolderIncludeSubfolders(path)) {
-            val activeSpace = config.getActiveSpace()
-            val subfolders = mediaFetcher.getSubfoldersToScan(path)
-            if (activeSpace == null) {
-                subfolders
-            } else {
-                subfolders.filterTo(ArrayList()) { it.isPathInSpace(activeSpace) }
+        val activeSpace = if (respectActiveSpace) config.getActiveSpace() else null
+        val foldersToScan = when {
+            path.isEmpty() -> mediaFetcher.getFoldersToScan(respectActiveSpace = respectActiveSpace)
+            config.getFolderIncludeSubfolders(path) -> {
+                val subfolders = mediaFetcher.getSubfoldersToScan(path)
+                if (activeSpace == null) {
+                    subfolders
+                } else {
+                    subfolders.filterTo(ArrayList()) { it.isPathInSpace(activeSpace) }
+                }
             }
-        } else {
-            arrayListOf(path)
+            activeSpace == null || path == FAVORITES || path == RECYCLE_BIN -> arrayListOf(path)
+            path.isPathInSpace(activeSpace) -> arrayListOf(path)
+            else -> ArrayList()
         }
 
         var media = ArrayList<Medium>()
@@ -969,7 +977,12 @@ fun Context.getCachedMedia(
                     foldersToAdd.add(it.absolutePath)
                 }
             }
-            foldersToScan.addAll(foldersToAdd.filterNot { config.isFolderProtected(it) })
+            foldersToScan.addAll(
+                foldersToAdd.filterNot {
+                    config.isFolderProtected(it) ||
+                        (activeSpace != null && !it.isPathInSpace(activeSpace))
+                }
+            )
         }
 
         val shouldShowHidden = config.shouldShowHidden
@@ -978,6 +991,13 @@ fun Context.getCachedMedia(
                 val currMedia = mediaDB.getMediaFromPath(it)
                 media.addAll(currMedia)
             } catch (ignored: Exception) {
+            }
+        }
+
+        if (activeSpace != null && path != FAVORITES && path != RECYCLE_BIN) {
+            media = media.filterTo(ArrayList(media.size)) { medium ->
+                val parentPath = medium.parentPath.ifEmpty { medium.path.getParentPath() }
+                parentPath.isPathInSpace(activeSpace)
             }
         }
 

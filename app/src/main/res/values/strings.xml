@@ -332,6 +332,7 @@
     </plurals>
     <string name="space_folder_already_added">Already in space</string>
     <string name="space_folder_included_in_selection">Included in selected parent</string>
+    <string name="space_folder_restore_excluded">Select to restore excluded subfolders</string>
     <string name="space_import_conflict_title">Space name conflict</string>
     <string name="space_import_conflict_message">A space named \"%s\" already exists. Do you want to skip it and keep the existing space, or replace it with the one from the backup?</string>
     <string name="space_import_skip">Skip</string>

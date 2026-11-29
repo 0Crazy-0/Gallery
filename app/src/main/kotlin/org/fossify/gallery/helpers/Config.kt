@@ -688,11 +688,7 @@ class Config(context: Context) : BaseConfig(context) {
             return null
         }
 
-        val space = getSpaces().firstOrNull { it.id == id }
-        if (space == null) {
-            activeSpaceId = ""
-        }
-        return space
+        return getSpaces().firstOrNull { it.id == id }
     }
 
     fun isHomeSpaceActive(): Boolean = getActiveSpace() == null

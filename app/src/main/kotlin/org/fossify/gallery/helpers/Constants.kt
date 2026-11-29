@@ -165,6 +165,7 @@ const val PICKED_PATHS = "picked_paths"
 const val SHOULD_INIT_FRAGMENT = "should_init_fragment"
 const val PORTRAIT_PATH = "portrait_path"
 const val SKIP_AUTHENTICATION = "skip_authentication"
+const val RESPECT_ACTIVE_SPACE = "respect_active_space"
 const val DIRECTORY_PATH = "directory_path"
 const val RESULT_OPEN_SUBFOLDERS = 1001
 

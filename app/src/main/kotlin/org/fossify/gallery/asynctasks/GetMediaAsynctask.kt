@@ -15,12 +15,17 @@ import org.fossify.gallery.models.Medium
 import org.fossify.gallery.models.ThumbnailItem
 
 class GetMediaAsynctask(
-    val context: Context, val mPath: String, val isPickImage: Boolean = false, val isPickVideo: Boolean = false,
-    val showAll: Boolean, val callback: (media: ArrayList<ThumbnailItem>) -> Unit
+    val context: Context,
+    val mPath: String,
+    val isPickImage: Boolean = false,
+    val isPickVideo: Boolean = false,
+    val showAll: Boolean,
+    val respectActiveSpace: Boolean = true,
+    val callback: (media: ArrayList<ThumbnailItem>) -> Unit
 ) :
     AsyncTask<Void, Void, ArrayList<ThumbnailItem>>() {
     private val mediaFetcher = MediaFetcher(context)
-    private val activeSpace = context.config.getActiveSpace()
+    private val activeSpace = if (respectActiveSpace) context.config.getActiveSpace() else null
 
     override fun doInBackground(vararg params: Void): ArrayList<ThumbnailItem> {
         val pathToUse = if (showAll) SHOW_ALL else mPath
@@ -41,7 +46,7 @@ class GetMediaAsynctask(
         val dateTakens = if (getProperDateTaken) mediaFetcher.getDateTakens() else HashMap()
 
         val media = if (showAll) {
-            val foldersToScan = mediaFetcher.getFoldersToScan(respectActiveSpace = true)
+            val foldersToScan = mediaFetcher.getFoldersToScan(respectActiveSpace = respectActiveSpace)
                 .filter { it != RECYCLE_BIN && it != FAVORITES && !context.config.isFolderProtected(it) }
             val discoveredMedia = filterMediaBySpace(
                 mediaFetcher.getFilesFromFolders(

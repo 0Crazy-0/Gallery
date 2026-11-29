@@ -252,6 +252,7 @@ class ManageSpaceFoldersDialog(
             true
         }
         updatePositiveButton()
+        adapter?.notifyDataSetChanged()
         return isNowSelected
     }
 
@@ -341,7 +342,7 @@ class ManageSpaceFoldersDialog(
 
                 itemBinding.spaceFolderCheckboxHolder.setOnClickListener {
                     if (!coveredByParent) {
-                        itemBinding.spaceFolderCheckbox.isChecked = toggleSelection(item.path)
+                        toggleSelection(item.path)
                     }
                 }
 
@@ -351,13 +352,13 @@ class ManageSpaceFoldersDialog(
                         fallbackIfEmptyFromInitial = false
                         loadCurrentLevel()
                     } else if (!coveredByParent) {
-                        itemBinding.spaceFolderCheckbox.isChecked = toggleSelection(item.path)
+                        toggleSelection(item.path)
                     }
                 }
 
                 itemBinding.spaceFolderHolder.setOnLongClickListener {
                     if (!coveredByParent) {
-                        itemBinding.spaceFolderCheckbox.isChecked = toggleSelection(item.path)
+                        toggleSelection(item.path)
                     }
                     true
                 }
@@ -372,23 +373,52 @@ private fun buildInitialNavigationStack(initialPath: String, space: Space): List
         return emptyList()
     }
 
-    val matchingRoot = space.folders
+    val canonicalInitial = canonicalizeSpacePath(normalizedInitial)
+    val matchedEntry = space.folders
         .map { it.normalizeSpacePath() }
-        .filter { it.isNotEmpty() && normalizedInitial.isPathInSpace(listOf(it)) }
-        .maxByOrNull { it.length }
+        .filter { it.isNotEmpty() }
+        .mapNotNull { root ->
+            val canonicalRoot = canonicalizeSpacePath(root)
+            when {
+                hasSpacePathPrefix(normalizedInitial, root) -> Triple(root, normalizedInitial, root)
+                hasSpacePathPrefix(canonicalInitial, canonicalRoot) -> Triple(root, canonicalInitial, canonicalRoot)
+                else -> null
+            }
+        }
+        .maxByOrNull { (_, _, prefix) -> prefix.length }
         ?: return emptyList()
 
+    val (matchingRoot, targetPath, prefixPath) = matchedEntry
     val stack = ArrayList<String>()
     stack.add(matchingRoot)
-    if (!normalizedInitial.equals(matchingRoot, ignoreCase = true)) {
-        val relative = normalizedInitial.substring(matchingRoot.length).trim('/')
-        var runningPath = matchingRoot
+    if (!targetPath.equals(prefixPath, ignoreCase = true)) {
+        val relative = targetPath.substring(prefixPath.length).trim('/')
+        var runningPath = if (matchingRoot == "/") "" else matchingRoot
         relative.split('/').filter { it.isNotEmpty() }.forEach { segment ->
             runningPath = "$runningPath/$segment"
             stack.add(runningPath)
         }
     }
     return stack
+}
+
+private fun canonicalizeSpacePath(path: String): String {
+    return try {
+        File(path).canonicalPath.normalizeSpacePath()
+    } catch (_: Exception) {
+        path.normalizeSpacePath()
+    }
+}
+
+private fun hasSpacePathPrefix(path: String, prefix: String): Boolean {
+    if (prefix.isEmpty()) {
+        return false
+    }
+    if (prefix == "/") {
+        return path.startsWith("/")
+    }
+    return path.equals(prefix, ignoreCase = true) ||
+        "$path/".startsWith("$prefix/", ignoreCase = true)
 }
 
 private fun countSpaceSubdirectories(

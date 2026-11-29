@@ -83,8 +83,13 @@ class SpacesDrawerLayout @JvmOverloads constructor(
 
     fun setDrawerLocked(locked: Boolean) {
         isLocked = locked
-        if (locked && isDrawerOpen()) {
-            closeDrawer()
+        if (locked) {
+            if (isDragging) {
+                resetTouchTracking()
+            }
+            if (isDrawerOpen() || animator?.isRunning == true || animator?.isStarted == true) {
+                closeDrawer()
+            }
         }
     }
 
