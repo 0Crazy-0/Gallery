@@ -4,7 +4,11 @@ import android.annotation.SuppressLint
 import android.graphics.Typeface
 import android.view.LayoutInflater
 import android.view.MotionEvent
+import android.view.View
 import android.view.ViewGroup
+import android.view.animation.AccelerateInterpolator
+import android.view.animation.DecelerateInterpolator
+import androidx.core.view.doOnPreDraw
 import androidx.recyclerview.widget.RecyclerView
 import org.fossify.commons.extensions.adjustAlpha
 import org.fossify.commons.extensions.applyColorFilter
@@ -30,12 +34,30 @@ class SpacesAdapter(
     companion object {
         private const val ACTION_ICON_ALPHA = 0.6f
         private const val DRAG_HANDLE_ALPHA = 0.45f
+        private const val EDIT_MODE_IN_DURATION_MS = 150L
+        private const val EDIT_MODE_OUT_DURATION_MS = 110L
+        private const val EDIT_MODE_ICON_MIN_SCALE = 0.8f
+        private const val PAYLOAD_EDIT_MODE = "payload_edit_mode"
     }
 
     private val spaces = ArrayList(spaces)
     private var hasReordered = false
 
-    fun updateData(newSpaces: List<Space>, newActiveSpaceId: String, newIsEditMode: Boolean) {
+    fun updateData(
+        newSpaces: List<Space>,
+        newActiveSpaceId: String,
+        newIsEditMode: Boolean,
+        animateEditMode: Boolean = false
+    ) {
+        if (animateEditMode && isEditMode != newIsEditMode && spaces.isNotEmpty()) {
+            if (spaces == newSpaces && activeSpaceId == newActiveSpaceId) {
+                isEditMode = newIsEditMode
+                hasReordered = false
+                notifyItemRangeChanged(0, spaces.size, PAYLOAD_EDIT_MODE)
+                return
+            }
+        }
+
         spaces.clear()
         spaces.addAll(newSpaces)
         activeSpaceId = newActiveSpaceId
@@ -81,12 +103,29 @@ class SpacesAdapter(
         holder.bind(spaces[position])
     }
 
+    override fun onBindViewHolder(
+        holder: SpaceViewHolder,
+        position: Int,
+        payloads: MutableList<Any>
+    ) {
+        if (payloads.contains(PAYLOAD_EDIT_MODE)) {
+            holder.applyEditModeViews(spaces[position], animate = true)
+        } else {
+            super.onBindViewHolder(holder, position, payloads)
+        }
+    }
+
     override fun getItemCount(): Int = spaces.size
 
     inner class SpaceViewHolder(private val binding: ItemSpaceBinding) :
         RecyclerView.ViewHolder(binding.root) {
 
-        @SuppressLint("ClickableViewAccessibility")
+        private val actionViews = listOf(
+            binding.spaceItemDragHandle,
+            binding.spaceItemRename,
+            binding.spaceItemDelete
+        )
+
         fun bind(space: Space) {
             val context = binding.root.context
             val isActive = space.id == activeSpaceId
@@ -96,13 +135,140 @@ class SpacesAdapter(
             } else {
                 baseTextColor
             }
+
+            binding.spaceItemName.apply {
+                text = space.name
+                setTextColor(textColor)
+                setTypeface(null, if (isActive) Typeface.BOLD else Typeface.NORMAL)
+            }
+
+            binding.spaceItemHolder.setOnClickListener {
+                onSelectSpace(space)
+            }
+
+            applyEditModeViews(space, animate = false)
+        }
+
+        fun applyEditModeViews(space: Space, animate: Boolean) {
+            if (!animate || !binding.spaceItemHolder.isLaidOut) {
+                cancelAnimations()
+                resetTransforms()
+                actionViews.forEach { it.beVisibleIf(isEditMode) }
+                bindActionListeners(space, isEditMode)
+                return
+            }
+
+            if (isEditMode) {
+                animateEnterEditMode(space)
+            } else {
+                animateExitEditMode(space)
+            }
+        }
+
+        private fun animateEnterEditMode(space: Space) {
+            val wasHandleVisible = binding.spaceItemDragHandle.visibility == View.VISIBLE
+            val oldVisualLeft = binding.spaceItemName.left + binding.spaceItemName.translationX
+            cancelAnimations()
+            actionViews.forEach { it.beVisibleIf(true) }
+            bindActionListeners(space, enabled = true)
+
+            if (!wasHandleVisible) {
+                actionViews.forEach { view ->
+                    view.alpha = 0f
+                    view.scaleX = EDIT_MODE_ICON_MIN_SCALE
+                    view.scaleY = EDIT_MODE_ICON_MIN_SCALE
+                }
+                binding.spaceItemName.doOnPreDraw {
+                    if (isEditMode) {
+                        binding.spaceItemName.translationX = oldVisualLeft - binding.spaceItemName.left
+                        animateNameTranslation(0f, EDIT_MODE_IN_DURATION_MS)
+                    }
+                }
+            } else {
+                animateNameTranslation(0f, EDIT_MODE_IN_DURATION_MS)
+            }
+
+            actionViews.forEach { view ->
+                view.animate()
+                    .alpha(1f)
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setDuration(EDIT_MODE_IN_DURATION_MS)
+                    .setInterpolator(DecelerateInterpolator())
+                    .withEndAction(null)
+                    .start()
+            }
+        }
+
+        private fun animateExitEditMode(space: Space) {
+            cancelAnimations()
+            bindActionListeners(space, enabled = false)
+
+            val dragHandle = binding.spaceItemDragHandle
+            val marginEnd = (dragHandle.layoutParams as? ViewGroup.MarginLayoutParams)?.marginEnd ?: 0
+            val handleFootprint = dragHandle.width + marginEnd
+            if (dragHandle.visibility != View.VISIBLE || handleFootprint <= 0) {
+                resetTransforms()
+                actionViews.forEach { it.beVisibleIf(false) }
+                return
+            }
+
+            val isRtl = binding.spaceItemHolder.layoutDirection == View.LAYOUT_DIRECTION_RTL
+            val targetTranslationX = if (isRtl) handleFootprint.toFloat() else -handleFootprint.toFloat()
+            actionViews.forEach { view ->
+                view.animate()
+                    .alpha(0f)
+                    .scaleX(EDIT_MODE_ICON_MIN_SCALE)
+                    .scaleY(EDIT_MODE_ICON_MIN_SCALE)
+                    .setDuration(EDIT_MODE_OUT_DURATION_MS)
+                    .setInterpolator(AccelerateInterpolator())
+                    .withEndAction(null)
+                    .start()
+            }
+            animateNameTranslation(targetTranslationX, EDIT_MODE_OUT_DURATION_MS) {
+                if (!isEditMode && binding.spaceItemHolder.isAttachedToWindow) {
+                    resetTransforms()
+                    actionViews.forEach { it.beVisibleIf(false) }
+                }
+            }
+        }
+
+        private fun animateNameTranslation(
+            targetX: Float,
+            durationMs: Long,
+            onEnd: (() -> Unit)? = null
+        ) {
+            binding.spaceItemName.animate()
+                .translationX(targetX)
+                .setDuration(durationMs)
+                .setInterpolator(DecelerateInterpolator())
+                .withEndAction(onEnd)
+                .start()
+        }
+
+        private fun cancelAnimations() {
+            binding.spaceItemName.animate().withEndAction(null).cancel()
+            actionViews.forEach { it.animate().withEndAction(null).cancel() }
+        }
+
+        private fun resetTransforms() {
+            binding.spaceItemName.translationX = 0f
+            actionViews.forEach { view ->
+                view.alpha = 1f
+                view.scaleX = 1f
+                view.scaleY = 1f
+            }
+        }
+
+        @SuppressLint("ClickableViewAccessibility")
+        private fun bindActionListeners(space: Space, enabled: Boolean) {
+            val baseTextColor = binding.root.context.getProperTextColor()
             val actionIconColor = baseTextColor.adjustAlpha(ACTION_ICON_ALPHA)
             val dragHandleColor = baseTextColor.adjustAlpha(DRAG_HANDLE_ALPHA)
 
             binding.spaceItemDragHandle.apply {
-                beVisibleIf(isEditMode)
                 drawable.mutate().applyColorFilter(dragHandleColor)
-                if (isEditMode) {
+                if (enabled) {
                     setOnTouchListener { _, event ->
                         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
                             onStartDrag(this@SpaceViewHolder)
@@ -116,26 +282,16 @@ class SpacesAdapter(
                 }
             }
 
-            binding.spaceItemName.apply {
-                text = space.name
-                setTextColor(textColor)
-                setTypeface(null, if (isActive) Typeface.BOLD else Typeface.NORMAL)
-            }
-
             binding.spaceItemRename.apply {
-                beVisibleIf(isEditMode)
                 drawable.mutate().applyColorFilter(actionIconColor)
-                setOnClickListener { onRenameSpace(space) }
+                isClickable = enabled
+                setOnClickListener(if (enabled) View.OnClickListener { onRenameSpace(space) } else null)
             }
 
             binding.spaceItemDelete.apply {
-                beVisibleIf(isEditMode)
                 drawable.mutate().applyColorFilter(actionIconColor)
-                setOnClickListener { onDeleteSpace(space) }
-            }
-
-            binding.spaceItemHolder.setOnClickListener {
-                onSelectSpace(space)
+                isClickable = enabled
+                setOnClickListener(if (enabled) View.OnClickListener { onDeleteSpace(space) } else null)
             }
         }
     }

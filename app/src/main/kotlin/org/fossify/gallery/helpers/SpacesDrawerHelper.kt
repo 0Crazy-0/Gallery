@@ -1,11 +1,15 @@
 package org.fossify.gallery.helpers
 
 import android.graphics.Typeface
+import android.view.animation.AccelerateInterpolator
+import android.view.animation.DecelerateInterpolator
+import android.widget.ImageView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import androidx.recyclerview.widget.SimpleItemAnimator
 import org.fossify.commons.activities.BaseSimpleActivity
 import org.fossify.commons.dialogs.ConfirmationDialog
 import org.fossify.commons.extensions.adjustAlpha
@@ -86,6 +90,7 @@ class SpacesDrawerHelper(
         drawerBinding.spacesList.apply {
             layoutManager = LinearLayoutManager(activity)
             adapter = spacesAdapter
+            (itemAnimator as? SimpleItemAnimator)?.supportsChangeAnimations = false
             itemTouchHelper?.attachToRecyclerView(this)
         }
 
@@ -95,7 +100,7 @@ class SpacesDrawerHelper(
 
         drawerBinding.spacesManageButton.setOnClickListener {
             isEditMode = !isEditMode
-            refresh()
+            refresh(animateEditMode = true)
         }
 
         drawerBinding.spacesHomeHolder.setOnClickListener {
@@ -135,30 +140,21 @@ class SpacesDrawerHelper(
         drawerLayout.setDrawerLocked(searchOpen || isLocked)
     }
 
-    fun refresh() {
+    fun refresh(animateEditMode: Boolean = false) {
         val spaces = config.getSpaces()
         if (spaces.isEmpty()) {
             isEditMode = false
         }
 
         val activeSpaceId = config.getActiveSpace()?.id.orEmpty()
-        spacesAdapter?.updateData(spaces, activeSpaceId, isEditMode)
-
-        drawerBinding.spacesManageButton.apply {
-            beVisibleIf(spaces.isNotEmpty())
-            val iconRes = if (isEditMode) {
-                R.drawable.ic_check_vector
-            } else {
-                org.fossify.commons.R.drawable.ic_settings_cog_vector
-            }
-            val iconColor = if (isEditMode) {
-                activity.getProperPrimaryColor()
-            } else {
-                activity.getProperTextColor()
-            }
-            setImageResource(iconRes)
-            drawable.mutate().applyColorFilter(iconColor)
-        }
+        spacesAdapter?.updateData(spaces, activeSpaceId, isEditMode, animateEditMode)
+        updateSpacesManageButton(
+            button = drawerBinding.spacesManageButton,
+            hasSpaces = spaces.isNotEmpty(),
+            isEditMode = isEditMode,
+            animate = animateEditMode,
+            iconColor = if (isEditMode) activity.getProperPrimaryColor() else activity.getProperTextColor()
+        )
 
         val isHomeActive = activeSpaceId.isEmpty()
         val homeColor = if (isHomeActive) {
@@ -278,4 +274,71 @@ class SpacesDrawerHelper(
             }
         }
     }
+}
+
+private const val MANAGE_BUTTON_OUT_DURATION_MS = 70L
+private const val MANAGE_BUTTON_IN_DURATION_MS = 110L
+private const val MANAGE_BUTTON_ROTATION_DEGREES = 45f
+private const val MANAGE_BUTTON_MIN_SCALE = 0.78f
+
+private fun updateSpacesManageButton(
+    button: ImageView,
+    hasSpaces: Boolean,
+    isEditMode: Boolean,
+    animate: Boolean,
+    iconColor: Int
+) {
+    button.beVisibleIf(hasSpaces)
+
+    val resetTransform = {
+        button.alpha = 1f
+        button.scaleX = 1f
+        button.scaleY = 1f
+        button.rotation = 0f
+    }
+    val applyIcon = {
+        val iconRes = if (isEditMode) {
+            R.drawable.ic_check_vector
+        } else {
+            org.fossify.commons.R.drawable.ic_settings_cog_vector
+        }
+        button.setImageResource(iconRes)
+        button.drawable.mutate().applyColorFilter(iconColor)
+    }
+
+    button.animate().withEndAction(null).cancel()
+    if (!hasSpaces || !animate || !button.isLaidOut) {
+        resetTransform()
+        if (hasSpaces) {
+            applyIcon()
+        }
+        return
+    }
+
+    val rotationOut = if (isEditMode) MANAGE_BUTTON_ROTATION_DEGREES else -MANAGE_BUTTON_ROTATION_DEGREES
+    button.animate()
+        .rotation(rotationOut)
+        .scaleX(MANAGE_BUTTON_MIN_SCALE)
+        .scaleY(MANAGE_BUTTON_MIN_SCALE)
+        .alpha(0f)
+        .setDuration(MANAGE_BUTTON_OUT_DURATION_MS)
+        .setInterpolator(AccelerateInterpolator())
+        .withEndAction {
+            if (!button.isAttachedToWindow) {
+                resetTransform()
+                return@withEndAction
+            }
+            applyIcon()
+            button.rotation = -rotationOut
+            button.animate()
+                .rotation(0f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .alpha(1f)
+                .setDuration(MANAGE_BUTTON_IN_DURATION_MS)
+                .setInterpolator(DecelerateInterpolator())
+                .withEndAction(null)
+                .start()
+        }
+        .start()
 }
