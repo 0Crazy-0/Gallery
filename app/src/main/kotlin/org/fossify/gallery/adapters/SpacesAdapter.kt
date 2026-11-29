@@ -6,6 +6,7 @@ import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.ViewGroup
 import androidx.recyclerview.widget.RecyclerView
+import org.fossify.commons.extensions.adjustAlpha
 import org.fossify.commons.extensions.applyColorFilter
 import org.fossify.commons.extensions.beVisibleIf
 import org.fossify.commons.extensions.getProperPrimaryColor
@@ -25,6 +26,11 @@ class SpacesAdapter(
     private val onStartDrag: (RecyclerView.ViewHolder) -> Unit = {},
     private val onSpacesReordered: (List<String>) -> Unit = {}
 ) : RecyclerView.Adapter<SpacesAdapter.SpaceViewHolder>() {
+
+    companion object {
+        private const val ACTION_ICON_ALPHA = 0.6f
+        private const val DRAG_HANDLE_ALPHA = 0.45f
+    }
 
     private val spaces = ArrayList(spaces)
     private var hasReordered = false
@@ -84,16 +90,18 @@ class SpacesAdapter(
         fun bind(space: Space) {
             val context = binding.root.context
             val isActive = space.id == activeSpaceId
+            val baseTextColor = context.getProperTextColor()
             val textColor = if (isActive) {
                 context.getProperPrimaryColor()
             } else {
-                context.getProperTextColor()
+                baseTextColor
             }
-            val iconColor = context.getProperTextColor()
+            val actionIconColor = baseTextColor.adjustAlpha(ACTION_ICON_ALPHA)
+            val dragHandleColor = baseTextColor.adjustAlpha(DRAG_HANDLE_ALPHA)
 
             binding.spaceItemDragHandle.apply {
                 beVisibleIf(isEditMode)
-                drawable.mutate().applyColorFilter(iconColor)
+                drawable.mutate().applyColorFilter(dragHandleColor)
                 if (isEditMode) {
                     setOnTouchListener { _, event ->
                         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
@@ -116,13 +124,13 @@ class SpacesAdapter(
 
             binding.spaceItemRename.apply {
                 beVisibleIf(isEditMode)
-                drawable.mutate().applyColorFilter(iconColor)
+                drawable.mutate().applyColorFilter(actionIconColor)
                 setOnClickListener { onRenameSpace(space) }
             }
 
             binding.spaceItemDelete.apply {
                 beVisibleIf(isEditMode)
-                drawable.mutate().applyColorFilter(iconColor)
+                drawable.mutate().applyColorFilter(actionIconColor)
                 setOnClickListener { onDeleteSpace(space) }
             }
 
