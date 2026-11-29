@@ -17,7 +17,7 @@
         android:orientation="horizontal"
         android:paddingStart="@dimen/activity_margin"
         android:paddingTop="@dimen/activity_margin"
-        android:paddingEnd="@dimen/small_margin"
+        android:paddingEnd="@dimen/normal_margin"
         android:paddingBottom="@dimen/medium_margin">
 
         <org.fossify.commons.views.MyTextView
