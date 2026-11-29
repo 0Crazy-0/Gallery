@@ -111,21 +111,53 @@ fun String.isThisOrParentFolderHidden(): Boolean {
 
 fun String.normalizeSpacePath(): String = if (length > 1) trimEnd('/') else this
 
-fun Collection<String>.compactSpaceFolders(): ArrayList<String> {
+fun Collection<String>.compactSpaceFolders(
+    excludedFolders: Collection<String> = emptyList()
+): ArrayList<String> {
     val normalized = map { it.normalizeSpacePath() }
         .filter { it.isNotEmpty() }
         .distinctBy { it.getDistinctPath().normalizeSpacePath() }
+    val normalizedExcluded = excludedFolders
+        .map { it.normalizeSpacePath() }
+        .filter { it.isNotEmpty() }
 
     return normalized.filter { candidate ->
         normalized.none { other ->
             !other.equals(candidate, ignoreCase = true) &&
-                candidate.isPathInSpace(listOf(other))
+                candidate.isPathInSpace(listOf(other)) &&
+                normalizedExcluded.none { excluded ->
+                    candidate.isPathInSpace(listOf(excluded)) &&
+                        !other.isPathInSpace(listOf(excluded)) &&
+                        !excluded.isPathInSpace(listOf(candidate))
+                }
         }
     }.toCollection(ArrayList())
 }
 
 fun String.isPathInSpace(space: Space): Boolean {
-    return isPathInSpace(space.folders) && !isPathInSpace(space.excludedFolders.orEmpty())
+    if (isEmpty() || space.folders.isEmpty()) {
+        return false
+    }
+
+    val normalizedPath = normalizeSpacePath()
+    val distinctPath = getDistinctPath().normalizeSpacePath()
+    val maxMatchLength: (Collection<String>) -> Int = { paths ->
+        paths.maxOfOrNull { folder ->
+            val normalizedFolder = folder.normalizeSpacePath()
+            val distinctFolder = folder.getDistinctPath().normalizeSpacePath()
+            when {
+                matchesSpaceFolder(distinctPath, distinctFolder) -> distinctFolder.length
+                matchesSpaceFolder(normalizedPath, normalizedFolder) -> normalizedFolder.length
+                else -> -1
+            }
+        } ?: -1
+    }
+
+    val includedDepth = maxMatchLength(space.folders)
+    if (includedDepth < 0) {
+        return false
+    }
+    return includedDepth > maxMatchLength(space.excludedFolders.orEmpty())
 }
 
 fun String.isPathInSpace(spaceFolders: Collection<String>): Boolean {

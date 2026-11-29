@@ -167,7 +167,7 @@ class ManageSpaceFoldersDialog(
         onLoaded: (List<SpaceFolderItem>) -> Unit
     ) {
         if (currentPath == null) {
-            val rootItems = space.folders.compactSpaceFolders().map { normalized ->
+            val rootItems = space.folders.compactSpaceFolders(space.excludedFolders.orEmpty()).map { normalized ->
                 SpaceFolderItem(
                     path = normalized,
                     displayName = activity.humanizePath(normalized),

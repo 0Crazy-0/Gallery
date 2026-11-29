@@ -36,6 +36,7 @@ import org.fossify.gallery.databinding.DialogMultiFolderPickerBinding
 import org.fossify.gallery.databinding.ItemMultiFolderPickerBinding
 import org.fossify.gallery.extensions.isPathInSpace
 import org.fossify.gallery.extensions.normalizeSpacePath
+import org.fossify.gallery.models.Space
 import java.io.File
 
 /** Folder browser dialog allowing the user to check and add multiple directories at once. */
@@ -56,12 +57,16 @@ class MultiFolderPickerDialog(
     }
 
     private val binding = DialogMultiFolderPickerBinding.inflate(activity.layoutInflater)
-    private val normalizedExistingFolders = existingFolders
-        .map { it.normalizeSpacePath() }
-        .filter { it.isNotEmpty() }
-    private val normalizedExcludedFolders = existingExcludedFolders
-        .map { it.normalizeSpacePath() }
-        .filter { it.isNotEmpty() }
+    private val existingSpace = Space(
+        id = "",
+        name = "",
+        folders = existingFolders.map { it.normalizeSpacePath() }.filter { it.isNotEmpty() }.toCollection(ArrayList()),
+        excludedFolders = existingExcludedFolders
+            .map { it.normalizeSpacePath() }
+            .filter { it.isNotEmpty() }
+            .ifEmpty { null }
+            ?.let(::ArrayList)
+    )
     private val selectedPaths = LinkedHashMap<String, String>()
     private val scrollStates = HashMap<String, Parcelable>()
 
@@ -241,10 +246,7 @@ class MultiFolderPickerDialog(
         prevPath = currPath
     }
 
-    private fun isAlreadyInSpace(path: String): Boolean {
-        return path.isPathInSpace(normalizedExistingFolders) &&
-            !path.isPathInSpace(normalizedExcludedFolders)
-    }
+    private fun isAlreadyInSpace(path: String): Boolean = path.isPathInSpace(existingSpace)
 
     private fun isCoveredBySelectedParent(path: String, key: String): Boolean {
         return !selectedPaths.containsKey(key) && path.isPathInSpace(selectedPaths.values)

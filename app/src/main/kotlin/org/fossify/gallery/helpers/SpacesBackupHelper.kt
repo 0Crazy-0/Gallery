@@ -97,8 +97,8 @@ object SpacesBackupHelper {
 
             if (trimmedName.isNotEmpty() && !isHome && isValidLength && seenNames.add(lowerName)) {
                 val cleanId = raw.id.ifBlank { UUID.randomUUID().toString() }
-                val cleanFolders = raw.folders.compactSpaceFolders()
                 val cleanExcluded = normalizePathList(raw.excludedFolders.orEmpty())
+                val cleanFolders = raw.folders.compactSpaceFolders(cleanExcluded)
                 result.add(
                     Space(
                         id = cleanId,

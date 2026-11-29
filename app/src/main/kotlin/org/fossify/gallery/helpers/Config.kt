@@ -644,7 +644,7 @@ class Config(context: Context) : BaseConfig(context) {
             val listType = object : TypeToken<List<Space>>() {}.type
             val spaces = Gson().fromJson<ArrayList<Space>>(spacesJson, listType) ?: ArrayList()
             spaces.mapTo(ArrayList(spaces.size)) { space ->
-                val compacted = space.folders.compactSpaceFolders()
+                val compacted = space.folders.compactSpaceFolders(space.excludedFolders.orEmpty())
                 if (compacted == space.folders) space else space.copy(folders = compacted)
             }
         } catch (ignored: Exception) {
@@ -654,7 +654,7 @@ class Config(context: Context) : BaseConfig(context) {
 
     fun saveSpaces(spaces: List<Space>) {
         val compacted = spaces.map { space ->
-            val cleanFolders = space.folders.compactSpaceFolders()
+            val cleanFolders = space.folders.compactSpaceFolders(space.excludedFolders.orEmpty())
             if (cleanFolders == space.folders) space else space.copy(folders = cleanFolders)
         }
         spacesJson = Gson().toJson(compacted)
@@ -752,25 +752,27 @@ class Config(context: Context) : BaseConfig(context) {
         normalizedTargets.forEach { normalized ->
             val beforeExcludedCount = updatedExcluded.size
             updatedExcluded.removeAll { excluded ->
-                excluded.isPathInSpace(listOf(normalized)) || normalized.isPathInSpace(listOf(excluded))
+                excluded.isPathInSpace(listOf(normalized))
             }
             val removedExclusion = updatedExcluded.size != beforeExcludedCount
 
-            val alreadyCoveredByParent = updatedFolders.any { existing ->
-                normalized.isPathInSpace(listOf(existing))
-            }
-            if (!alreadyCoveredByParent) {
+            val effectiveSpace = currentSpace.copy(
+                folders = updatedFolders,
+                excludedFolders = updatedExcluded.ifEmpty { null }
+            )
+            val alreadyIncluded = normalized.isPathInSpace(effectiveSpace)
+            if (!alreadyIncluded) {
                 updatedFolders.removeAll { existing ->
                     existing.isPathInSpace(listOf(normalized))
                 }
                 updatedFolders.add(normalized)
             }
-            if (!alreadyCoveredByParent || removedExclusion) {
+            if (!alreadyIncluded || removedExclusion) {
                 addedOrRestored.add(normalized)
             }
         }
 
-        val compactedFolders = updatedFolders.compactSpaceFolders()
+        val compactedFolders = updatedFolders.compactSpaceFolders(updatedExcluded)
         if (addedOrRestored.isEmpty() && compactedFolders == currentSpace.folders) {
             return emptyList()
         }
@@ -801,9 +803,11 @@ class Config(context: Context) : BaseConfig(context) {
             .toCollection(ArrayList())
 
         targets.forEach { target ->
-            if (target.isPathInSpace(updatedFolders) &&
-                updatedExcluded.none { target.isPathInSpace(listOf(it)) }
-            ) {
+            val effectiveSpace = currentSpace.copy(
+                folders = updatedFolders,
+                excludedFolders = updatedExcluded.ifEmpty { null }
+            )
+            if (target.isPathInSpace(effectiveSpace)) {
                 updatedExcluded.removeAll { it.isPathInSpace(listOf(target)) }
                 updatedExcluded.add(target)
             }
