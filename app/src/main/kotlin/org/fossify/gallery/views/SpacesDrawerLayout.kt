@@ -155,7 +155,6 @@ class SpacesDrawerLayout @JvmOverloads constructor(
     }
 
     private fun handleActionDown(ev: MotionEvent) {
-        animator?.cancel()
         downX = ev.x
         downY = ev.y
         lastTouchX = ev.x
@@ -192,6 +191,7 @@ class SpacesDrawerLayout @JvmOverloads constructor(
     }
 
     private fun startDrag(ev: MotionEvent) {
+        animator?.cancel()
         isDragging = true
         lastTouchX = ev.x
         parent?.requestDisallowInterceptTouchEvent(true)
