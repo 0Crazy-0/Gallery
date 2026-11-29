@@ -346,7 +346,7 @@ class ManageSpaceFoldersDialog(
                 }
 
                 itemBinding.spaceFolderHolder.setOnClickListener {
-                    if (item.subDirsCount > 0) {
+                    if (item.subDirsCount > 0 || activity.isPathOnOTG(item.path)) {
                         navigationStack.addLast(item.path)
                         fallbackIfEmptyFromInitial = false
                         loadCurrentLevel()
