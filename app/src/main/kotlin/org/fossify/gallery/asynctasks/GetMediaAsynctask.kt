@@ -2,12 +2,14 @@ package org.fossify.gallery.asynctasks
 
 import android.content.Context
 import android.os.AsyncTask
+import org.fossify.commons.extensions.getParentPath
 import org.fossify.commons.helpers.FAVORITES
 import org.fossify.commons.helpers.SORT_BY_DATE_MODIFIED
 import org.fossify.commons.helpers.SORT_BY_DATE_TAKEN
 import org.fossify.commons.helpers.SORT_BY_SIZE
 import org.fossify.gallery.extensions.config
 import org.fossify.gallery.extensions.getFavoritePaths
+import org.fossify.gallery.extensions.isPathInSpace
 import org.fossify.gallery.helpers.*
 import org.fossify.gallery.models.Medium
 import org.fossify.gallery.models.ThumbnailItem
@@ -18,6 +20,7 @@ class GetMediaAsynctask(
 ) :
     AsyncTask<Void, Void, ArrayList<ThumbnailItem>>() {
     private val mediaFetcher = MediaFetcher(context)
+    private val activeSpace = context.config.getActiveSpace()
 
     override fun doInBackground(vararg params: Void): ArrayList<ThumbnailItem> {
         val pathToUse = if (showAll) SHOW_ALL else mPath
@@ -40,30 +43,55 @@ class GetMediaAsynctask(
         val media = if (showAll) {
             val foldersToScan = mediaFetcher.getFoldersToScan(respectActiveSpace = true)
                 .filter { it != RECYCLE_BIN && it != FAVORITES && !context.config.isFolderProtected(it) }
-            val media = mediaFetcher.getFilesFromFolders(
-                foldersToScan, isPickImage, isPickVideo, getProperDateTaken, getProperLastModified, getProperFileSize,
-                favoritePaths, getVideoDurations, lastModifieds, dateTakens
+            val discoveredMedia = filterMediaBySpace(
+                mediaFetcher.getFilesFromFolders(
+                    foldersToScan, isPickImage, isPickVideo, getProperDateTaken, getProperLastModified, getProperFileSize,
+                    favoritePaths, getVideoDurations, lastModifieds, dateTakens
+                )
             )
 
-            mediaFetcher.sortMedia(media, context.config.getFolderSorting(SHOW_ALL))
-            media
+            mediaFetcher.sortMedia(discoveredMedia, context.config.getFolderSorting(SHOW_ALL))
+            discoveredMedia
         } else if (context.config.getFolderIncludeSubfolders(mPath)) {
-            val foldersToScan = mediaFetcher.getSubfoldersToScan(mPath)
-            val media = mediaFetcher.getFilesFromFolders(
-                foldersToScan, isPickImage, isPickVideo, getProperDateTaken, getProperLastModified, getProperFileSize,
-                favoritePaths, getVideoDurations, lastModifieds, dateTakens
+            val foldersToScan = mediaFetcher.getSubfoldersToScan(mPath).let { subfolders ->
+                val space = activeSpace
+                if (space == null) {
+                    subfolders
+                } else {
+                    subfolders.filter { it.isPathInSpace(space) }
+                }
+            }
+            val discoveredMedia = filterMediaBySpace(
+                mediaFetcher.getFilesFromFolders(
+                    foldersToScan, isPickImage, isPickVideo, getProperDateTaken, getProperLastModified, getProperFileSize,
+                    favoritePaths, getVideoDurations, lastModifieds, dateTakens
+                )
             )
 
-            mediaFetcher.sortMedia(media, folderSorting)
-            media
+            mediaFetcher.sortMedia(discoveredMedia, folderSorting)
+            discoveredMedia
         } else {
-            mediaFetcher.getFilesFrom(
-                mPath, isPickImage, isPickVideo, getProperDateTaken, getProperLastModified, getProperFileSize, favoritePaths,
-                getVideoDurations, lastModifieds, dateTakens, null
+            filterMediaBySpace(
+                mediaFetcher.getFilesFrom(
+                    mPath, isPickImage, isPickVideo, getProperDateTaken, getProperLastModified, getProperFileSize, favoritePaths,
+                    getVideoDurations, lastModifieds, dateTakens, null
+                )
             )
         }
 
         return mediaFetcher.groupMedia(media, pathToUse)
+    }
+
+    private fun filterMediaBySpace(media: ArrayList<Medium>): ArrayList<Medium> {
+        val space = activeSpace ?: return media
+        if (!showAll && (mPath == RECYCLE_BIN || mPath == FAVORITES)) {
+            return media
+        }
+
+        return media.filterTo(ArrayList(media.size)) { medium ->
+            val parentPath = medium.parentPath.ifEmpty { medium.path.getParentPath() }
+            parentPath.isPathInSpace(space)
+        }
     }
 
     override fun onPostExecute(media: ArrayList<ThumbnailItem>) {
