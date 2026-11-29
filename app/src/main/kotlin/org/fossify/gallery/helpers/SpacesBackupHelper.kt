@@ -70,35 +70,44 @@ object SpacesBackupHelper {
         }
     }
 
-    private fun parseSpaces(spacesJson: String?): List<Space>? {
+    private data class RawSpace(
+        val id: String? = null,
+        val name: String? = null,
+        val folders: List<String?>? = null,
+        val excludedFolders: List<String?>? = null
+    )
+
+    private fun parseSpaces(spacesJson: String?): List<RawSpace>? {
         if (spacesJson.isNullOrBlank()) {
             return null
         }
 
         return try {
-            val listType = object : TypeToken<List<Space>>() {}.type
-            Gson().fromJson<List<Space>>(spacesJson, listType)
+            val listType = object : TypeToken<List<RawSpace?>>() {}.type
+            Gson().fromJson<List<RawSpace?>>(spacesJson, listType)?.filterNotNull()
         } catch (ignored: Exception) {
             null
         }
     }
 
-    private fun sanitizeSpaces(activity: BaseSimpleActivity, rawSpaces: List<Space>): List<Space> {
+    private fun sanitizeSpaces(activity: BaseSimpleActivity, rawSpaces: List<RawSpace>): List<Space> {
         val reservedHome = activity.getString(R.string.space_home).trim()
         val seenNames = HashSet<String>()
         val result = ArrayList<Space>()
 
         rawSpaces.forEach { raw ->
-            val trimmedName = raw.name.trim()
+            val rawName = raw.name.orEmpty()
+            val rawFolders = raw.folders.orEmpty().filterNotNull()
+            val trimmedName = rawName.trim()
             val lowerName = trimmedName.lowercase(Locale.getDefault())
             val isHome = trimmedName.equals("home", ignoreCase = true) ||
                 trimmedName.equals(reservedHome, ignoreCase = true)
             val isValidLength = SpaceNameValidator.countCharacters(trimmedName) <= MAX_SPACE_NAME_LENGTH
 
             if (trimmedName.isNotEmpty() && !isHome && isValidLength && seenNames.add(lowerName)) {
-                val cleanId = raw.id.ifBlank { UUID.randomUUID().toString() }
-                val cleanExcluded = normalizePathList(raw.excludedFolders.orEmpty())
-                val cleanFolders = raw.folders.compactSpaceFolders(cleanExcluded)
+                val cleanId = raw.id.orEmpty().ifBlank { UUID.randomUUID().toString() }
+                val cleanExcluded = normalizePathList(raw.excludedFolders.orEmpty().filterNotNull())
+                val cleanFolders = rawFolders.compactSpaceFolders(cleanExcluded)
                 result.add(
                     Space(
                         id = cleanId,
