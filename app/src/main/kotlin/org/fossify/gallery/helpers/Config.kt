@@ -651,6 +651,28 @@ class Config(context: Context) : BaseConfig(context) {
         spacesJson = Gson().toJson(spaces)
     }
 
+    fun reorderSpaces(orderedSpaceIds: List<String>) {
+        val currentSpaces = getSpaces()
+        if (currentSpaces.size <= 1) {
+            return
+        }
+
+        val spacesById = currentSpaces.associateBy { it.id }
+        val reordered = ArrayList<Space>(currentSpaces.size)
+        val addedIds = HashSet<String>(currentSpaces.size)
+        orderedSpaceIds.forEach { id ->
+            if (addedIds.add(id)) {
+                spacesById[id]?.let { reordered.add(it) }
+            }
+        }
+        currentSpaces.forEach { space ->
+            if (addedIds.add(space.id)) {
+                reordered.add(space)
+            }
+        }
+        saveSpaces(reordered)
+    }
+
     fun getActiveSpace(): Space? {
         val id = activeSpaceId
         if (id.isEmpty()) {

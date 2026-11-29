@@ -988,6 +988,8 @@ class SettingsActivity : SimpleActivity() {
                 put(THUMBNAIL_SPACING, config.thumbnailSpacing)
                 put(FILE_ROUNDED_CORNERS, config.fileRoundedCorners)
                 put(SEARCH_ALL_FILES_BY_DEFAULT, config.searchAllFilesByDefault)
+                put(SPACES, config.spacesJson)
+                put(ACTIVE_SPACE_ID, config.activeSpaceId)
             }
 
             exportSettings(configItems)
@@ -1148,9 +1150,23 @@ class SettingsActivity : SimpleActivity() {
             }
         }
 
-        toast(if (configValues.size > 0) org.fossify.commons.R.string.settings_imported_successfully else org.fossify.commons.R.string.no_entries_for_importing)
-        runOnUiThread {
-            setupSettingItems()
+        val importedSpacesJson = configValues[SPACES]?.toString()
+        val importedActiveSpaceId = configValues[ACTIVE_SPACE_ID]?.toString()
+        SpacesBackupHelper.importSpaces(
+            activity = this,
+            spacesJson = importedSpacesJson,
+            importedActiveSpaceId = importedActiveSpaceId
+        ) {
+            toast(
+                if (configValues.size > 0) {
+                    org.fossify.commons.R.string.settings_imported_successfully
+                } else {
+                    org.fossify.commons.R.string.no_entries_for_importing
+                }
+            )
+            runOnUiThread {
+                setupSettingItems()
+            }
         }
     }
 }

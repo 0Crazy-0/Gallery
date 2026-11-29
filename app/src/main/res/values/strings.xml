@@ -307,6 +307,7 @@
     <string name="space_name">Space name</string>
     <string name="rename_space">Rename space</string>
     <string name="delete_space">Delete space</string>
+    <string name="reorder_space">Reorder space</string>
     <string name="delete_space_confirmation">Are you sure you want to delete the space \"%s\"? Your folders and files will not be deleted.</string>
     <string name="space_name_empty">Please enter a space name</string>
     <string name="space_name_too_long">Space name cannot exceed %d characters</string>
@@ -324,6 +325,10 @@
     <string name="remove_from_space">Remove from space</string>
     <string name="space_folders">Space folders</string>
     <string name="space_no_folders">No folders selected in this space</string>
+    <string name="space_import_conflict_title">Space name conflict</string>
+    <string name="space_import_conflict_message">A space named \"%s\" already exists. Do you want to skip it and keep the existing space, or replace it with the one from the backup?</string>
+    <string name="space_import_skip">Skip</string>
+    <string name="space_import_replace">Replace</string>
     <!--
         Haven't found some strings? There's more at
         https://github.com/FossifyOrg/Commons/tree/master/commons/src/main/res

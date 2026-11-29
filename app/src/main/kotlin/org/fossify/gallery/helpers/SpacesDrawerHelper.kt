@@ -3,7 +3,9 @@ package org.fossify.gallery.helpers
 import android.graphics.Typeface
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import org.fossify.commons.activities.BaseSimpleActivity
 import org.fossify.commons.dialogs.ConfirmationDialog
 import org.fossify.commons.extensions.adjustAlpha
@@ -31,10 +33,12 @@ class SpacesDrawerHelper(
 ) {
     companion object {
         private const val SPACE_DIVIDER_ALPHA = 0.15f
+        private const val DRAGGING_ITEM_ALPHA = 0.85f
     }
 
     private val config = activity.config
     private var spacesAdapter: SpacesAdapter? = null
+    private var itemTouchHelper: ItemTouchHelper? = null
     private var isEditMode = false
 
     init {
@@ -67,12 +71,22 @@ class SpacesDrawerHelper(
                 }
             },
             onRenameSpace = { space -> showRenameSpaceDialog(space) },
-            onDeleteSpace = { space -> showDeleteSpaceDialog(space) }
+            onDeleteSpace = { space -> showDeleteSpaceDialog(space) },
+            onStartDrag = { viewHolder ->
+                drawerBinding.spacesList.parent?.requestDisallowInterceptTouchEvent(true)
+                itemTouchHelper?.startDrag(viewHolder)
+            },
+            onSpacesReordered = { orderedIds ->
+                config.reorderSpaces(orderedIds)
+            }
         )
+
+        itemTouchHelper = ItemTouchHelper(createDragCallback())
 
         drawerBinding.spacesList.apply {
             layoutManager = LinearLayoutManager(activity)
             adapter = spacesAdapter
+            itemTouchHelper?.attachToRecyclerView(this)
         }
 
         drawerBinding.spacesAddHolder.setOnClickListener {
@@ -209,6 +223,58 @@ class SpacesDrawerHelper(
                 onSwitchToSpace("")
             } else {
                 refresh()
+            }
+        }
+    }
+
+    private fun createDragCallback(): ItemTouchHelper.Callback {
+        return object : ItemTouchHelper.SimpleCallback(
+            ItemTouchHelper.UP or ItemTouchHelper.DOWN,
+            0
+        ) {
+            override fun isLongPressDragEnabled(): Boolean = false
+
+            override fun isItemViewSwipeEnabled(): Boolean = false
+
+            override fun getMovementFlags(
+                recyclerView: RecyclerView,
+                viewHolder: RecyclerView.ViewHolder
+            ): Int {
+                return if (spacesAdapter?.canDrag() == true) {
+                    makeMovementFlags(ItemTouchHelper.UP or ItemTouchHelper.DOWN, 0)
+                } else {
+                    0
+                }
+            }
+
+            override fun onMove(
+                recyclerView: RecyclerView,
+                viewHolder: RecyclerView.ViewHolder,
+                target: RecyclerView.ViewHolder
+            ): Boolean {
+                return spacesAdapter?.onItemMove(
+                    viewHolder.bindingAdapterPosition,
+                    target.bindingAdapterPosition
+                ) == true
+            }
+
+            override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) = Unit
+
+            override fun onSelectedChanged(viewHolder: RecyclerView.ViewHolder?, actionState: Int) {
+                super.onSelectedChanged(viewHolder, actionState)
+                if (actionState == ItemTouchHelper.ACTION_STATE_DRAG) {
+                    viewHolder?.itemView?.alpha = DRAGGING_ITEM_ALPHA
+                    drawerBinding.spacesList.parent?.requestDisallowInterceptTouchEvent(true)
+                }
+            }
+
+            override fun clearView(
+                recyclerView: RecyclerView,
+                viewHolder: RecyclerView.ViewHolder
+            ) {
+                super.clearView(recyclerView, viewHolder)
+                viewHolder.itemView.alpha = 1f
+                spacesAdapter?.onDragFinished()
             }
         }
     }

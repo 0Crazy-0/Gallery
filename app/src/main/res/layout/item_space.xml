@@ -15,6 +15,17 @@
     android:paddingEnd="@dimen/small_margin"
     android:paddingBottom="@dimen/small_margin">
 
+    <ImageView
+        android:id="@+id/space_item_drag_handle"
+        android:layout_width="32dp"
+        android:layout_height="36dp"
+        android:layout_marginEnd="@dimen/small_margin"
+        android:contentDescription="@string/reorder_space"
+        android:padding="@dimen/small_margin"
+        android:src="@drawable/ic_drag_indicator_vector"
+        android:visibility="gone"
+        tools:visibility="visible" />
+
     <org.fossify.commons.views.MyTextView
         android:id="@+id/space_item_name"
         android:layout_width="0dp"

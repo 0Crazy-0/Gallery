@@ -279,6 +279,7 @@
     <string name="space_name">Nombre del espacio</string>
     <string name="rename_space">Renombrar espacio</string>
     <string name="delete_space">Eliminar espacio</string>
+    <string name="reorder_space">Reordenar espacio</string>
     <string name="delete_space_confirmation">¿Seguro que quieres eliminar el espacio \"%s\"? Tus carpetas y archivos no se eliminarán.</string>
     <string name="space_name_empty">Por favor ingresa un nombre para el espacio</string>
     <string name="space_name_too_long">El nombre del espacio no puede superar los %d caracteres</string>
@@ -297,4 +298,8 @@
     <string name="remove_from_space">Quitar del espacio</string>
     <string name="space_folders">Carpetas del espacio</string>
     <string name="space_no_folders">No hay carpetas seleccionadas en este espacio</string>
+    <string name="space_import_conflict_title">Conflicto de nombre de espacio</string>
+    <string name="space_import_conflict_message">Ya existe un espacio llamado \"%s\". ¿Quieres omitirlo y mantener el existente, o reemplazarlo con el del respaldo?</string>
+    <string name="space_import_skip">Omitir</string>
+    <string name="space_import_replace">Reemplazar</string>
 </resources>
