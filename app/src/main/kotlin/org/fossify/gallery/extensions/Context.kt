@@ -1085,6 +1085,7 @@ private fun Context.getCachedSubfolderMedia(rootPath: String): List<Medium> {
 
     val excludedPaths = if (config.temporarilyShowExcluded) HashSet() else config.excludedFolders
     val includedPaths = config.includedFolders
+    val showPortraits = config.filterMedia and TYPE_PORTRAITS != 0
     val subfolderVisibilityCache = HashMap<String, Boolean>()
 
     return cachedMedia.filter { medium ->
@@ -1098,7 +1099,8 @@ private fun Context.getCachedSubfolderMedia(rootPath: String): List<Medium> {
                     normalizedRoot = normalizedRoot,
                     subfolderPrefix = subfolderPrefix,
                     excludedPaths = excludedPaths,
-                    includedPaths = includedPaths
+                    includedPaths = includedPaths,
+                    showPortraits = showPortraits
                 )
             }
         }
@@ -1110,7 +1112,8 @@ private fun Context.isCachedSubfolderVisible(
     normalizedRoot: String,
     subfolderPrefix: String,
     excludedPaths: MutableSet<String>,
-    includedPaths: MutableSet<String>
+    includedPaths: MutableSet<String>,
+    showPortraits: Boolean
 ): Boolean {
     var current = folderPath
     while (current.length > normalizedRoot.length && current.startsWith(subfolderPrefix, ignoreCase = true)) {
@@ -1121,11 +1124,19 @@ private fun Context.isCachedSubfolderVisible(
     }
 
     return when {
+        !showPortraits && folderPath.isBurstFolder() -> false
         includedPaths.any { folderPath.equals(it, ignoreCase = true) } -> true
         excludedPaths.any { folderPath.equals(it, ignoreCase = true) } -> false
         folderPath.isThisOrParentIncluded(includedPaths) -> true
         else -> !folderPath.isThisOrParentExcluded(excludedPaths)
     }
+}
+
+internal fun String.isBurstFolder(): Boolean {
+    val file = File(this)
+    return file.name.startsWith("img_", true) &&
+        file.isDirectory &&
+        file.list()?.any { it.contains("burst", true) } == true
 }
 
 private fun escapeSqlLike(value: String): String {
