@@ -754,26 +754,31 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             mIsGetImageIntent && !mIsGetVideoIntent,
             respectActiveSpace = mRespectActiveSpace
         ) {
+            val cachedMedia = ArrayList(it)
             synchronized(mMediaRequestLock) {
                 if (requestId != mMediaRequestId.get()) {
                     return@getCachedMedia
                 }
 
-                if (it.isEmpty()) {
+                if (cachedMedia.isEmpty()) {
                     runOnUiThread {
                         binding.mediaRefreshLayout.isRefreshing = true
                     }
                 } else {
-                    gotMedia(it, true)
+                    gotMedia(ArrayList(cachedMedia), true)
                 }
-                startAsyncTask(requestId)
+                startAsyncTask(requestId, cachedMedia)
             }
         }
     }
 
-    private fun startAsyncTask(requestId: Int) {
+    private fun startAsyncTask(
+        requestId: Int,
+        cachedMedia: List<ThumbnailItem> = emptyList()
+    ) {
         mCurrAsyncTask?.stopFetching()
-        mCurrAsyncTask = GetMediaAsynctask(
+        var task: GetMediaAsynctask? = null
+        task = GetMediaAsynctask(
             context = applicationContext,
             mPath = mPath,
             isPickImage = mIsGetImageIntent && !mIsGetVideoIntent,
@@ -782,31 +787,34 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             respectActiveSpace = mRespectActiveSpace
         ) { newMedia ->
             ensureBackgroundThread {
-                val oldMedia: ArrayList<ThumbnailItem>
-    
                 // Solo el chequeo del id y los cambios de estado van dentro del lock
                 synchronized(mMediaRequestLock) {
                     if (requestId != mMediaRequestId.get()) {
                         return@ensureBackgroundThread
                     }
-    
+
                     mCurrAsyncTask = null
-                    oldMedia = mMedia.clone() as ArrayList<ThumbnailItem>
-    
+
                     try {
                         gotMedia(newMedia, false)
                     } catch (e: Exception) {
                         return@ensureBackgroundThread
                     }
                 }
-    
+
                 // La limpieza de caché (trabajo pesado en la base de datos) va fuera del lock
                 try {
                     // remove cached files that are no longer valid for whatever reason
-                    val newPaths = newMedia.mapNotNull { it as? Medium }.map { it.path }
-                    oldMedia
+                    val newPaths = newMedia.asSequence()
+                        .mapNotNull { (it as? Medium)?.path }
+                        .toHashSet()
+                    cachedMedia
+                        .asSequence()
                         .mapNotNull { it as? Medium }
-                        .filter { !newPaths.contains(it.path) }
+                        .filter {
+                            !newPaths.contains(it.path) &&
+                                task?.isExcludedByActiveSpace(it) != true
+                        }
                         .forEach {
                             if (mPath == FAVORITES && getDoesFilePathExist(it.path)) {
                                 favoritesDB.deleteFavoritePath(it.path)
@@ -820,7 +828,8 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             }
         }
 
-        mCurrAsyncTask!!.execute()
+        mCurrAsyncTask = task
+        task.execute()
     }
 
     private fun isDirEmpty(): Boolean {

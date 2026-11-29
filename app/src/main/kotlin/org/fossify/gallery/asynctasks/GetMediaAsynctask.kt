@@ -87,16 +87,30 @@ class GetMediaAsynctask(
         return mediaFetcher.groupMedia(media, pathToUse)
     }
 
+    private fun shouldFilterByActiveSpace(): Boolean {
+        if (activeSpace == null) {
+            return false
+        }
+        return showAll || (mPath != RECYCLE_BIN && mPath != FAVORITES)
+    }
+
+    /** Returns true when this request's active Space filter excludes [medium]. */
+    fun isExcludedByActiveSpace(medium: Medium): Boolean {
+        val space = activeSpace ?: return false
+        if (!shouldFilterByActiveSpace()) {
+            return false
+        }
+
+        val parentPath = medium.parentPath.ifEmpty { medium.path.getParentPath() }
+        return !parentPath.isPathInSpace(space)
+    }
+
     private fun filterMediaBySpace(media: ArrayList<Medium>): ArrayList<Medium> {
-        val space = activeSpace ?: return media
-        if (!showAll && (mPath == RECYCLE_BIN || mPath == FAVORITES)) {
+        if (!shouldFilterByActiveSpace()) {
             return media
         }
 
-        return media.filterTo(ArrayList(media.size)) { medium ->
-            val parentPath = medium.parentPath.ifEmpty { medium.path.getParentPath() }
-            parentPath.isPathInSpace(space)
-        }
+        return media.filterTo(ArrayList(media.size)) { !isExcludedByActiveSpace(it) }
     }
 
     override fun onPostExecute(media: ArrayList<ThumbnailItem>) {
