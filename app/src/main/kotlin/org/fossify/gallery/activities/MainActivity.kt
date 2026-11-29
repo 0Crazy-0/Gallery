@@ -1787,11 +1787,13 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             .distinctBy { it.path.getDistinctPath() }
             .toMutableList() as ArrayList<Directory>
 
+        val activeSpace = if (!mIsThirdPartyIntent) config.getActiveSpace() else null
         val sortedDirs = getSortedDirectories(distinctDirs)
         var dirsToShow = getDirsToShow(
             dirs = sortedDirs,
             allDirs = mDirs,
-            currentPathPrefix = mCurrentPathPrefix
+            currentPathPrefix = mCurrentPathPrefix,
+            activeSpace = activeSpace
         ).clone() as ArrayList<Directory>
 
         if (currAdapter == null || forceRecreate) {
