@@ -114,7 +114,7 @@ fun String.normalizeSpacePath(): String = if (length > 1) trimEnd('/') else this
 fun Collection<String>.compactSpaceFolders(): ArrayList<String> {
     val normalized = map { it.normalizeSpacePath() }
         .filter { it.isNotEmpty() }
-        .distinctBy { it.lowercase() }
+        .distinctBy { it.getDistinctPath().normalizeSpacePath() }
 
     return normalized.filter { candidate ->
         normalized.none { other ->
