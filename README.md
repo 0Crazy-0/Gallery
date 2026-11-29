@@ -1,39 +1,46 @@
-# Fossify Gallery
+# Fossify Gallery (Fork)
 
 <img alt="Logo" src="graphics/icon.webp" width="120" />
 
-<a href='https://play.google.com/store/apps/details?id=org.fossify.gallery'><img alt='Get it on Google Play' src='https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png' height=80/></a> <a href="https://f-droid.org/en/packages/org.fossify.gallery/"><img src="https://fdroid.gitlab.io/artwork/badge/get-it-on-en.svg" alt="Get it on F-Droid" height=80/></a> <a href="https://apt.izzysoft.de/fdroid/index/apk/org.fossify.gallery"><img src="https://gitlab.com/IzzyOnDroid/repo/-/raw/master/assets/IzzyOnDroid.png" alt="Get it on IzzyOnDroid" height=80/></a>
+A personal fork of [Fossify Gallery](https://github.com/FossifyOrg/Gallery) that preserves Fossify Gallery's privacy-first, ad-free photo and video gallery experience.
 
-Unleash memories, not personal data. Fossify Gallery is the ultimate photo and video app that's as powerful as it is private. No ads, no unnecessary permissions – just a seamless experience tailored for you.
+## Download
 
-**🖼️ PHOTO EDITING AT YOUR FINGERTIPS:**  
-Enhance your photos with our basic yet powerful photo editor. Crop, resize, rotate, flip, draw, and apply stunning filters, all without compromising your privacy. Take control of your memories like never before.
+Prebuilt APKs will be available soon in [GitHub Releases](https://github.com/0Crazy-0/Gallery/releases).
 
-**🌐 PRIVACY FIRST, ALWAYS:**  
-Your privacy matters. Ditch the data-hungry giants. Fossify Gallery puts you in control. Strip away EXIF metadata like GPS coordinates and camera details, keeping your memories yours, and yours alone.
+## Fork Features
 
-**🔒 SUPERIOR SECURITY:**  
-Lock down your memories with pin, pattern, or fingerprint protection. Secure specific photos, videos, or the entire app – you decide who gets access. Peace of mind, guaranteed.
+### Spaces
+Organize your gallery folders into separate views from a side navigation drawer:
+- **Default & Custom Spaces**: Start from the built-in `Home` space and create custom spaces for different contexts.
+- **Space Management**: Create, rename, reorder (drag and drop in edit mode), and delete spaces without touching your underlying folders or files.
+- **Folder & Subfolder Selection**: Pick multiple folders per space, exclude specific subfolders, and restore excluded subfolders at any time.
+- **Scoped Browsing**: Filter folders and media views by the active space.
 
-**🔄 RECOVER WITH EASE:**  
-Breathe easy, accidents happen! Fossify Gallery's built-in recycle bin lets you recover deleted photos and videos in seconds. No more lost treasures, just pure relief.
+### Include Subfolders
+View media from nested folders without navigating level by level:
+- **Per-Folder Toggle**: Available in the view type dialog (`Include subfolders`) when direct subfolder grouping is enabled or already configured for a folder.
+- **Clean Aggregation**: Merges media from subfolders into the parent folder view while deduplicating paths and skipping protected folders.
 
-**🎨 YOUR GALLERY, YOUR STYLE:**  
-Customize the look, feel, and functionality to match your style. From UI themes to function buttons, Fossify Gallery gives you the creative freedom you crave.
+## Base Features (from Fossify Gallery)
 
-**📷 UNIVERSAL FORMAT FREEDOM:**  
-JPEG, JPEG XL, PNG, MP4, MKV, RAW, SVG, GIF, AVIF, videos, and more – we've got your memories covered, in any format you choose. No restrictions, just limitless possibilities.
+- **Photo & Video Editor**: Crop, resize, rotate, flip, draw, and apply filters locally.
+- **Privacy First**: Strip EXIF metadata such as GPS coordinates and camera details; no ads and no unnecessary permissions.
+- **Security**: Lock specific photos, videos, or the entire app with PIN, pattern, or fingerprint.
+- **Recycle Bin**: Recover deleted photos and videos easily.
+- **Customization**: Material design with dynamic and custom themes, configurable UI, and customizable action buttons.
+- **Settings Backup**: Export and import your app settings.
+- **Broad Format Support**: JPEG, JPEG XL, PNG, MP4, MKV, RAW, SVG, GIF, AVIF, and more.
 
-**✨ MATERIAL DESIGN WITH DYNAMIC THEMES:**  
-Experience the beauty of intuitive material design with dynamic themes. Want more? Dive into custom themes and make your gallery truly unique.
-
-➡️ Explore more Fossify apps: https://www.fossify.org<br>
-➡️ Open-Source Code: https://www.github.com/FossifyOrg<br>
-➡️ Join the community on Reddit: https://www.reddit.com/r/Fossify<br>
-➡️ Connect on Telegram: https://t.me/Fossify
+## Screenshots
 
 <div align="center">
 <img alt="App image" src="fastlane/metadata/android/en-US/images/phoneScreenshots/1_en-US.png" width="30%">
 <img alt="App image" src="fastlane/metadata/android/en-US/images/phoneScreenshots/2_en-US.png" width="30%">
-<img alt="App image" src="fastlane/metadata/android/en-US/images/phoneScreenshots/3_en-US.png" width="30%">
+<img alt="Spaces view" src="graphics/spaces_screenshot.png" width="30%">
 </div>
+
+## Credits & Upstream
+
+- Upstream project: https://github.com/FossifyOrg/Gallery
+- More Fossify apps: https://www.fossify.org
