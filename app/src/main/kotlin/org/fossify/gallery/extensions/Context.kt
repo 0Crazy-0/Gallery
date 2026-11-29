@@ -967,54 +967,52 @@ fun Context.getCachedMedia(
     ensureBackgroundThread {
         val mediaFetcher = MediaFetcher(this)
         val activeSpace = if (respectActiveSpace) config.getActiveSpace() else null
-        val foldersToScan = when {
-            path.isEmpty() -> mediaFetcher.getFoldersToScan(respectActiveSpace = respectActiveSpace)
-            config.getFolderIncludeSubfolders(path) -> {
-                val subfolders = mediaFetcher.getSubfoldersToScan(path)
-                if (activeSpace == null) {
-                    subfolders
-                } else {
-                    subfolders.filterTo(ArrayList()) { it.isPathInSpace(activeSpace) }
-                }
-            }
-            activeSpace == null || path == FAVORITES || path == RECYCLE_BIN -> arrayListOf(path)
-            path.isPathInSpace(activeSpace) -> arrayListOf(path)
-            else -> ArrayList()
-        }
-
         var media = ArrayList<Medium>()
-        if (path == FAVORITES) {
-            media.addAll(mediaDB.getFavorites())
-        }
 
-        if (path == RECYCLE_BIN) {
-            media.addAll(getUpdatedDeletedMedia())
-        }
+        if (path.isNotEmpty() && config.getFolderIncludeSubfolders(path)) {
+            media.addAll(getCachedSubfolderMedia(path))
+        } else {
+            val foldersToScan = when {
+                path.isEmpty() -> mediaFetcher.getFoldersToScan(respectActiveSpace = respectActiveSpace)
+                activeSpace == null || path == FAVORITES || path == RECYCLE_BIN -> arrayListOf(path)
+                path.isPathInSpace(activeSpace) -> arrayListOf(path)
+                else -> ArrayList()
+            }
 
-        if (config.filterMedia and TYPE_PORTRAITS != 0) {
-            val foldersToAdd = ArrayList<String>()
-            for (folder in foldersToScan) {
-                val allFiles = File(folder).listFiles() ?: continue
-                allFiles.filter { it.name.startsWith("img_", true) && it.isDirectory }.forEach {
-                    foldersToAdd.add(it.absolutePath)
+            if (path == FAVORITES) {
+                media.addAll(mediaDB.getFavorites())
+            }
+
+            if (path == RECYCLE_BIN) {
+                media.addAll(getUpdatedDeletedMedia())
+            }
+
+            if (config.filterMedia and TYPE_PORTRAITS != 0) {
+                val foldersToAdd = ArrayList<String>()
+                for (folder in foldersToScan) {
+                    val allFiles = File(folder).listFiles() ?: continue
+                    allFiles.filter { it.name.startsWith("img_", true) && it.isDirectory }.forEach {
+                        foldersToAdd.add(it.absolutePath)
+                    }
+                }
+                foldersToScan.addAll(
+                    foldersToAdd.filterNot {
+                        config.isFolderProtected(it) ||
+                            (activeSpace != null && !it.isPathInSpace(activeSpace))
+                    }
+                )
+            }
+
+            foldersToScan.distinct().filter { path.isNotEmpty() || !config.isFolderProtected(it) }.forEach {
+                try {
+                    val currMedia = mediaDB.getMediaFromPath(it)
+                    media.addAll(currMedia)
+                } catch (ignored: Exception) {
                 }
             }
-            foldersToScan.addAll(
-                foldersToAdd.filterNot {
-                    config.isFolderProtected(it) ||
-                        (activeSpace != null && !it.isPathInSpace(activeSpace))
-                }
-            )
         }
 
         val shouldShowHidden = config.shouldShowHidden
-        foldersToScan.distinct().filter { path.isNotEmpty() || !config.isFolderProtected(it) }.forEach {
-            try {
-                val currMedia = mediaDB.getMediaFromPath(it)
-                media.addAll(currMedia)
-            } catch (ignored: Exception) {
-            }
-        }
 
         if (activeSpace != null && path != FAVORITES && path != RECYCLE_BIN) {
             media = media.filterTo(ArrayList(media.size)) { medium ->
@@ -1073,6 +1071,68 @@ fun Context.getCachedMedia(
         } catch (ignored: Exception) {
         }
     }
+}
+
+private fun Context.getCachedSubfolderMedia(rootPath: String): List<Medium> {
+    val normalizedRoot = rootPath.trimEnd('/').ifEmpty { "/" }
+    val subfolderPrefix = if (normalizedRoot == "/") "/" else "$normalizedRoot/"
+    val subfolderPattern = if (normalizedRoot == "/") "/%" else "${escapeSqlLike(normalizedRoot)}/%"
+    val cachedMedia = try {
+        mediaDB.getMediaFromPathWithSubfolders(normalizedRoot, subfolderPattern)
+    } catch (ignored: Exception) {
+        return emptyList()
+    }
+
+    val excludedPaths = if (config.temporarilyShowExcluded) HashSet() else config.excludedFolders
+    val includedPaths = config.includedFolders
+    val subfolderVisibilityCache = HashMap<String, Boolean>()
+
+    return cachedMedia.filter { medium ->
+        val parentPath = medium.parentPath.ifEmpty { medium.path.getParentPath() }.trimEnd('/').ifEmpty { "/" }
+        when {
+            parentPath.equals(normalizedRoot, ignoreCase = true) -> true
+            !parentPath.startsWith(subfolderPrefix, ignoreCase = true) -> false
+            else -> subfolderVisibilityCache.getOrPut(parentPath) {
+                isCachedSubfolderVisible(
+                    folderPath = parentPath,
+                    normalizedRoot = normalizedRoot,
+                    subfolderPrefix = subfolderPrefix,
+                    excludedPaths = excludedPaths,
+                    includedPaths = includedPaths
+                )
+            }
+        }
+    }
+}
+
+private fun Context.isCachedSubfolderVisible(
+    folderPath: String,
+    normalizedRoot: String,
+    subfolderPrefix: String,
+    excludedPaths: MutableSet<String>,
+    includedPaths: MutableSet<String>
+): Boolean {
+    var current = folderPath
+    while (current.length > normalizedRoot.length && current.startsWith(subfolderPrefix, ignoreCase = true)) {
+        if (config.isFolderProtected(current)) {
+            return false
+        }
+        current = current.substringBeforeLast('/', "")
+    }
+
+    return when {
+        includedPaths.any { folderPath.equals(it, ignoreCase = true) } -> true
+        excludedPaths.any { folderPath.equals(it, ignoreCase = true) } -> false
+        folderPath.isThisOrParentIncluded(includedPaths) -> true
+        else -> !folderPath.isThisOrParentExcluded(excludedPaths)
+    }
+}
+
+private fun escapeSqlLike(value: String): String {
+    return value
+        .replace("\\", "\\\\")
+        .replace("%", "\\%")
+        .replace("_", "\\_")
 }
 
 fun Context.removeInvalidDBDirectories(dirs: ArrayList<Directory>? = null) {
