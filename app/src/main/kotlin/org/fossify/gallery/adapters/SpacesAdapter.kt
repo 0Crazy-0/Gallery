@@ -16,6 +16,7 @@ import org.fossify.commons.extensions.beVisibleIf
 import org.fossify.commons.extensions.getProperPrimaryColor
 import org.fossify.commons.extensions.getProperTextColor
 import org.fossify.gallery.databinding.ItemSpaceBinding
+import org.fossify.gallery.helpers.createSpaceItemBackground
 import org.fossify.gallery.models.Space
 import java.util.Collections
 
@@ -34,6 +35,8 @@ class SpacesAdapter(
     companion object {
         private const val ACTION_ICON_ALPHA = 0.6f
         private const val DRAG_HANDLE_ALPHA = 0.45f
+        private const val ACTIVE_COUNT_ALPHA = 0.78f
+        private const val INACTIVE_COUNT_ALPHA = 0.45f
         private const val EDIT_MODE_IN_DURATION_MS = 150L
         private const val EDIT_MODE_OUT_DURATION_MS = 110L
         private const val EDIT_MODE_ICON_MIN_SCALE = 0.8f
@@ -42,6 +45,7 @@ class SpacesAdapter(
 
     private val spaces = ArrayList(spaces)
     private var hasReordered = false
+    private var animatingSpaceId: String? = null
 
     fun updateData(
         newSpaces: List<Space>,
@@ -58,6 +62,11 @@ class SpacesAdapter(
             }
         }
 
+        animatingSpaceId = if (activeSpaceId != newActiveSpaceId && newActiveSpaceId.isNotEmpty()) {
+            newActiveSpaceId
+        } else {
+            null
+        }
         spaces.clear()
         spaces.addAll(newSpaces)
         activeSpaceId = newActiveSpaceId
@@ -130,16 +139,24 @@ class SpacesAdapter(
             val context = binding.root.context
             val isActive = space.id == activeSpaceId
             val baseTextColor = context.getProperTextColor()
-            val textColor = if (isActive) {
-                context.getProperPrimaryColor()
-            } else {
-                baseTextColor
-            }
+            val primaryColor = context.getProperPrimaryColor()
+            val textColor = if (isActive) primaryColor else baseTextColor
 
             binding.spaceItemName.apply {
                 text = space.name
                 setTextColor(textColor)
                 setTypeface(null, if (isActive) Typeface.BOLD else Typeface.NORMAL)
+            }
+
+            binding.spaceItemCount.apply {
+                text = space.folders.size.toString()
+                setTextColor(
+                    if (isActive) {
+                        primaryColor.adjustAlpha(ACTIVE_COUNT_ALPHA)
+                    } else {
+                        baseTextColor.adjustAlpha(INACTIVE_COUNT_ALPHA)
+                    }
+                )
             }
 
             binding.spaceItemHolder.setOnClickListener {
@@ -150,10 +167,12 @@ class SpacesAdapter(
         }
 
         fun applyEditModeViews(space: Space, animate: Boolean) {
+            applyRowBackground(space = space, isActive = space.id == activeSpaceId)
             if (!animate || !binding.spaceItemHolder.isLaidOut) {
                 cancelAnimations()
                 resetTransforms()
                 actionViews.forEach { it.beVisibleIf(isEditMode) }
+                binding.spaceItemCount.beVisibleIf(!isEditMode && space.folders.isNotEmpty())
                 bindActionListeners(space, isEditMode)
                 return
             }
@@ -165,10 +184,27 @@ class SpacesAdapter(
             }
         }
 
+        private fun applyRowBackground(space: Space, isActive: Boolean) {
+            val context = binding.root.context
+            val shouldAnimateIndicator = isActive && !isEditMode && space.id == animatingSpaceId
+            if (shouldAnimateIndicator) {
+                animatingSpaceId = null
+            }
+            binding.spaceItemHolder.background = createSpaceItemBackground(
+                context = context,
+                primaryColor = context.getProperPrimaryColor(),
+                textColor = context.getProperTextColor(),
+                isActive = isActive,
+                isEditMode = isEditMode,
+                animateIndicator = shouldAnimateIndicator
+            )
+        }
+
         private fun animateEnterEditMode(space: Space) {
             val wasHandleVisible = binding.spaceItemDragHandle.visibility == View.VISIBLE
             val oldVisualLeft = binding.spaceItemName.left + binding.spaceItemName.translationX
             cancelAnimations()
+            binding.spaceItemCount.beVisibleIf(false)
             actionViews.forEach { it.beVisibleIf(true) }
             bindActionListeners(space, enabled = true)
 
@@ -210,6 +246,7 @@ class SpacesAdapter(
             if (dragHandle.visibility != View.VISIBLE || handleFootprint <= 0) {
                 resetTransforms()
                 actionViews.forEach { it.beVisibleIf(false) }
+                showFolderCountIfNeeded(space, animate = false)
                 return
             }
 
@@ -229,7 +266,27 @@ class SpacesAdapter(
                 if (!isEditMode && binding.spaceItemHolder.isAttachedToWindow) {
                     resetTransforms()
                     actionViews.forEach { it.beVisibleIf(false) }
+                    showFolderCountIfNeeded(space, animate = true)
                 }
+            }
+        }
+
+        private fun showFolderCountIfNeeded(space: Space, animate: Boolean) {
+            val shouldShow = !isEditMode && space.folders.isNotEmpty()
+            binding.spaceItemCount.beVisibleIf(shouldShow)
+            if (!shouldShow) {
+                return
+            }
+            if (animate) {
+                binding.spaceItemCount.alpha = 0f
+                binding.spaceItemCount.animate()
+                    .alpha(1f)
+                    .setDuration(EDIT_MODE_IN_DURATION_MS)
+                    .setInterpolator(DecelerateInterpolator())
+                    .withEndAction(null)
+                    .start()
+            } else {
+                binding.spaceItemCount.alpha = 1f
             }
         }
 
@@ -248,11 +305,13 @@ class SpacesAdapter(
 
         private fun cancelAnimations() {
             binding.spaceItemName.animate().withEndAction(null).cancel()
+            binding.spaceItemCount.animate().withEndAction(null).cancel()
             actionViews.forEach { it.animate().withEndAction(null).cancel() }
         }
 
         private fun resetTransforms() {
             binding.spaceItemName.translationX = 0f
+            binding.spaceItemCount.alpha = 1f
             actionViews.forEach { view ->
                 view.alpha = 1f
                 view.scaleX = 1f

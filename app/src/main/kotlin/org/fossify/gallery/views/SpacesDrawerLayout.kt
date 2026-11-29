@@ -9,8 +9,8 @@ import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
-import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
+import androidx.interpolator.view.animation.FastOutSlowInInterpolator
 import org.fossify.gallery.R
 import kotlin.math.abs
 
@@ -26,10 +26,10 @@ class SpacesDrawerLayout @JvmOverloads constructor(
 ) : FrameLayout(context, attrs, defStyleAttr) {
 
     companion object {
-        private const val MAX_SCRIM_ALPHA = 0.6f
+        private const val MAX_SCRIM_ALPHA = 0.36f
         private const val OPEN_THRESHOLD = 0.5f
         private const val HORIZONTAL_SLOPE_FACTOR = 1.2f
-        private const val ANIM_DURATION_MS = 220L
+        private const val ANIM_DURATION_MS = 240L
         private const val VELOCITY_UNITS_MS = 1000
     }
 
@@ -237,7 +237,7 @@ class SpacesDrawerLayout @JvmOverloads constructor(
 
         animator = ValueAnimator.ofFloat(currentProgress, target).apply {
             duration = ANIM_DURATION_MS
-            interpolator = DecelerateInterpolator()
+            interpolator = FastOutSlowInInterpolator()
             addUpdateListener { anim ->
                 applyProgress(anim.animatedValue as Float)
             }
