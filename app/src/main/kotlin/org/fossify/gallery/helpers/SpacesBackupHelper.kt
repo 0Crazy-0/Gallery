@@ -35,7 +35,7 @@ object SpacesBackupHelper {
         val config = activity.config
         val mergedSpaces = ArrayList(config.getSpaces())
         val conflicts = ArrayList<Space>()
-        var resolvedActiveId = importedActiveSpaceId
+        val idMapping = HashMap<String, String>()
 
         sanitized.forEach { imported ->
             val nameCollides = mergedSpaces.any {
@@ -47,11 +47,10 @@ object SpacesBackupHelper {
                 val idCollides = mergedSpaces.any { it.id == imported.id }
                 val spaceToAdd = if (idCollides) {
                     val newId = UUID.randomUUID().toString()
-                    if (resolvedActiveId == imported.id) {
-                        resolvedActiveId = newId
-                    }
+                    idMapping[imported.id] = newId
                     imported.copy(id = newId)
                 } else {
+                    idMapping[imported.id] = imported.id
                     imported
                 }
                 mergedSpaces.add(spaceToAdd)
@@ -61,11 +60,18 @@ object SpacesBackupHelper {
         config.saveSpaces(mergedSpaces)
 
         if (conflicts.isEmpty()) {
-            applyImportedActiveSpace(activity, resolvedActiveId)
+            applyImportedActiveSpace(activity, resolveActiveSpaceId(importedActiveSpaceId, idMapping))
             onComplete()
         } else {
             activity.runOnUiThread {
-                resolveNextConflict(activity, conflicts, 0, resolvedActiveId, onComplete)
+                resolveNextConflict(
+                    activity = activity,
+                    conflicts = conflicts,
+                    index = 0,
+                    importedActiveSpaceId = importedActiveSpaceId,
+                    idMapping = idMapping,
+                    onComplete = onComplete
+                )
             }
         }
     }
@@ -133,11 +139,12 @@ object SpacesBackupHelper {
         activity: BaseSimpleActivity,
         conflicts: List<Space>,
         index: Int,
-        resolvedActiveId: String?,
+        importedActiveSpaceId: String?,
+        idMapping: MutableMap<String, String>,
         onComplete: () -> Unit
     ) {
         if (index >= conflicts.size || activity.isDestroyed || activity.isFinishing) {
-            applyImportedActiveSpace(activity, resolvedActiveId)
+            applyImportedActiveSpace(activity, resolveActiveSpaceId(importedActiveSpaceId, idMapping))
             onComplete()
             return
         }
@@ -159,21 +166,33 @@ object SpacesBackupHelper {
         }
 
         var handled = false
+        val advance = {
+            resolveNextConflict(
+                activity = activity,
+                conflicts = conflicts,
+                index = index + 1,
+                importedActiveSpaceId = importedActiveSpaceId,
+                idMapping = idMapping,
+                onComplete = onComplete
+            )
+        }
+        val skipConflict = {
+            keepExistingSpace(activity, conflict, idMapping)
+            advance()
+        }
         activity.getAlertDialogBuilder()
             .setPositiveButton(R.string.space_import_replace) { _, _ ->
                 handled = true
-                val nextActiveId = replaceExistingSpace(activity, conflict, resolvedActiveId)
-                resolveNextConflict(activity, conflicts, index + 1, nextActiveId, onComplete)
+                replaceExistingSpace(activity, conflict, importedActiveSpaceId, idMapping)
+                advance()
             }
             .setNegativeButton(R.string.space_import_skip) { _, _ ->
                 handled = true
-                val nextActiveId = keepExistingSpace(activity, conflict, resolvedActiveId)
-                resolveNextConflict(activity, conflicts, index + 1, nextActiveId, onComplete)
+                skipConflict()
             }
             .setOnCancelListener {
                 if (!handled) {
-                    val nextActiveId = keepExistingSpace(activity, conflict, resolvedActiveId)
-                    resolveNextConflict(activity, conflicts, index + 1, nextActiveId, onComplete)
+                    skipConflict()
                 }
             }
             .apply {
@@ -188,19 +207,20 @@ object SpacesBackupHelper {
     private fun replaceExistingSpace(
         activity: BaseSimpleActivity,
         imported: Space,
-        resolvedActiveId: String?
-    ): String? {
+        importedActiveSpaceId: String?,
+        idMapping: MutableMap<String, String>
+    ) {
         val config = activity.config
         val spaces = config.getSpaces()
         val existingIndex = spaces.indexOfFirst {
             it.name.trim().equals(imported.name, ignoreCase = true)
         }
         if (existingIndex == -1) {
-            return resolvedActiveId
+            return
         }
 
         val existing = spaces[existingIndex]
-        val finalId = if (config.activeSpaceId == existing.id && resolvedActiveId == null) {
+        val finalId = if (config.activeSpaceId == existing.id && importedActiveSpaceId == null) {
             existing.id
         } else {
             imported.id
@@ -210,24 +230,26 @@ object SpacesBackupHelper {
         val safeId = if (idTakenByOther) existing.id else finalId
         spaces[existingIndex] = imported.copy(id = safeId)
         config.saveSpaces(spaces)
-
-        return if (resolvedActiveId == imported.id || resolvedActiveId == existing.id) {
-            safeId
-        } else {
-            resolvedActiveId
-        }
+        idMapping[imported.id] = safeId
     }
 
     private fun keepExistingSpace(
         activity: BaseSimpleActivity,
         imported: Space,
-        resolvedActiveId: String?
-    ): String? {
+        idMapping: MutableMap<String, String>
+    ) {
         val existing = activity.config.getSpaces().firstOrNull {
             it.name.trim().equals(imported.name, ignoreCase = true)
-        } ?: return resolvedActiveId
+        } ?: return
 
-        return if (resolvedActiveId == imported.id) existing.id else resolvedActiveId
+        idMapping[imported.id] = existing.id
+    }
+
+    private fun resolveActiveSpaceId(
+        importedActiveSpaceId: String?,
+        idMapping: Map<String, String>
+    ): String? {
+        return importedActiveSpaceId?.let { idMapping[it] ?: it }
     }
 
     private fun applyImportedActiveSpace(activity: BaseSimpleActivity, activeSpaceId: String?) {
