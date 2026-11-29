@@ -44,7 +44,6 @@ class SpacesAdapter(
         private const val EDIT_MODE_IN_DURATION_MS = 150L
         private const val EDIT_MODE_OUT_DURATION_MS = 110L
         private const val EDIT_MODE_ICON_MIN_SCALE = 0.8f
-        private const val LONG_PRESS_EDIT_MODE_DELAY_MS = 500L
         private const val PAYLOAD_EDIT_MODE = "payload_edit_mode"
     }
 
@@ -136,7 +135,6 @@ class SpacesAdapter(
 
         private val longPressTrigger = LongPressEditTrigger(
             targetView = binding.spaceItemHolder,
-            delayMs = LONG_PRESS_EDIT_MODE_DELAY_MS,
             canTrigger = { !isEditMode },
             onTrigger = onEnterEditMode
         )
@@ -375,7 +373,6 @@ class SpacesAdapter(
 
 private class LongPressEditTrigger(
     private val targetView: View,
-    private val delayMs: Long,
     private val canTrigger: () -> Boolean,
     private val onTrigger: () -> Unit
 ) : View.OnTouchListener, View.OnAttachStateChangeListener {
@@ -418,7 +415,7 @@ private class LongPressEditTrigger(
                 if (canTrigger()) {
                     downX = event.x
                     downY = event.y
-                    view.postDelayed(triggerRunnable, delayMs)
+                    view.postDelayed(triggerRunnable, ViewConfiguration.getLongPressTimeout().toLong())
                 }
                 false
             }
