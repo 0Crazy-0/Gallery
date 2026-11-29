@@ -6,7 +6,11 @@ A personal fork of [Fossify Gallery](https://github.com/FossifyOrg/Gallery) that
 
 ## Download
 
-Prebuilt APKs will be available soon in [GitHub Releases](https://github.com/0Crazy-0/Gallery/releases).
+Download the latest signed APK from [GitHub Releases](https://github.com/0Crazy-0/Gallery/releases/latest).
+
+Available builds:
+- **Universal** (`*-foss-release.apk`): Works on all supported devices.
+- **Architecture-specific** (`arm64-v8a`, `x86`, `x86_64`): Smaller downloads for specific ABIs.
 
 ## Fork Features
 
