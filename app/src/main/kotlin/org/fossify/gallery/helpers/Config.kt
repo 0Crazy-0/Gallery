@@ -17,6 +17,7 @@ import org.fossify.gallery.extensions.isPathInSpace
 import org.fossify.gallery.extensions.normalizeSpacePath
 import org.fossify.gallery.models.AlbumCover
 import org.fossify.gallery.models.Space
+import org.fossify.gallery.models.SpaceBrowsingState
 import java.util.Arrays
 import java.util.Locale
 import java.util.UUID
@@ -655,8 +656,7 @@ class Config(context: Context) : BaseConfig(context) {
     }
 
     fun saveLastOpenedSubfolders(subfolders: List<String>) {
-        val normalized = if (subfolders.isEmpty()) listOf("") else subfolders
-        lastOpenedSubfoldersJson = Gson().toJson(normalized)
+        lastOpenedSubfoldersJson = Gson().toJson(normalizeSubfolders(subfolders))
     }
 
     fun clearLastDirectoryState() {
@@ -664,6 +664,124 @@ class Config(context: Context) : BaseConfig(context) {
             .remove(LAST_OPENED_DIRECTORY)
             .remove(LAST_OPENED_SUBFOLDERS)
             .apply()
+    }
+
+    var rememberSpaceDirectory: Boolean
+        get() = prefs.getBoolean(REMEMBER_SPACE_DIRECTORY, false)
+        set(rememberSpaceDirectory) {
+            prefs.edit().putBoolean(REMEMBER_SPACE_DIRECTORY, rememberSpaceDirectory).apply()
+            if (!rememberSpaceDirectory) {
+                clearSpaceBrowsingStates()
+            }
+        }
+
+    var spaceBrowsingStatesJson: String
+        get() = prefs.getString(SPACE_BROWSING_STATES, "") ?: ""
+        set(value) = prefs.edit().putString(SPACE_BROWSING_STATES, value).apply()
+
+    fun getSpaceBrowsingStates(): HashMap<String, SpaceBrowsingState> {
+        if (spaceBrowsingStatesJson.isEmpty()) {
+            return HashMap()
+        }
+
+        return try {
+            val mapType = object : TypeToken<HashMap<String, RawSpaceBrowsingState>>() {}.type
+            val parsed = Gson().fromJson<HashMap<String, RawSpaceBrowsingState>>(
+                spaceBrowsingStatesJson,
+                mapType
+            ) ?: HashMap()
+            val normalized = HashMap<String, SpaceBrowsingState>(parsed.size)
+            parsed.forEach { (spaceId, state) ->
+                normalized[spaceId] = SpaceBrowsingState(
+                    openedDirectory = state.openedDirectory.orEmpty(),
+                    openedSubfolders = normalizeSubfolders(
+                        state.openedSubfolders.orEmpty().filterNotNull()
+                    )
+                )
+            }
+            normalized
+        } catch (ignored: Exception) {
+            HashMap()
+        }
+    }
+
+    private data class RawSpaceBrowsingState(
+        val openedDirectory: String? = null,
+        val openedSubfolders: List<String?>? = null
+    )
+
+    fun getSpaceBrowsingState(spaceId: String): SpaceBrowsingState? = getSpaceBrowsingStates()[spaceId]
+
+    fun saveSpaceBrowsingState(
+        spaceId: String,
+        openedDirectory: String,
+        openedSubfolders: List<String>
+    ) {
+        val states = getSpaceBrowsingStates()
+        val normalizedSubfolders = normalizeSubfolders(openedSubfolders)
+        if (openedDirectory.isEmpty() && normalizedSubfolders.size == 1) {
+            states.remove(spaceId)
+        } else {
+            states[spaceId] = SpaceBrowsingState(
+                openedDirectory = openedDirectory,
+                openedSubfolders = normalizedSubfolders
+            )
+        }
+        saveSpaceBrowsingStatesMap(states)
+    }
+
+    fun saveSpaceOpenedDirectory(
+        spaceId: String,
+        openedDirectory: String,
+        fallbackSubfolders: List<String>? = null
+    ) {
+        val existingSubfolders = getSpaceBrowsingState(spaceId)?.openedSubfolders
+            ?.takeIf { it.size > 1 }
+            ?: fallbackSubfolders
+            ?: listOf("")
+        saveSpaceBrowsingState(spaceId, openedDirectory, existingSubfolders)
+    }
+
+    fun clearSpaceOpenedDirectory(spaceId: String, onlyIfMatches: String? = null) {
+        val states = getSpaceBrowsingStates()
+        val existing = states[spaceId] ?: return
+        if (onlyIfMatches != null && existing.openedDirectory != onlyIfMatches) {
+            return
+        }
+
+        if (existing.openedSubfolders.size <= 1) {
+            states.remove(spaceId)
+        } else {
+            states[spaceId] = existing.copy(openedDirectory = "")
+        }
+        saveSpaceBrowsingStatesMap(states)
+    }
+
+    fun removeSpaceBrowsingState(spaceId: String) {
+        val states = getSpaceBrowsingStates()
+        if (states.remove(spaceId) != null) {
+            saveSpaceBrowsingStatesMap(states)
+        }
+    }
+
+    fun clearSpaceBrowsingStates() {
+        prefs.edit().remove(SPACE_BROWSING_STATES).apply()
+    }
+
+    private fun saveSpaceBrowsingStatesMap(states: Map<String, SpaceBrowsingState>) {
+        if (states.isEmpty()) {
+            clearSpaceBrowsingStates()
+        } else {
+            spaceBrowsingStatesJson = Gson().toJson(states)
+        }
+    }
+
+    private fun normalizeSubfolders(subfolders: List<String>): ArrayList<String> {
+        val nonEmpty = subfolders.filter { it.isNotEmpty() }
+        return ArrayList<String>(nonEmpty.size + 1).apply {
+            add("")
+            addAll(nonEmpty)
+        }
     }
 
     var lastExportedFavoritesFolder: String
@@ -767,6 +885,7 @@ class Config(context: Context) : BaseConfig(context) {
         if (removed) {
             saveSpaces(spaces)
         }
+        removeSpaceBrowsingState(spaceId)
         if (activeSpaceId == spaceId) {
             activeSpaceId = ""
         }

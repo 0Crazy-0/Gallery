@@ -205,6 +205,7 @@
     <string name="all_files">Todos los archivos</string>
     <string name="search_all_files">Buscar todos los archivos en lugar de carpetas en la pantalla de inicio</string>
     <string name="remember_last_directory">Recordar el último directorio abierto</string>
+    <string name="remember_space_directory">Recordar el directorio al cambiar de espacio</string>
     <string name="show_all_folders">Mostrar un botón de menú para ver rápidamente el contenido de todas las carpetas</string>
     <string name="thumbnails">Miniaturas</string>
     <string name="fullscreen_media">Medios a pantalla completa</string>

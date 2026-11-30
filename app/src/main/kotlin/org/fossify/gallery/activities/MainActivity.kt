@@ -105,18 +105,24 @@ import org.fossify.gallery.extensions.getSortedDirectories
 import org.fossify.gallery.extensions.handleExcludedFolderPasswordProtection
 import org.fossify.gallery.extensions.handleMediaManagementPrompt
 import org.fossify.gallery.extensions.isDownloadsFolder
+import org.fossify.gallery.extensions.isDirectoryValidForSpace
+import org.fossify.gallery.extensions.isExistingSpaceId
 import org.fossify.gallery.extensions.isPathInSpace
 import org.fossify.gallery.extensions.launchAbout
 import org.fossify.gallery.extensions.launchSettings
 import org.fossify.gallery.extensions.mediaDB
 import org.fossify.gallery.extensions.movePathsInRecycleBin
 import org.fossify.gallery.extensions.movePinnedDirectoriesToFront
+import org.fossify.gallery.extensions.noAnimationBundle
 import org.fossify.gallery.extensions.openRecycleBin
 import org.fossify.gallery.extensions.removeInvalidDBDirectories
 import org.fossify.gallery.extensions.storeDirectoryItems
+import org.fossify.gallery.extensions.suppressNextTransition
 import org.fossify.gallery.extensions.tryDeleteFileDirItem
 import org.fossify.gallery.extensions.updateDBDirectory
 import org.fossify.gallery.extensions.updateWidgets
+import org.fossify.gallery.extensions.validateSubfoldersForSpace
+import org.fossify.gallery.helpers.ANIMATE_DRAWER_CLOSE_ON_ENTER
 import org.fossify.gallery.helpers.DIRECTORY
 import org.fossify.gallery.helpers.DIRECTORY_PATH
 import org.fossify.gallery.helpers.GET_ANY_INTENT
@@ -139,6 +145,7 @@ import org.fossify.gallery.helpers.SET_WALLPAPER_INTENT
 import org.fossify.gallery.helpers.SHOW_ALL
 import org.fossify.gallery.helpers.SHOW_TEMP_HIDDEN_DURATION
 import org.fossify.gallery.helpers.SKIP_AUTHENTICATION
+import org.fossify.gallery.helpers.SPACE_PARENT_SUBFOLDERS
 import org.fossify.gallery.helpers.SpacesDrawerHelper
 import org.fossify.gallery.helpers.TYPE_GIFS
 import org.fossify.gallery.helpers.TYPE_IMAGES
@@ -170,6 +177,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         private const val SAVED_CURRENT_PATH_PREFIX = "saved_current_path_prefix"
         private const val SAVED_OPENED_SUBFOLDERS = "saved_opened_subfolders"
         private const val SAVED_WAS_DEFAULT_FOLDER_CHECKED = "saved_was_default_folder_checked"
+        private const val SAVED_DISPLAYED_SPACE_ID = "saved_displayed_space_id"
     }
 
     private data class DirectoryFetchIdentity(
@@ -220,6 +228,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     private var mStoredPrimaryColor = 0
     private var mStoredStyleString = ""
     private var mDisplayedSpaceId = ""
+    private var mSnapDrawerClosedOnStop = false
+    private var mReloadDirsOnResume = false
     private var mSpacesDrawerHelper: SpacesDrawerHelper? = null
     private val binding by viewBinding(ActivityMainBinding::inflate)
 
@@ -236,6 +246,12 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             removeTempFolder()
             checkRecycleBinItems()
             startNewPhotoFetcher()
+            mDisplayedSpaceId = config.getActiveSpace()?.id.orEmpty()
+            intent.getStringArrayListExtra(SPACE_PARENT_SUBFOLDERS)?.let { parentSubfolders ->
+                val valid = validateSubfoldersForSpace(parentSubfolders, config.getActiveSpace())
+                mOpenedSubfolders = valid
+                mCurrentPathPrefix = valid.last()
+            }
         } else {
             mCurrentPathPrefix = savedInstanceState.getString(SAVED_CURRENT_PATH_PREFIX, "")
             mOpenedSubfolders = savedInstanceState.getStringArrayList(SAVED_OPENED_SUBFOLDERS)
@@ -244,6 +260,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 ?: arrayListOf("")
             mWasDefaultFolderChecked =
                 savedInstanceState.getBoolean(SAVED_WAS_DEFAULT_FOLDER_CHECKED, false)
+            mDisplayedSpaceId = savedInstanceState.getString(SAVED_DISPLAYED_SPACE_ID)
+                ?: config.getActiveSpace()?.id.orEmpty()
         }
 
         mIsPickImageIntent = isPickImageIntent(intent)
@@ -322,15 +340,31 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         mTempShowHiddenHandler.removeCallbacksAndMessages(null)
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+    }
+
     override fun onResume() {
         super.onResume()
         updateMenuColors()
         val currentSpaceId = config.getActiveSpace()?.id.orEmpty()
         val spaceChanged = mDisplayedSpaceId != currentSpaceId
         if (spaceChanged) {
-            switchToSpace(currentSpaceId)
+            switchToSpace(currentSpaceId, savePreviousState = false)
         } else {
+            if (mReloadDirsOnResume) {
+                mReloadDirsOnResume = false
+                mLoadedInitialPhotos = false
+                mDirs = ArrayList()
+                mDirsIgnoringSearch = ArrayList()
+                binding.directoriesGrid.adapter = null
+            }
             mSpacesDrawerHelper?.refresh()
+        }
+        if (intent.getBooleanExtra(ANIMATE_DRAWER_CLOSE_ON_ENTER, false)) {
+            intent.removeExtra(ANIMATE_DRAWER_CLOSE_ON_ENTER)
+            mSpacesDrawerHelper?.playDrawerCloseAnimation()
         }
         config.isThirdPartyIntent = false
         mDateFormat = config.dateFormat
@@ -410,6 +444,11 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     override fun onStop() {
         super.onStop()
 
+        if (mSnapDrawerClosedOnStop) {
+            mSnapDrawerClosedOnStop = false
+            mSpacesDrawerHelper?.closeDrawer(animate = false)
+        }
+
         if (mShouldRefreshDirsOnStop) {
             mShouldRefreshDirsOnStop = false
             setupLayoutManager()
@@ -451,6 +490,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         outState.putString(SAVED_CURRENT_PATH_PREFIX, mCurrentPathPrefix)
         outState.putStringArrayList(SAVED_OPENED_SUBFOLDERS, mOpenedSubfolders)
         outState.putBoolean(SAVED_WAS_DEFAULT_FOLDER_CHECKED, mWasDefaultFolderChecked)
+        outState.putString(SAVED_DISPLAYED_SPACE_ID, mDisplayedSpaceId)
     }
 
     override fun onBackPressedCompat(): Boolean {
@@ -704,7 +744,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                         if (!config.showAll) {
                             openLastOpenedDirectory()
                         }
-                    } else if (config.isHomeSpaceActive()) {
+                    } else if (!intent.hasExtra(SPACE_PARENT_SUBFOLDERS) && config.isHomeSpaceActive()) {
                         openDefaultFolder()
                     }
                 }
@@ -1273,21 +1313,23 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
     }
 
-    private fun handleMediaIntent(intent: Intent) {
+    private fun handleMediaIntent(intent: Intent, options: Bundle? = null) {
         hideKeyboard()
         intent.apply {
             if (mIsThirdPartyIntent) {
                 putExtra(RESPECT_ACTIVE_SPACE, false)
+            } else {
+                putStringArrayListExtra(SPACE_PARENT_SUBFOLDERS, ArrayList(mOpenedSubfolders))
             }
             if (mIsSetWallpaperIntent) {
                 putExtra(SET_WALLPAPER_INTENT, true)
-                startActivityForResult(this, PICK_WALLPAPER)
+                startActivityForResult(this, PICK_WALLPAPER, options)
             } else {
                 putExtra(GET_IMAGE_INTENT, mIsPickImageIntent || mIsGetImageContentIntent)
                 putExtra(GET_VIDEO_INTENT, mIsPickVideoIntent || mIsGetVideoContentIntent)
                 putExtra(GET_ANY_INTENT, mIsGetAnyContentIntent)
                 putExtra(Intent.EXTRA_ALLOW_MULTIPLE, mAllowPickingMultiple)
-                startActivityForResult(this, PICK_MEDIA)
+                startActivityForResult(this, PICK_MEDIA, options)
             }
         }
     }
@@ -1764,38 +1806,26 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     }
 
     private fun saveMainActivityBrowsingState() {
-        if (!mIsThirdPartyIntent && config.rememberLastDirectory) {
+        if (mIsThirdPartyIntent) {
+            return
+        }
+        if (config.rememberLastDirectory) {
             config.lastOpenedDirectory = ""
             config.saveLastOpenedSubfolders(mOpenedSubfolders)
         }
-    }
-
-    private fun isValidDirectoryPath(path: String): Boolean {
-        if (isPathOnOTG(path)) {
-            return getDoesFilePathExist(path, config.OTGPath)
+        if (config.rememberSpaceDirectory && isExistingSpaceId(mDisplayedSpaceId)) {
+            config.saveSpaceBrowsingState(
+                spaceId = mDisplayedSpaceId,
+                openedDirectory = "",
+                openedSubfolders = mOpenedSubfolders
+            )
         }
-        val dir = File(path)
-        return dir.exists() && dir.isDirectory
     }
 
     private fun restoreSubfolderState() {
-        if (!config.groupDirectSubfolders) {
-            mCurrentPathPrefix = ""
-            mOpenedSubfolders = arrayListOf("")
-            return
-        }
-
         val activeSpace = config.getActiveSpace()
         val savedSubfolders = config.getLastOpenedSubfolders()
-        val validSubfolders = arrayListOf("")
-        for (path in savedSubfolders.filter { it.isNotEmpty() }) {
-            val matchesSpace = activeSpace == null || path.isPathInSpace(activeSpace)
-            if (!matchesSpace || !isValidDirectoryPath(path)) {
-                break
-            }
-            validSubfolders.add(path)
-        }
-
+        val validSubfolders = validateSubfoldersForSpace(savedSubfolders, activeSpace)
         mOpenedSubfolders = validSubfolders
         mCurrentPathPrefix = validSubfolders.last()
         if (validSubfolders != savedSubfolders) {
@@ -1809,17 +1839,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             return
         }
 
-        val activeSpace = config.getActiveSpace()
-        val isValidSpecial = when (lastDir) {
-            RECYCLE_BIN -> config.useRecycleBin
-            FAVORITES -> activeSpace == null
-            else -> false
-        }
-        val matchesSpace = activeSpace == null ||
-            lastDir == RECYCLE_BIN ||
-            (lastDir != FAVORITES && lastDir.isPathInSpace(activeSpace))
-
-        if (!matchesSpace || (!isValidSpecial && !isValidDirectoryPath(lastDir))) {
+        if (!isDirectoryValidForSpace(lastDir, config.getActiveSpace())) {
             config.lastOpenedDirectory = ""
             return
         }
@@ -2262,27 +2282,67 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     }
 
     private fun setupSpacesDrawer() {
-        mDisplayedSpaceId = config.getActiveSpace()?.id.orEmpty()
         mSpacesDrawerHelper = SpacesDrawerHelper(
             activity = this,
             drawerLayout = binding.mainDrawerLayout,
             drawerBinding = binding.spacesDrawer,
             isLocked = mIsThirdPartyIntent,
-            onSwitchToSpace = { spaceId -> switchToSpace(spaceId) }
+            onSwitchToSpace = { spaceId -> switchToSpace(spaceId, savePreviousState = true) }
         )
     }
 
-    private fun switchToSpace(spaceId: String) {
+    private fun switchToSpace(spaceId: String, savePreviousState: Boolean = true): Boolean {
+        if (savePreviousState) {
+            saveCurrentSpaceStateBeforeSwitch(targetSpaceId = spaceId)
+        }
+
         config.activeSpaceId = spaceId
         mDisplayedSpaceId = spaceId
-        mCurrentPathPrefix = ""
-        mOpenedSubfolders = arrayListOf("")
-        saveMainActivityBrowsingState()
+
+        var directoryToOpen = ""
+        if (config.rememberSpaceDirectory) {
+            val targetSpace = config.getActiveSpace()
+            val savedState = config.getSpaceBrowsingState(spaceId)
+            val validSubfolders = validateSubfoldersForSpace(
+                savedState?.openedSubfolders ?: emptyList(),
+                targetSpace
+            )
+            mOpenedSubfolders = validSubfolders
+            mCurrentPathPrefix = validSubfolders.last()
+
+            val savedDir = savedState?.openedDirectory.orEmpty()
+            if (isDirectoryValidForSpace(savedDir, targetSpace)) {
+                directoryToOpen = savedDir
+            } else if (savedDir.isNotEmpty()) {
+                config.clearSpaceOpenedDirectory(spaceId)
+            }
+
+            if (config.rememberLastDirectory) {
+                config.lastOpenedDirectory = directoryToOpen
+                config.saveLastOpenedSubfolders(validSubfolders)
+            }
+        } else {
+            mCurrentPathPrefix = ""
+            mOpenedSubfolders = arrayListOf("")
+            saveMainActivityBrowsingState()
+        }
+
         if (binding.mainMenu.isSearchOpen) {
             binding.mainMenu.closeSearch()
         }
 
         invalidateDirectoryFetch()
+
+        if (directoryToOpen.isNotEmpty() && !mIsThirdPartyIntent) {
+            mReloadDirsOnResume = true
+            mSnapDrawerClosedOnStop = true
+            mSpacesDrawerHelper?.refresh()
+            refreshMenuItems()
+            openSpaceDirectory(directoryToOpen)
+            return true
+        }
+
+        mReloadDirsOnResume = false
         mLoadedInitialPhotos = false
         mDirs = ArrayList()
         mDirsIgnoringSearch = ArrayList()
@@ -2291,6 +2351,31 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         mSpacesDrawerHelper?.refresh()
         refreshMenuItems()
         getDirectories()
+        return false
+    }
+
+    private fun saveCurrentSpaceStateBeforeSwitch(targetSpaceId: String) {
+        val previousSpaceId = mDisplayedSpaceId
+        if (!config.rememberSpaceDirectory || previousSpaceId == targetSpaceId || !isExistingSpaceId(previousSpaceId)) {
+            return
+        }
+        config.saveSpaceBrowsingState(
+            spaceId = previousSpaceId,
+            openedDirectory = "",
+            openedSubfolders = mOpenedSubfolders
+        )
+    }
+
+    private fun openSpaceDirectory(path: String) {
+        Intent(this, MediaActivity::class.java).apply {
+            putExtra(DIRECTORY, path)
+            putExtra(ANIMATE_DRAWER_CLOSE_ON_ENTER, true)
+            addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
+            handleMediaIntent(this, noAnimationBundle())
+        }
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            suppressNextTransition()
+        }
     }
 
     private fun addFolderToActiveSpace() {

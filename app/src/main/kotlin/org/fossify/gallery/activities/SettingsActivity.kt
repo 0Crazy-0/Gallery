@@ -62,6 +62,7 @@ class SettingsActivity : SimpleActivity() {
         setupManageHiddenFolders()
         setupSearchAllFiles()
         setupRememberLastDirectory()
+        setupRememberSpaceDirectory()
         setupShowHiddenItems()
         setupAutoplayVideos()
         setupRememberLastVideo()
@@ -274,6 +275,14 @@ class SettingsActivity : SimpleActivity() {
         binding.settingsRememberLastDirectoryHolder.setOnClickListener {
             binding.settingsRememberLastDirectory.toggle()
             config.rememberLastDirectory = binding.settingsRememberLastDirectory.isChecked
+        }
+    }
+
+    private fun setupRememberSpaceDirectory() {
+        binding.settingsRememberSpaceDirectory.isChecked = config.rememberSpaceDirectory
+        binding.settingsRememberSpaceDirectoryHolder.setOnClickListener {
+            binding.settingsRememberSpaceDirectory.toggle()
+            config.rememberSpaceDirectory = binding.settingsRememberSpaceDirectory.isChecked
         }
     }
 
@@ -998,6 +1007,7 @@ class SettingsActivity : SimpleActivity() {
                 put(FILE_ROUNDED_CORNERS, config.fileRoundedCorners)
                 put(SEARCH_ALL_FILES_BY_DEFAULT, config.searchAllFilesByDefault)
                 put(REMEMBER_LAST_DIRECTORY, config.rememberLastDirectory)
+                put(REMEMBER_SPACE_DIRECTORY, config.rememberSpaceDirectory)
                 put(SPACES, config.spacesJson)
                 put(ACTIVE_SPACE_ID, config.activeSpaceId)
             }
@@ -1146,6 +1156,7 @@ class SettingsActivity : SimpleActivity() {
                 FILE_ROUNDED_CORNERS -> config.fileRoundedCorners = value.toBoolean()
                 SEARCH_ALL_FILES_BY_DEFAULT -> config.searchAllFilesByDefault = value.toBoolean()
                 REMEMBER_LAST_DIRECTORY -> config.rememberLastDirectory = value.toBoolean()
+                REMEMBER_SPACE_DIRECTORY -> config.rememberSpaceDirectory = value.toBoolean()
                 ALBUM_COVERS -> {
                     val existingCovers = config.parseAlbumCovers()
                     val existingCoverPaths = existingCovers.map { it.path }.toMutableList() as ArrayList<String>

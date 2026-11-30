@@ -231,6 +231,10 @@ object SpacesBackupHelper {
         val safeId = if (idTakenByOther) existing.id else finalId
         spaces[existingIndex] = imported.copy(id = safeId)
         config.saveSpaces(spaces)
+        config.removeSpaceBrowsingState(existing.id)
+        if (safeId != existing.id) {
+            config.removeSpaceBrowsingState(safeId)
+        }
         if (isReplacedActive) {
             config.activeSpaceId = safeId
         }

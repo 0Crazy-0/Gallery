@@ -111,6 +111,8 @@ const val ACTIVE_SPACE_ID = "active_space_id"
 const val REMEMBER_LAST_DIRECTORY = "remember_last_directory"
 const val LAST_OPENED_DIRECTORY = "last_opened_directory"
 const val LAST_OPENED_SUBFOLDERS = "last_opened_subfolders"
+const val REMEMBER_SPACE_DIRECTORY = "remember_space_directory"
+const val SPACE_BROWSING_STATES = "space_browsing_states"
 
 const val MAX_SPACE_NAME_LENGTH = 25
 
@@ -170,6 +172,8 @@ const val PORTRAIT_PATH = "portrait_path"
 const val SKIP_AUTHENTICATION = "skip_authentication"
 const val RESPECT_ACTIVE_SPACE = "respect_active_space"
 const val DIRECTORY_PATH = "directory_path"
+const val SPACE_PARENT_SUBFOLDERS = "space_parent_subfolders"
+const val ANIMATE_DRAWER_CLOSE_ON_ENTER = "animate_drawer_close_on_enter"
 const val RESULT_OPEN_SUBFOLDERS = 1001
 
 // editor
