@@ -65,6 +65,7 @@ import org.fossify.gallery.dialogs.ChangeSortingDialog
 import org.fossify.gallery.dialogs.ChangeViewTypeDialog
 import org.fossify.gallery.dialogs.FilterMediaDialog
 import org.fossify.gallery.dialogs.GrantAllFilesDialog
+import org.fossify.gallery.extensions.captureScrollPosition
 import org.fossify.gallery.extensions.config
 import org.fossify.gallery.extensions.deleteDBPath
 import org.fossify.gallery.extensions.directoryDB
@@ -73,6 +74,7 @@ import org.fossify.gallery.extensions.emptyTheRecycleBin
 import org.fossify.gallery.extensions.favoritesDB
 import org.fossify.gallery.extensions.getCachedMedia
 import org.fossify.gallery.extensions.getHumanizedFilename
+import org.fossify.gallery.extensions.getScrollPositionExtra
 import org.fossify.gallery.extensions.isDirectoryValidForSpace
 import org.fossify.gallery.extensions.isDownloadsFolder
 import org.fossify.gallery.extensions.isExistingSpaceId
@@ -84,7 +86,9 @@ import org.fossify.gallery.extensions.movePathsInRecycleBin
 import org.fossify.gallery.extensions.noAnimationBundle
 import org.fossify.gallery.extensions.openPath
 import org.fossify.gallery.extensions.openRecycleBin
+import org.fossify.gallery.extensions.putScrollPositionExtra
 import org.fossify.gallery.extensions.restoreRecycleBinPaths
+import org.fossify.gallery.extensions.restoreScrollPosition
 import org.fossify.gallery.extensions.showRecycleBinEmptyingDialog
 import org.fossify.gallery.extensions.showRestoreConfirmationDialog
 import org.fossify.gallery.extensions.suppressNextTransition
@@ -114,11 +118,14 @@ import org.fossify.gallery.helpers.SHOW_TEMP_HIDDEN_DURATION
 import org.fossify.gallery.helpers.SKIP_AUTHENTICATION
 import org.fossify.gallery.helpers.SLIDESHOW_START_ON_ENTER
 import org.fossify.gallery.helpers.SPACE_PARENT_SUBFOLDERS
+import org.fossify.gallery.helpers.SPACE_SCROLL_OFFSET
+import org.fossify.gallery.helpers.SPACE_SCROLL_POSITION
 import org.fossify.gallery.helpers.SpacesDrawerHelper
 import org.fossify.gallery.helpers.VIDEO_PLAYER_APP
 import org.fossify.gallery.helpers.VIDEO_PLAYER_SYSTEM
 import org.fossify.gallery.interfaces.MediaOperationsListener
 import org.fossify.gallery.models.Medium
+import org.fossify.gallery.models.ScrollPositionState
 import org.fossify.gallery.models.ThumbnailItem
 import org.fossify.gallery.models.ThumbnailSection
 import java.io.File
@@ -152,6 +159,8 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     private var mZoomListener: MyRecyclerView.MyZoomListener? = null
     private var mDisplayedSpaceId = ""
     private var mParentSubfolders = arrayListOf("")
+    private var mPendingScrollRestore: ScrollPositionState? = null
+    private var mIsInitialMediaFetchComplete = false
     private var mSpacesDrawerHelper: SpacesDrawerHelper? = null
 
     private var mStoredAnimateGifs = true
@@ -170,6 +179,8 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         private const val SAVED_PATH = "saved_path"
         private const val SAVED_DISPLAYED_SPACE_ID = "saved_displayed_space_id"
         private const val SAVED_PARENT_SUBFOLDERS = "saved_parent_subfolders"
+        private const val SAVED_PENDING_SCROLL_POSITION = "saved_pending_scroll_position"
+        private const val SAVED_PENDING_SCROLL_OFFSET = "saved_pending_scroll_offset"
         var mMedia = ArrayList<ThumbnailItem>()
     }
 
@@ -187,6 +198,17 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             ?: intent.getStringArrayListExtra(SPACE_PARENT_SUBFOLDERS)
             ?: config.getSpaceBrowsingState(mDisplayedSpaceId)?.openedSubfolders
             ?: arrayListOf("")
+        mPendingScrollRestore = if (savedInstanceState?.containsKey(SAVED_PENDING_SCROLL_POSITION) == true) {
+            ScrollPositionState(
+                position = savedInstanceState.getInt(SAVED_PENDING_SCROLL_POSITION, 0),
+                offset = savedInstanceState.getInt(SAVED_PENDING_SCROLL_OFFSET, 0)
+            )
+        } else {
+            intent.getScrollPositionExtra().also {
+                intent.removeExtra(SPACE_SCROLL_POSITION)
+                intent.removeExtra(SPACE_SCROLL_OFFSET)
+            }
+        }
 
         intent.apply {
             mIsGetImageIntent = getBooleanExtra(GET_IMAGE_INTENT, false)
@@ -200,6 +222,13 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         }
 
         binding.mediaRefreshLayout.setOnRefreshListener { getMedia() }
+        binding.mediaGrid.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+                if (newState == RecyclerView.SCROLL_STATE_DRAGGING) {
+                    mPendingScrollRestore = null
+                }
+            }
+        })
         try {
             mPath = savedInstanceState?.getString(SAVED_PATH)
                 ?: intent.getStringExtra(DIRECTORY)
@@ -319,6 +348,9 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
 
     override fun onPause() {
         super.onPause()
+        if (!isFinishing && canRememberCurrentDirectory()) {
+            saveMediaScrollState()
+        }
         mIsGettingMedia = false
         binding.mediaRefreshLayout.isRefreshing = false
         storeStateVariables()
@@ -361,6 +393,10 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         outState.putString(SAVED_PATH, mPath)
         outState.putString(SAVED_DISPLAYED_SPACE_ID, mDisplayedSpaceId)
         outState.putStringArrayList(SAVED_PARENT_SUBFOLDERS, mParentSubfolders)
+        currentMediaScrollPosition()?.let { scroll ->
+            outState.putInt(SAVED_PENDING_SCROLL_POSITION, scroll.position)
+            outState.putInt(SAVED_PENDING_SCROLL_OFFSET, scroll.offset)
+        }
     }
 
     override fun onBackPressedCompat(): Boolean {
@@ -527,25 +563,29 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             targetSpace
         )
         val targetDir = resolveTargetDirectory(spaceId, targetSpace, savedState?.openedDirectory.orEmpty())
+        val targetScroll = if (targetDir.isNotEmpty()) savedState?.directoryScrollPosition else null
 
         if (config.rememberLastDirectory) {
             config.lastOpenedDirectory = targetDir
             config.saveLastOpenedSubfolders(validSubfolders)
+            config.lastMainScrollPosition = savedState?.mainScrollPosition
+            config.lastDirectoryScrollPosition = targetScroll
         }
 
         if (targetDir.isNotEmpty() && !isTaskRoot) {
-            switchToDirectoryInPlace(spaceId, targetDir, validSubfolders)
+            switchToDirectoryInPlace(spaceId, targetDir, validSubfolders, targetScroll)
             return false
         }
 
-        launchSpaceDestination(targetDir, validSubfolders)
+        launchSpaceDestination(targetDir, validSubfolders, targetScroll)
         return true
     }
 
     private fun switchToDirectoryInPlace(
         spaceId: String,
         targetDir: String,
-        validSubfolders: ArrayList<String>
+        validSubfolders: ArrayList<String>,
+        targetScroll: ScrollPositionState?
     ) {
         if (mShowAll) {
             unregisterFileUpdateListener()
@@ -556,6 +596,8 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         mShowAll = false
         mWasFullscreenViewOpen = false
         mLastSearchedText = ""
+        mPendingScrollRestore = targetScroll
+        mIsInitialMediaFetchComplete = false
         if (binding.mediaMenu.isSearchOpen) {
             binding.mediaMenu.closeSearch()
         }
@@ -581,10 +623,14 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             return
         }
         val currentDir = if (canRememberCurrentDirectory()) mPath else ""
+        val existing = config.getSpaceBrowsingState(previousSpaceId)
+        val currentScroll = if (currentDir.isNotEmpty()) currentMediaScrollPosition() else null
         config.saveSpaceBrowsingState(
             spaceId = previousSpaceId,
             openedDirectory = currentDir,
-            openedSubfolders = mParentSubfolders
+            openedSubfolders = mParentSubfolders,
+            mainScrollPosition = existing?.mainScrollPosition,
+            directoryScrollPosition = currentScroll
         )
     }
 
@@ -602,7 +648,11 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         return ""
     }
 
-    private fun launchSpaceDestination(targetDir: String, validSubfolders: ArrayList<String>) {
+    private fun launchSpaceDestination(
+        targetDir: String,
+        validSubfolders: ArrayList<String>,
+        targetScroll: ScrollPositionState?
+    ) {
         mSpacesDrawerHelper?.refresh()
         val noAnimOptions = noAnimationBundle()
         if (targetDir.isNotEmpty()) {
@@ -610,6 +660,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
                 putExtra(DIRECTORY, targetDir)
                 putExtra(ANIMATE_DRAWER_CLOSE_ON_ENTER, true)
                 putStringArrayListExtra(SPACE_PARENT_SUBFOLDERS, validSubfolders)
+                putScrollPositionExtra(targetScroll)
                 addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
             }
             if (isTaskRoot) {
@@ -768,6 +819,18 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         }
 
         setupScrollDirection()
+        restoreMediaScrollIfPending()
+    }
+
+    private fun restoreMediaScrollIfPending() {
+        val pending = mPendingScrollRestore ?: return
+        if (mMedia.isEmpty() || mLastSearchedText.isNotEmpty()) {
+            return
+        }
+        binding.mediaGrid.restoreScrollPosition(pending)
+        if (mIsInitialMediaFetchComplete || mMedia.size > pending.position) {
+            mPendingScrollRestore = null
+        }
     }
 
     private fun setupScrollDirection() {
@@ -931,6 +994,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
 
             requestId = mMediaRequestId.incrementAndGet()
             mIsGettingMedia = true
+            mIsInitialMediaFetchComplete = false
             shouldLoadCached = !mLoadedInitialPhotos
             mLoadedInitialPhotos = true
             if (!shouldLoadCached) {
@@ -1314,6 +1378,9 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
 
     private fun gotMedia(media: ArrayList<ThumbnailItem>, isFromCache: Boolean) {
         mIsGettingMedia = false
+        if (!isFromCache) {
+            mIsInitialMediaFetchComplete = true
+        }
         checkLastMediaChanged()
         mMedia = media
 
@@ -1420,20 +1487,43 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         if (!canRememberCurrentDirectory()) {
             return
         }
+        val currentScroll = currentMediaScrollPosition()
         if (config.rememberLastDirectory) {
             config.lastOpenedDirectory = mPath
+            config.lastDirectoryScrollPosition = currentScroll
         }
         if (config.rememberSpaceDirectory && isExistingSpaceId(mDisplayedSpaceId)) {
-            config.saveSpaceOpenedDirectory(mDisplayedSpaceId, mPath, mParentSubfolders)
+            config.saveSpaceOpenedDirectory(
+                spaceId = mDisplayedSpaceId,
+                openedDirectory = mPath,
+                fallbackSubfolders = mParentSubfolders,
+                directoryScrollPosition = currentScroll
+            )
         }
+    }
+
+    private fun saveMediaScrollState() {
+        val currentScroll = currentMediaScrollPosition()
+        if (config.rememberLastDirectory && config.lastOpenedDirectory == mPath) {
+            config.lastDirectoryScrollPosition = currentScroll
+        }
+        if (config.rememberSpaceDirectory && isExistingSpaceId(mDisplayedSpaceId)) {
+            config.saveSpaceDirectoryScrollPosition(mDisplayedSpaceId, currentScroll)
+        }
+    }
+
+    private fun currentMediaScrollPosition(): ScrollPositionState? {
+        return mPendingScrollRestore ?: binding.mediaGrid.captureScrollPosition()
     }
 
     private fun clearLastOpenedDirectoryIfNeeded() {
         if (!mRespectActiveSpace || isThirdPartyPickIntent()) {
             return
         }
+        mPendingScrollRestore = null
         if (config.rememberLastDirectory && config.lastOpenedDirectory == mPath) {
             config.lastOpenedDirectory = ""
+            config.lastDirectoryScrollPosition = null
         }
         if (config.rememberSpaceDirectory) {
             config.clearSpaceOpenedDirectory(mDisplayedSpaceId, onlyIfMatches = mPath)
