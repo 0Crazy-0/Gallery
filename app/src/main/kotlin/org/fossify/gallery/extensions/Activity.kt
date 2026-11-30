@@ -1072,3 +1072,17 @@ fun Activity.proposeNewFilePath(uri: Uri): Pair<String, Boolean> {
 
     return Pair(newPath, shouldAppendFilename)
 }
+
+@Suppress("DEPRECATION")
+fun Activity.suppressNextTransition(isClose: Boolean = false) {
+    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        val type = if (isClose) Activity.OVERRIDE_TRANSITION_CLOSE else Activity.OVERRIDE_TRANSITION_OPEN
+        overrideActivityTransition(type, 0, 0)
+    } else {
+        overridePendingTransition(0, 0)
+    }
+}
+
+fun Activity.noAnimationBundle(): android.os.Bundle {
+    return android.app.ActivityOptions.makeCustomAnimation(this, 0, 0).toBundle()
+}

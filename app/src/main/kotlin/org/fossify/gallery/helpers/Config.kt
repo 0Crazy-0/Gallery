@@ -16,7 +16,9 @@ import org.fossify.gallery.extensions.compactSpaceFolders
 import org.fossify.gallery.extensions.isPathInSpace
 import org.fossify.gallery.extensions.normalizeSpacePath
 import org.fossify.gallery.models.AlbumCover
+import org.fossify.gallery.models.ScrollPositionState
 import org.fossify.gallery.models.Space
+import org.fossify.gallery.models.SpaceBrowsingState
 import java.util.Arrays
 import java.util.Locale
 import java.util.UUID
@@ -619,6 +621,279 @@ class Config(context: Context) : BaseConfig(context) {
         get() = prefs.getBoolean(SEARCH_ALL_FILES_BY_DEFAULT, false)
         set(searchAllFilesByDefault) = prefs.edit().putBoolean(SEARCH_ALL_FILES_BY_DEFAULT, searchAllFilesByDefault).apply()
 
+    var rememberLastDirectory: Boolean
+        get() = prefs.getBoolean(REMEMBER_LAST_DIRECTORY, false)
+        set(rememberLastDirectory) {
+            prefs.edit().putBoolean(REMEMBER_LAST_DIRECTORY, rememberLastDirectory).apply()
+            if (!rememberLastDirectory) {
+                clearLastDirectoryState()
+            }
+        }
+
+    var lastOpenedDirectory: String
+        get() = prefs.getString(LAST_OPENED_DIRECTORY, "") ?: ""
+        set(value) = prefs.edit().putString(LAST_OPENED_DIRECTORY, value).apply()
+
+    var lastOpenedSubfoldersJson: String
+        get() = prefs.getString(LAST_OPENED_SUBFOLDERS, "") ?: ""
+        set(value) = prefs.edit().putString(LAST_OPENED_SUBFOLDERS, value).apply()
+
+    fun getLastOpenedSubfolders(): ArrayList<String> {
+        if (lastOpenedSubfoldersJson.isEmpty()) {
+            return arrayListOf("")
+        }
+
+        return try {
+            val listType = object : TypeToken<List<String>>() {}.type
+            val folders = Gson().fromJson<ArrayList<String>>(lastOpenedSubfoldersJson, listType)
+            if (folders.isNullOrEmpty()) {
+                arrayListOf("")
+            } else {
+                folders
+            }
+        } catch (ignored: Exception) {
+            arrayListOf("")
+        }
+    }
+
+    fun saveLastOpenedSubfolders(subfolders: List<String>) {
+        lastOpenedSubfoldersJson = Gson().toJson(normalizeSubfolders(subfolders))
+    }
+
+    var lastMainScrollPosition: ScrollPositionState?
+        get() = parseScrollPositionJson(prefs.getString(LAST_MAIN_SCROLL_POSITION, "") ?: "")
+        set(value) = saveScrollPositionPref(LAST_MAIN_SCROLL_POSITION, value)
+
+    var lastDirectoryScrollPosition: ScrollPositionState?
+        get() = parseScrollPositionJson(prefs.getString(LAST_DIRECTORY_SCROLL_POSITION, "") ?: "")
+        set(value) = saveScrollPositionPref(LAST_DIRECTORY_SCROLL_POSITION, value)
+
+    fun clearLastDirectoryState() {
+        prefs.edit()
+            .remove(LAST_OPENED_DIRECTORY)
+            .remove(LAST_OPENED_SUBFOLDERS)
+            .remove(LAST_MAIN_SCROLL_POSITION)
+            .remove(LAST_DIRECTORY_SCROLL_POSITION)
+            .apply()
+    }
+
+    var rememberSpaceDirectory: Boolean
+        get() = prefs.getBoolean(REMEMBER_SPACE_DIRECTORY, false)
+        set(rememberSpaceDirectory) {
+            prefs.edit().putBoolean(REMEMBER_SPACE_DIRECTORY, rememberSpaceDirectory).apply()
+            if (!rememberSpaceDirectory) {
+                clearSpaceBrowsingStates()
+            }
+        }
+
+    var spaceBrowsingStatesJson: String
+        get() = prefs.getString(SPACE_BROWSING_STATES, "") ?: ""
+        set(value) = prefs.edit().putString(SPACE_BROWSING_STATES, value).apply()
+
+    fun getSpaceBrowsingStates(): HashMap<String, SpaceBrowsingState> {
+        if (spaceBrowsingStatesJson.isEmpty()) {
+            return HashMap()
+        }
+
+        return try {
+            val mapType = object : TypeToken<HashMap<String, RawSpaceBrowsingState>>() {}.type
+            val parsed = Gson().fromJson<HashMap<String, RawSpaceBrowsingState>>(
+                spaceBrowsingStatesJson,
+                mapType
+            ) ?: HashMap()
+            val normalized = HashMap<String, SpaceBrowsingState>(parsed.size)
+            parsed.forEach { (spaceId, state) ->
+                normalized[spaceId] = SpaceBrowsingState(
+                    openedDirectory = state.openedDirectory.orEmpty(),
+                    openedSubfolders = normalizeSubfolders(
+                        state.openedSubfolders.orEmpty().filterNotNull()
+                    ),
+                    mainScrollPosition = state.mainScrollPosition?.toScrollPositionState(),
+                    directoryScrollPosition = state.directoryScrollPosition?.toScrollPositionState()
+                )
+            }
+            normalized
+        } catch (ignored: Exception) {
+            HashMap()
+        }
+    }
+
+    private data class RawScrollPositionState(
+        val position: Int? = null,
+        val offset: Int? = null
+    ) {
+        fun toScrollPositionState(): ScrollPositionState? {
+            val pos = position ?: 0
+            val off = offset ?: 0
+            return if (pos < 0 || (pos == 0 && off == 0)) null else ScrollPositionState(pos, off)
+        }
+    }
+
+    private data class RawSpaceBrowsingState(
+        val openedDirectory: String? = null,
+        val openedSubfolders: List<String?>? = null,
+        val mainScrollPosition: RawScrollPositionState? = null,
+        val directoryScrollPosition: RawScrollPositionState? = null
+    )
+
+    fun getSpaceBrowsingState(spaceId: String): SpaceBrowsingState? = getSpaceBrowsingStates()[spaceId]
+
+    fun saveSpaceBrowsingState(
+        spaceId: String,
+        openedDirectory: String,
+        openedSubfolders: List<String>,
+        mainScrollPosition: ScrollPositionState? = null,
+        directoryScrollPosition: ScrollPositionState? = null
+    ) {
+        val states = getSpaceBrowsingStates()
+        val normalizedSubfolders = normalizeSubfolders(openedSubfolders)
+        val normalizedMainScroll = normalizeScrollPosition(mainScrollPosition)
+        val normalizedDirScroll = normalizeScrollPosition(directoryScrollPosition)
+        if (openedDirectory.isEmpty() &&
+            normalizedSubfolders.size == 1 &&
+            normalizedMainScroll == null &&
+            normalizedDirScroll == null
+        ) {
+            states.remove(spaceId)
+        } else {
+            states[spaceId] = SpaceBrowsingState(
+                openedDirectory = openedDirectory,
+                openedSubfolders = normalizedSubfolders,
+                mainScrollPosition = normalizedMainScroll,
+                directoryScrollPosition = normalizedDirScroll
+            )
+        }
+        saveSpaceBrowsingStatesMap(states)
+    }
+
+    fun saveSpaceOpenedDirectory(
+        spaceId: String,
+        openedDirectory: String,
+        fallbackSubfolders: List<String>? = null,
+        directoryScrollPosition: ScrollPositionState? = null
+    ) {
+        val existing = getSpaceBrowsingState(spaceId)
+        val existingSubfolders = existing?.openedSubfolders
+            ?.takeIf { it.size > 1 }
+            ?: fallbackSubfolders
+            ?: listOf("")
+        saveSpaceBrowsingState(
+            spaceId = spaceId,
+            openedDirectory = openedDirectory,
+            openedSubfolders = existingSubfolders,
+            mainScrollPosition = existing?.mainScrollPosition,
+            directoryScrollPosition = directoryScrollPosition ?: existing?.directoryScrollPosition
+        )
+    }
+
+    fun saveSpaceMainScrollPosition(
+        spaceId: String,
+        scrollPosition: ScrollPositionState?,
+        fallbackSubfolders: List<String>? = null
+    ) {
+        val existing = getSpaceBrowsingState(spaceId)
+        val subfolders = existing?.openedSubfolders
+            ?.takeIf { it.size > 1 }
+            ?: fallbackSubfolders
+            ?: listOf("")
+        saveSpaceBrowsingState(
+            spaceId = spaceId,
+            openedDirectory = existing?.openedDirectory.orEmpty(),
+            openedSubfolders = subfolders,
+            mainScrollPosition = scrollPosition,
+            directoryScrollPosition = existing?.directoryScrollPosition
+        )
+    }
+
+    fun saveSpaceDirectoryScrollPosition(
+        spaceId: String,
+        scrollPosition: ScrollPositionState?
+    ) {
+        val existing = getSpaceBrowsingState(spaceId) ?: return
+        if (existing.openedDirectory.isEmpty()) {
+            return
+        }
+        saveSpaceBrowsingState(
+            spaceId = spaceId,
+            openedDirectory = existing.openedDirectory,
+            openedSubfolders = existing.openedSubfolders,
+            mainScrollPosition = existing.mainScrollPosition,
+            directoryScrollPosition = scrollPosition
+        )
+    }
+
+    fun clearSpaceOpenedDirectory(spaceId: String, onlyIfMatches: String? = null) {
+        val states = getSpaceBrowsingStates()
+        val existing = states[spaceId] ?: return
+        if (onlyIfMatches != null && existing.openedDirectory != onlyIfMatches) {
+            return
+        }
+
+        if (existing.openedSubfolders.size <= 1 && existing.mainScrollPosition == null) {
+            states.remove(spaceId)
+        } else {
+            states[spaceId] = existing.copy(
+                openedDirectory = "",
+                directoryScrollPosition = null
+            )
+        }
+        saveSpaceBrowsingStatesMap(states)
+    }
+
+    fun removeSpaceBrowsingState(spaceId: String) {
+        val states = getSpaceBrowsingStates()
+        if (states.remove(spaceId) != null) {
+            saveSpaceBrowsingStatesMap(states)
+        }
+    }
+
+    fun clearSpaceBrowsingStates() {
+        prefs.edit().remove(SPACE_BROWSING_STATES).apply()
+    }
+
+    private fun saveSpaceBrowsingStatesMap(states: Map<String, SpaceBrowsingState>) {
+        if (states.isEmpty()) {
+            clearSpaceBrowsingStates()
+        } else {
+            spaceBrowsingStatesJson = Gson().toJson(states)
+        }
+    }
+
+    private fun normalizeSubfolders(subfolders: List<String>): ArrayList<String> {
+        val nonEmpty = subfolders.filter { it.isNotEmpty() }
+        return ArrayList<String>(nonEmpty.size + 1).apply {
+            add("")
+            addAll(nonEmpty)
+        }
+    }
+
+    private fun normalizeScrollPosition(state: ScrollPositionState?): ScrollPositionState? {
+        if (state == null || state.position < 0 || (state.position == 0 && state.offset == 0)) {
+            return null
+        }
+        return state
+    }
+
+    private fun parseScrollPositionJson(json: String): ScrollPositionState? {
+        if (json.isEmpty()) {
+            return null
+        }
+        return try {
+            Gson().fromJson(json, RawScrollPositionState::class.java)?.toScrollPositionState()
+        } catch (ignored: Exception) {
+            null
+        }
+    }
+
+    private fun saveScrollPositionPref(key: String, state: ScrollPositionState?) {
+        val normalized = normalizeScrollPosition(state)
+        if (normalized == null) {
+            prefs.edit().remove(key).apply()
+        } else {
+            prefs.edit().putString(key, Gson().toJson(normalized)).apply()
+        }
+    }
+
     var lastExportedFavoritesFolder: String
         get() = prefs.getString(LAST_EXPORTED_FAVORITES_FOLDER, "")!!
         set(lastExportedFavoritesFolder) = prefs.edit().putString(LAST_EXPORTED_FAVORITES_FOLDER, lastExportedFavoritesFolder).apply()
@@ -720,6 +995,7 @@ class Config(context: Context) : BaseConfig(context) {
         if (removed) {
             saveSpaces(spaces)
         }
+        removeSpaceBrowsingState(spaceId)
         if (activeSpaceId == spaceId) {
             activeSpaceId = ""
         }

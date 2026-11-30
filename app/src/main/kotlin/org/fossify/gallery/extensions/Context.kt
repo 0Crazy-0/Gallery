@@ -1592,3 +1592,49 @@ fun Context.resolveUriScheme(
         else -> onUnknown()
     }
 }
+
+fun Context.isExistingSpaceId(spaceId: String): Boolean {
+    return spaceId.isEmpty() || config.getSpaces().any { it.id == spaceId }
+}
+
+fun Context.isValidGalleryDirectoryPath(path: String): Boolean {
+    if (isPathOnOTG(path)) {
+        return getDoesFilePathExist(path, config.OTGPath)
+    }
+    val dir = File(path)
+    return dir.exists() && dir.isDirectory
+}
+
+fun Context.isDirectoryValidForSpace(path: String, space: Space?): Boolean {
+    if (path.isEmpty()) {
+        return false
+    }
+    val isValidSpecial = when (path) {
+        RECYCLE_BIN -> config.useRecycleBin
+        FAVORITES -> space == null
+        else -> false
+    }
+    val matchesSpace = space == null ||
+        path == RECYCLE_BIN ||
+        (path != FAVORITES && path.isPathInSpace(space))
+    return matchesSpace && (isValidSpecial || isValidGalleryDirectoryPath(path))
+}
+
+fun Context.validateSubfoldersForSpace(
+    savedSubfolders: List<String>,
+    space: Space?
+): ArrayList<String> {
+    if (!config.groupDirectSubfolders) {
+        return arrayListOf("")
+    }
+
+    val validSubfolders = arrayListOf("")
+    for (path in savedSubfolders.filter { it.isNotEmpty() }) {
+        val matchesSpace = space == null || path.isPathInSpace(space)
+        if (!matchesSpace || !isValidGalleryDirectoryPath(path)) {
+            break
+        }
+        validSubfolders.add(path)
+    }
+    return validSubfolders
+}

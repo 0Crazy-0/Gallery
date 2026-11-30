@@ -46,7 +46,7 @@ class SpacesDrawerHelper(
     private val drawerLayout: SpacesDrawerLayout,
     private val drawerBinding: LayoutSpacesDrawerBinding,
     private val isLocked: Boolean = false,
-    private val onSwitchToSpace: (spaceId: String) -> Unit
+    private val onSwitchToSpace: (spaceId: String) -> Boolean
 ) {
     companion object {
         private const val DRAWER_SURFACE_TINT_ALPHA = 0.045f
@@ -100,9 +100,10 @@ class SpacesDrawerHelper(
             spaces = config.getSpaces(),
             activeSpaceId = config.getActiveSpace()?.id.orEmpty(),
             onSelectSpace = { space ->
-                closeDrawer()
-                if (config.activeSpaceId != space.id) {
-                    onSwitchToSpace(space.id)
+                if (config.activeSpaceId == space.id) {
+                    closeDrawer()
+                } else {
+                    switchSpaceFromDrawer(space.id)
                 }
             },
             onEnterEditMode = { setEditMode(true) },
@@ -135,9 +136,10 @@ class SpacesDrawerHelper(
         }
 
         drawerBinding.spacesHomeHolder.setOnClickListener {
-            closeDrawer()
-            if (config.activeSpaceId.isNotEmpty()) {
-                onSwitchToSpace("")
+            if (config.activeSpaceId.isEmpty()) {
+                closeDrawer()
+            } else {
+                switchSpaceFromDrawer("")
             }
         }
 
@@ -151,13 +153,38 @@ class SpacesDrawerHelper(
         drawerLayout.openDrawer()
     }
 
-    fun closeDrawer() {
+    private fun switchSpaceFromDrawer(spaceId: String) {
         if (isEditMode) {
             isEditMode = false
             refresh()
         }
-        if (drawerLayout.isDrawerOpen()) {
-            drawerLayout.closeDrawer()
+        if (!onSwitchToSpace(spaceId)) {
+            closeDrawer()
+        }
+    }
+
+    fun closeDrawer(animate: Boolean = true) {
+        if (isEditMode) {
+            isEditMode = false
+            refresh()
+        }
+        if (animate) {
+            if (drawerLayout.isDrawerOpen()) {
+                drawerLayout.closeDrawer()
+            }
+        } else {
+            drawerLayout.snapClosed()
+        }
+    }
+
+    fun playDrawerCloseAnimation() {
+        if (isEditMode) {
+            isEditMode = false
+        }
+        refresh()
+        drawerLayout.snapOpen()
+        drawerLayout.post {
+            closeDrawer()
         }
     }
 
@@ -267,8 +294,7 @@ class SpacesDrawerHelper(
     private fun showCreateSpaceDialog() {
         SpaceNameDialog(activity, titleResId = R.string.add_space) { name ->
             val space = config.createSpace(name)
-            closeDrawer()
-            onSwitchToSpace(space.id)
+            switchSpaceFromDrawer(space.id)
         }
     }
 
@@ -295,8 +321,7 @@ class SpacesDrawerHelper(
             val wasActive = config.activeSpaceId == space.id
             config.deleteSpace(space.id)
             if (wasActive) {
-                closeDrawer()
-                onSwitchToSpace("")
+                switchSpaceFromDrawer("")
             } else {
                 refresh()
             }

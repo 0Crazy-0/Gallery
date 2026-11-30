@@ -105,6 +105,16 @@ class SpacesDrawerLayout @JvmOverloads constructor(
         animateTo(open = false)
     }
 
+    fun snapOpen() {
+        animator?.cancel()
+        applyProgress(1f)
+    }
+
+    fun snapClosed() {
+        animator?.cancel()
+        applyProgress(0f)
+    }
+
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
         if (isLocked) {
             return false
