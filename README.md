@@ -26,6 +26,11 @@ View media from nested folders without navigating level by level:
 - **Per-Folder Toggle**: Available in the view type dialog (`Include subfolders`) when direct subfolder grouping is enabled or already configured for a folder.
 - **Clean Aggregation**: Merges media from subfolders into the parent folder view while deduplicating paths and skipping protected folders.
 
+### Browsing State Memory
+Resume where you left off with optional settings in **Settings**:
+- **Remember last opened directory**: Restores the last opened directory, subfolder navigation path, and scroll position when reopening the app.
+- **Remember directory when switching spaces**: Preserves each space's opened directory, subfolder path, and scroll position when switching between spaces.
+
 ## Base Features (from Fossify Gallery)
 
 - **Photo & Video Editor**: Crop, resize, rotate, flip, draw, and apply filters locally.
