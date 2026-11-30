@@ -260,7 +260,11 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 mOpenedSubfolders = valid
                 mCurrentPathPrefix = valid.last()
                 if (config.rememberSpaceDirectory) {
-                    mPendingMainScrollRestore = config.getSpaceBrowsingState(mDisplayedSpaceId)?.mainScrollPosition
+                    mPendingMainScrollRestore = if (valid.size < parentSubfolders.size) {
+                        null
+                    } else {
+                        config.getSpaceBrowsingState(mDisplayedSpaceId)?.mainScrollPosition
+                    }
                 }
             }
         } else {
@@ -1963,6 +1967,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             }
 
             if (changed) {
+                mPendingMainScrollRestore = null
                 saveMainActivityBrowsingState()
                 setupAdapter(dirs, fetchGeneration = fetchGeneration)
             }
@@ -2396,13 +2401,18 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         if (config.rememberSpaceDirectory) {
             val targetSpace = config.getActiveSpace()
             val savedState = config.getSpaceBrowsingState(spaceId)
+            val savedSubfolders = savedState?.openedSubfolders ?: emptyList()
             val validSubfolders = validateSubfoldersForSpace(
-                savedState?.openedSubfolders ?: emptyList(),
+                savedSubfolders,
                 targetSpace
             )
             mOpenedSubfolders = validSubfolders
             mCurrentPathPrefix = validSubfolders.last()
-            mPendingMainScrollRestore = savedState?.mainScrollPosition
+            mPendingMainScrollRestore = if (validSubfolders.size < savedSubfolders.size) {
+                null
+            } else {
+                savedState?.mainScrollPosition
+            }
 
             val savedDir = savedState?.openedDirectory.orEmpty()
             if (isDirectoryValidForSpace(savedDir, targetSpace)) {
