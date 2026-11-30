@@ -167,6 +167,9 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         private const val PICK_MEDIA = 2
         private const val PICK_WALLPAPER = 3
         private const val LAST_MEDIA_CHECK_PERIOD = 3000L
+        private const val SAVED_CURRENT_PATH_PREFIX = "saved_current_path_prefix"
+        private const val SAVED_OPENED_SUBFOLDERS = "saved_opened_subfolders"
+        private const val SAVED_WAS_DEFAULT_FOLDER_CHECKED = "saved_was_default_folder_checked"
     }
 
     private data class DirectoryFetchIdentity(
@@ -233,6 +236,14 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             removeTempFolder()
             checkRecycleBinItems()
             startNewPhotoFetcher()
+        } else {
+            mCurrentPathPrefix = savedInstanceState.getString(SAVED_CURRENT_PATH_PREFIX, "")
+            mOpenedSubfolders = savedInstanceState.getStringArrayList(SAVED_OPENED_SUBFOLDERS)
+                ?.takeIf { it.isNotEmpty() }
+                ?.let { ArrayList(it) }
+                ?: arrayListOf("")
+            mWasDefaultFolderChecked =
+                savedInstanceState.getBoolean(SAVED_WAS_DEFAULT_FOLDER_CHECKED, false)
         }
 
         mIsPickImageIntent = isPickImageIntent(intent)
@@ -369,9 +380,14 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         binding.directoriesSwitchSearching.underlineText()
         binding.directoriesEmptyPlaceholder2.bringToFront()
 
+        val wasDefaultFolderCheckedBeforeResume = mWasDefaultFolderChecked
         if (!binding.mainMenu.isSearchOpen && !spaceChanged) {
             refreshMenuItems()
             tryLoadGallery()
+        }
+
+        if (wasDefaultFolderCheckedBeforeResume && !spaceChanged) {
+            saveMainActivityBrowsingState()
         }
 
         if (config.searchAllFilesByDefault) {
@@ -430,6 +446,13 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(SAVED_CURRENT_PATH_PREFIX, mCurrentPathPrefix)
+        outState.putStringArrayList(SAVED_OPENED_SUBFOLDERS, mOpenedSubfolders)
+        outState.putBoolean(SAVED_WAS_DEFAULT_FOLDER_CHECKED, mWasDefaultFolderChecked)
+    }
+
     override fun onBackPressedCompat(): Boolean {
         return if (mSpacesDrawerHelper?.handleBackPressed() == true) {
             true
@@ -443,6 +466,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             } else {
                 mOpenedSubfolders.removeAt(mOpenedSubfolders.lastIndex)
                 mCurrentPathPrefix = mOpenedSubfolders.last()
+                saveMainActivityBrowsingState()
                 setupAdapter(mDirs)
                 true
             }
@@ -462,6 +486,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                     if (!mOpenedSubfolders.lastOrNull().equals(pathToOpen, ignoreCase = true)) {
                         mOpenedSubfolders.add(pathToOpen)
                     }
+                    saveMainActivityBrowsingState()
                     setupAdapter(mDirs, forceRecreate = true)
                 }
             }
@@ -673,8 +698,15 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             }
 
             if (!mWasDefaultFolderChecked) {
-                if (config.isHomeSpaceActive()) {
-                    openDefaultFolder()
+                if (!mIsThirdPartyIntent) {
+                    if (config.rememberLastDirectory) {
+                        restoreSubfolderState()
+                        if (!config.showAll) {
+                            openLastOpenedDirectory()
+                        }
+                    } else if (config.isHomeSpaceActive()) {
+                        openDefaultFolder()
+                    }
                 }
                 mWasDefaultFolderChecked = true
             }
@@ -839,6 +871,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 if (!config.groupDirectSubfolders && mCurrentPathPrefix.isNotEmpty()) {
                     mOpenedSubfolders = arrayListOf("")
                     mCurrentPathPrefix = ""
+                    saveMainActivityBrowsingState()
                     setupAdapter(mDirs)
                 } else {
                     setupAdapter(getRecyclerAdapter()?.dirs ?: mDirs)
@@ -1658,6 +1691,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             return
         }
 
+        fallbackFromEmptySubfolderIfNeeded(dirs, activeSpace, fetchIdentity.generation)
+
         if (activeSpace == null && dirs.size > 50) {
             excludeSpamFolders()
         }
@@ -1725,6 +1760,117 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         Intent(this, MediaActivity::class.java).apply {
             putExtra(DIRECTORY, config.defaultFolder)
             handleMediaIntent(this)
+        }
+    }
+
+    private fun saveMainActivityBrowsingState() {
+        if (!mIsThirdPartyIntent && config.rememberLastDirectory) {
+            config.lastOpenedDirectory = ""
+            config.saveLastOpenedSubfolders(mOpenedSubfolders)
+        }
+    }
+
+    private fun isValidDirectoryPath(path: String): Boolean {
+        if (isPathOnOTG(path)) {
+            return getDoesFilePathExist(path, config.OTGPath)
+        }
+        val dir = File(path)
+        return dir.exists() && dir.isDirectory
+    }
+
+    private fun restoreSubfolderState() {
+        if (!config.groupDirectSubfolders) {
+            mCurrentPathPrefix = ""
+            mOpenedSubfolders = arrayListOf("")
+            return
+        }
+
+        val activeSpace = config.getActiveSpace()
+        val savedSubfolders = config.getLastOpenedSubfolders()
+        val validSubfolders = arrayListOf("")
+        for (path in savedSubfolders.filter { it.isNotEmpty() }) {
+            val matchesSpace = activeSpace == null || path.isPathInSpace(activeSpace)
+            if (!matchesSpace || !isValidDirectoryPath(path)) {
+                break
+            }
+            validSubfolders.add(path)
+        }
+
+        mOpenedSubfolders = validSubfolders
+        mCurrentPathPrefix = validSubfolders.last()
+        if (validSubfolders != savedSubfolders) {
+            config.saveLastOpenedSubfolders(validSubfolders)
+        }
+    }
+
+    private fun openLastOpenedDirectory() {
+        val lastDir = config.lastOpenedDirectory
+        if (lastDir.isEmpty()) {
+            return
+        }
+
+        val activeSpace = config.getActiveSpace()
+        val isValidSpecial = when (lastDir) {
+            RECYCLE_BIN -> config.useRecycleBin
+            FAVORITES -> activeSpace == null
+            else -> false
+        }
+        val matchesSpace = activeSpace == null ||
+            lastDir == RECYCLE_BIN ||
+            (lastDir != FAVORITES && lastDir.isPathInSpace(activeSpace))
+
+        if (!matchesSpace || (!isValidSpecial && !isValidDirectoryPath(lastDir))) {
+            config.lastOpenedDirectory = ""
+            return
+        }
+
+        Intent(this, MediaActivity::class.java).apply {
+            putExtra(DIRECTORY, lastDir)
+            handleMediaIntent(this)
+        }
+    }
+
+    private fun fallbackFromEmptySubfolderIfNeeded(
+        dirs: ArrayList<Directory>,
+        activeSpace: Space?,
+        fetchGeneration: Long
+    ) {
+        if (mCurrentPathPrefix.isEmpty() || dirs.isEmpty()) {
+            return
+        }
+
+        runOnUiThread {
+            if (!isCurrentDirectoryFetch(fetchGeneration) ||
+                mCurrentPathPrefix.isEmpty() ||
+                dirs.isEmpty()
+            ) {
+                return@runOnUiThread
+            }
+
+            var changed = false
+            while (
+                mCurrentPathPrefix.isNotEmpty() &&
+                getDirsToShow(
+                    dirs = dirs,
+                    allDirs = dirs,
+                    currentPathPrefix = mCurrentPathPrefix,
+                    activeSpace = activeSpace
+                ).isEmpty()
+            ) {
+                if (mOpenedSubfolders.size > 1) {
+                    mOpenedSubfolders.removeAt(mOpenedSubfolders.lastIndex)
+                    mCurrentPathPrefix = mOpenedSubfolders.last()
+                } else {
+                    mOpenedSubfolders = arrayListOf("")
+                    mCurrentPathPrefix = ""
+                }
+                changed = true
+            }
+
+            if (changed) {
+                saveMainActivityBrowsingState()
+                setupAdapter(dirs, fetchGeneration = fetchGeneration)
+            }
         }
     }
 
@@ -1819,6 +1965,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 } else {
                     mCurrentPathPrefix = path
                     mOpenedSubfolders.add(path)
+                    saveMainActivityBrowsingState()
                     setupAdapter(mDirs, "")
                 }
             }.apply {
@@ -2087,6 +2234,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         ) {
             mCurrentPathPrefix = ""
             mOpenedSubfolders = arrayListOf("")
+            saveMainActivityBrowsingState()
         }
         invalidateDirectoryFetch()
         synchronized(mDirsFetchLock) {
@@ -2129,6 +2277,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         mDisplayedSpaceId = spaceId
         mCurrentPathPrefix = ""
         mOpenedSubfolders = arrayListOf("")
+        saveMainActivityBrowsingState()
         if (binding.mainMenu.isSearchOpen) {
             binding.mainMenu.closeSearch()
         }

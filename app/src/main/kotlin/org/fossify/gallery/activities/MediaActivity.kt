@@ -277,6 +277,8 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
                     }
                 }
             }
+        } else {
+            saveLastOpenedDirectoryIfNeeded()
         }
     }
 
@@ -328,6 +330,8 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         } else {
             if (config.showAll) {
                 appLockManager.lock()
+            } else {
+                clearLastOpenedDirectoryIfNeeded()
             }
 
             false
@@ -457,6 +461,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             onSwitchToSpace = { spaceId ->
                 config.activeSpaceId = spaceId
                 config.showAll = false
+                config.clearLastDirectoryState()
                 hideKeyboard()
                 Intent(this, MainActivity::class.java).apply {
                     addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -538,6 +543,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
                 mShowLoadingIndicator = false
             }
 
+            saveLastOpenedDirectoryIfNeeded()
             getMedia()
             setupLayoutManager()
         }
@@ -636,6 +642,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     private fun emptyRecycleBin() {
         showRecycleBinEmptyingDialog {
             emptyTheRecycleBin {
+                clearLastOpenedDirectoryIfNeeded()
                 finish()
             }
         }
@@ -644,6 +651,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     private fun emptyAndDisableRecycleBin() {
         showRecycleBinEmptyingDialog {
             emptyAndDisableTheRecycleBin {
+                clearLastOpenedDirectoryIfNeeded()
                 finish()
             }
         }
@@ -656,6 +664,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
                 ensureBackgroundThread {
                     directoryDB.deleteDirPath(RECYCLE_BIN)
                 }
+                clearLastOpenedDirectoryIfNeeded()
                 finish()
             }
         }
@@ -669,6 +678,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     private fun switchToFolderView() {
         hideKeyboard()
         config.showAll = false
+        config.clearLastDirectoryState()
         startActivity(Intent(this, MainActivity::class.java))
         finish()
     }
@@ -1215,8 +1225,34 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             if (mMedia.isEmpty()) {
                 deleteDirectoryIfEmpty()
                 deleteDBDirectory()
+                clearLastOpenedDirectoryIfNeeded()
                 finish()
             }
+        }
+    }
+
+    private fun isThirdPartyPickIntent(): Boolean {
+        return mIsGetImageIntent || mIsGetVideoIntent || mIsGetAnyIntent || isSetWallpaperIntent()
+    }
+
+    private fun saveLastOpenedDirectoryIfNeeded() {
+        val shouldRemember = config.rememberLastDirectory &&
+            !mShowAll &&
+            mPath.isNotEmpty() &&
+            mRespectActiveSpace &&
+            !isThirdPartyPickIntent()
+        if (shouldRemember) {
+            config.lastOpenedDirectory = mPath
+        }
+    }
+
+    private fun clearLastOpenedDirectoryIfNeeded() {
+        val shouldClear = config.rememberLastDirectory &&
+            mRespectActiveSpace &&
+            !isThirdPartyPickIntent() &&
+            config.lastOpenedDirectory == mPath
+        if (shouldClear) {
+            config.lastOpenedDirectory = ""
         }
     }
 

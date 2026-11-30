@@ -108,6 +108,9 @@ const val LAST_EXPORTED_FAVORITES_FOLDER = "last_exported_favorites_folder"
 const val SHOW_PERMISSION_RATIONALE = "show_permission_rationale"
 const val SPACES = "spaces"
 const val ACTIVE_SPACE_ID = "active_space_id"
+const val REMEMBER_LAST_DIRECTORY = "remember_last_directory"
+const val LAST_OPENED_DIRECTORY = "last_opened_directory"
+const val LAST_OPENED_SUBFOLDERS = "last_opened_subfolders"
 
 const val MAX_SPACE_NAME_LENGTH = 25
 

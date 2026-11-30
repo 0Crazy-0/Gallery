@@ -619,6 +619,53 @@ class Config(context: Context) : BaseConfig(context) {
         get() = prefs.getBoolean(SEARCH_ALL_FILES_BY_DEFAULT, false)
         set(searchAllFilesByDefault) = prefs.edit().putBoolean(SEARCH_ALL_FILES_BY_DEFAULT, searchAllFilesByDefault).apply()
 
+    var rememberLastDirectory: Boolean
+        get() = prefs.getBoolean(REMEMBER_LAST_DIRECTORY, false)
+        set(rememberLastDirectory) {
+            prefs.edit().putBoolean(REMEMBER_LAST_DIRECTORY, rememberLastDirectory).apply()
+            if (!rememberLastDirectory) {
+                clearLastDirectoryState()
+            }
+        }
+
+    var lastOpenedDirectory: String
+        get() = prefs.getString(LAST_OPENED_DIRECTORY, "") ?: ""
+        set(value) = prefs.edit().putString(LAST_OPENED_DIRECTORY, value).apply()
+
+    var lastOpenedSubfoldersJson: String
+        get() = prefs.getString(LAST_OPENED_SUBFOLDERS, "") ?: ""
+        set(value) = prefs.edit().putString(LAST_OPENED_SUBFOLDERS, value).apply()
+
+    fun getLastOpenedSubfolders(): ArrayList<String> {
+        if (lastOpenedSubfoldersJson.isEmpty()) {
+            return arrayListOf("")
+        }
+
+        return try {
+            val listType = object : TypeToken<List<String>>() {}.type
+            val folders = Gson().fromJson<ArrayList<String>>(lastOpenedSubfoldersJson, listType)
+            if (folders.isNullOrEmpty()) {
+                arrayListOf("")
+            } else {
+                folders
+            }
+        } catch (ignored: Exception) {
+            arrayListOf("")
+        }
+    }
+
+    fun saveLastOpenedSubfolders(subfolders: List<String>) {
+        val normalized = if (subfolders.isEmpty()) listOf("") else subfolders
+        lastOpenedSubfoldersJson = Gson().toJson(normalized)
+    }
+
+    fun clearLastDirectoryState() {
+        prefs.edit()
+            .remove(LAST_OPENED_DIRECTORY)
+            .remove(LAST_OPENED_SUBFOLDERS)
+            .apply()
+    }
+
     var lastExportedFavoritesFolder: String
         get() = prefs.getString(LAST_EXPORTED_FAVORITES_FOLDER, "")!!
         set(lastExportedFavoritesFolder) = prefs.edit().putString(LAST_EXPORTED_FAVORITES_FOLDER, lastExportedFavoritesFolder).apply()
