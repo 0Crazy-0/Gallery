@@ -331,8 +331,8 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         }
     }
 
-    private fun loadDirectoryWithLockCheck() {
-        if (shouldSkipAuthentication()) {
+    private fun loadDirectoryWithLockCheck(skipAuthentication: Boolean = shouldSkipAuthentication()) {
+        if (skipAuthentication) {
             tryLoadGallery()
         } else {
             handleLockedFolderOpening(mPath) { success ->
@@ -615,7 +615,8 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
 
         mSpacesDrawerHelper?.refresh()
         refreshMenuItems()
-        loadDirectoryWithLockCheck()
+        // Always check the target folder's lock on an in-place switch, even if the launch intent skipped authentication
+        loadDirectoryWithLockCheck(skipAuthentication = false)
     }
 
     private fun saveSpaceStateBeforeSwitch(previousSpaceId: String, targetSpaceId: String) {
