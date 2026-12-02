@@ -33,18 +33,23 @@ import org.fossify.commons.extensions.beVisible
 import org.fossify.commons.extensions.beVisibleIf
 import org.fossify.commons.extensions.containsNoMedia
 import org.fossify.commons.extensions.convertToBitmap
+import org.fossify.commons.extensions.deleteFiles
 import org.fossify.commons.extensions.doesThisOrParentHaveNoMedia
 import org.fossify.commons.extensions.getContrastColor
 import org.fossify.commons.extensions.getFilenameFromPath
+import org.fossify.commons.extensions.getFormattedDuration
+import org.fossify.commons.extensions.getOTGPublicPath
 import org.fossify.commons.extensions.getProperBackgroundColor
 import org.fossify.commons.extensions.getTimeFormat
 import org.fossify.commons.extensions.handleDeletePasswordProtection
 import org.fossify.commons.extensions.handleLockedFolderOpening
+import org.fossify.commons.extensions.hasOTGConnected
 import org.fossify.commons.extensions.isAStorageRootFolder
 import org.fossify.commons.extensions.isExternalStorageManager
 import org.fossify.commons.extensions.isGif
 import org.fossify.commons.extensions.isImageFast
 import org.fossify.commons.extensions.isMediaFile
+import org.fossify.commons.extensions.isPathOnOTG
 import org.fossify.commons.extensions.isRawFast
 import org.fossify.commons.extensions.isSvg
 import org.fossify.commons.extensions.isVideoFast
@@ -68,6 +73,10 @@ import org.fossify.gallery.activities.MediaActivity
 import org.fossify.gallery.databinding.DirectoryItemGridRoundedCornersBinding
 import org.fossify.gallery.databinding.DirectoryItemGridSquareBinding
 import org.fossify.gallery.databinding.DirectoryItemListBinding
+import org.fossify.gallery.databinding.PhotoItemGridBinding
+import org.fossify.gallery.databinding.PhotoItemListBinding
+import org.fossify.gallery.databinding.VideoItemGridBinding
+import org.fossify.gallery.databinding.VideoItemListBinding
 import org.fossify.gallery.dialogs.ConfirmDeleteFolderDialog
 import org.fossify.gallery.dialogs.ExcludeFolderDialog
 import org.fossify.gallery.dialogs.PickMediumDialog
@@ -107,6 +116,7 @@ import org.fossify.gallery.helpers.TYPE_VIDEOS
 import org.fossify.gallery.interfaces.DirectoryOperationsListener
 import org.fossify.gallery.models.AlbumCover
 import org.fossify.gallery.models.Directory
+import org.fossify.gallery.models.Medium
 import java.io.File
 import java.util.Collections
 
@@ -117,10 +127,17 @@ class DirectoryAdapter(
     recyclerView: MyRecyclerView,
     val isPickIntent: Boolean,
     val swipeRefreshLayout: SwipeRefreshLayout? = null,
+    var spaceMedia: ArrayList<Medium> = ArrayList(),
     itemClick: (Any) -> Unit
 ) :
     MyRecyclerViewAdapter(activity, recyclerView, itemClick), ItemTouchHelperContract,
     RecyclerViewFastScroller.OnPopupTextUpdate {
+
+    companion object {
+        private const val ITEM_DIR = 0
+        private const val ITEM_SPACE_MEDIA_PHOTO = 1
+        private const val ITEM_SPACE_MEDIA_VIDEO = 2
+    }
 
     private val config = activity.config
     private val isListViewType = config.viewTypeFolders == VIEW_TYPE_LIST
@@ -130,6 +147,8 @@ class DirectoryAdapter(
     private var cropThumbnails = config.cropThumbnails
     private var groupDirectSubfolders = config.groupDirectSubfolders
     private var currentDirectoriesHash = dirs.hashCode()
+    private var currentSpaceMediaHash = spaceMedia.hashCode()
+    private val hasOTGConnected = activity.hasOTGConnected()
     private var lockedFolderPaths = ArrayList<String>()
     private var isDragAndDropping = false
     private var startReorderDragListener: StartReorderDragListener? = null
@@ -148,55 +167,106 @@ class DirectoryAdapter(
 
     override fun getActionMenuId() = R.menu.cab_directories
 
+    private fun getSpaceMediaIndex(position: Int): Int = position - dirs.size
+
+    override fun getItemViewType(position: Int): Int {
+        if (position < dirs.size) {
+            return ITEM_DIR
+        }
+        val medium = spaceMedia.getOrNull(getSpaceMediaIndex(position))
+        return if (medium != null && (medium.isVideo() || medium.isPortrait())) {
+            ITEM_SPACE_MEDIA_VIDEO
+        } else {
+            ITEM_SPACE_MEDIA_PHOTO
+        }
+    }
+
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
-        val binding = when {
-            isListViewType -> DirectoryItemListBinding.inflate(layoutInflater, parent, false)
-            folderStyle == FOLDER_STYLE_SQUARE -> DirectoryItemGridSquareBinding.inflate(layoutInflater, parent, false)
-            else -> DirectoryItemGridRoundedCornersBinding.inflate(layoutInflater, parent, false)
+        val binding = when (viewType) {
+            ITEM_SPACE_MEDIA_PHOTO -> if (isListViewType) {
+                PhotoItemListBinding.inflate(layoutInflater, parent, false)
+            } else {
+                PhotoItemGridBinding.inflate(layoutInflater, parent, false)
+            }
+
+            ITEM_SPACE_MEDIA_VIDEO -> if (isListViewType) {
+                VideoItemListBinding.inflate(layoutInflater, parent, false)
+            } else {
+                VideoItemGridBinding.inflate(layoutInflater, parent, false)
+            }
+
+            else -> when {
+                isListViewType -> DirectoryItemListBinding.inflate(layoutInflater, parent, false)
+                folderStyle == FOLDER_STYLE_SQUARE -> DirectoryItemGridSquareBinding.inflate(layoutInflater, parent, false)
+                else -> DirectoryItemGridRoundedCornersBinding.inflate(layoutInflater, parent, false)
+            }
         }
 
         return createViewHolder(binding.root)
     }
 
     override fun onBindViewHolder(holder: MyRecyclerViewAdapter.ViewHolder, position: Int) {
-        val dir = dirs.getOrNull(position) ?: return
-        holder.bindView(dir, true, !isPickIntent) { itemView, adapterPosition ->
-            setupView(itemView, dir, holder)
+        if (position < dirs.size) {
+            val dir = dirs.getOrNull(position) ?: return
+            holder.bindView(dir, true, !isPickIntent) { itemView, adapterPosition ->
+                setupView(itemView, dir, holder)
+            }
+        } else {
+            val medium = spaceMedia.getOrNull(getSpaceMediaIndex(position)) ?: return
+            holder.bindView(medium, true, !isPickIntent) { itemView, _ ->
+                setupSpaceMedium(itemView, medium)
+            }
         }
         bindViewHolder(holder)
     }
 
-    override fun getItemCount() = dirs.size
+    override fun getItemCount(): Int = dirs.size + spaceMedia.size
 
     override fun prepareActionMode(menu: Menu) {
-        val selectedPaths = getSelectedPaths()
-        if (selectedPaths.isEmpty()) {
+        val selectedDirs = getSelectedItems()
+        val selectedMedia = getSelectedMediaItems()
+        val selectedPaths = selectedDirs.map { it.path } as ArrayList<String>
+        if (selectedDirs.isEmpty() && selectedMedia.isEmpty()) {
             return
         }
 
+        val hasDirs = selectedDirs.isNotEmpty()
+        val hasMedia = selectedMedia.isNotEmpty()
         val isOneItemSelected = isOneItemSelected()
         menu.apply {
-            findItem(R.id.cab_move_to_top).isVisible = isDragAndDropping
-            findItem(R.id.cab_move_to_bottom).isVisible = isDragAndDropping
+            findItem(R.id.cab_move_to_top).isVisible = !hasMedia && isDragAndDropping
+            findItem(R.id.cab_move_to_bottom).isVisible = !hasMedia && isDragAndDropping
 
-            findItem(R.id.cab_rename).isVisible = !selectedPaths.contains(FAVORITES) && !selectedPaths.contains(RECYCLE_BIN)
-            findItem(R.id.cab_change_cover_image).isVisible = isOneItemSelected
+            findItem(R.id.cab_rename).isVisible = !hasMedia && !selectedPaths.contains(FAVORITES) && !selectedPaths.contains(RECYCLE_BIN)
+            findItem(R.id.cab_change_cover_image).isVisible = !hasMedia && isOneItemSelected
 
-            findItem(R.id.cab_lock).isVisible = selectedPaths.any { !config.isFolderProtected(it) }
-            findItem(R.id.cab_unlock).isVisible = selectedPaths.any { config.isFolderProtected(it) }
+            findItem(R.id.cab_lock).isVisible = !hasMedia && selectedPaths.any { !config.isFolderProtected(it) }
+            findItem(R.id.cab_unlock).isVisible = !hasMedia && selectedPaths.any { config.isFolderProtected(it) }
 
-            findItem(R.id.cab_empty_recycle_bin).isVisible = isOneItemSelected && selectedPaths.first() == RECYCLE_BIN
-            findItem(R.id.cab_empty_disable_recycle_bin).isVisible = isOneItemSelected && selectedPaths.first() == RECYCLE_BIN
+            findItem(R.id.cab_empty_recycle_bin).isVisible = !hasMedia && isOneItemSelected && selectedPaths.first() == RECYCLE_BIN
+            findItem(R.id.cab_empty_disable_recycle_bin).isVisible = !hasMedia && isOneItemSelected && selectedPaths.first() == RECYCLE_BIN
 
-            findItem(R.id.cab_create_shortcut).isVisible = isOneItemSelected
+            findItem(R.id.cab_create_shortcut).isVisible = !hasMedia && isOneItemSelected
+            findItem(R.id.cab_copy_to).isVisible = !hasMedia
+            findItem(R.id.cab_move_to).isVisible = !hasMedia
+            findItem(R.id.cab_exclude).isVisible = !hasMedia
+            findItem(R.id.cab_change_order).isVisible = !hasMedia
+
             findItem(R.id.cab_add_to_space)?.isVisible =
                 !isPickIntent && listener != null && config.getSpaces().isNotEmpty() &&
-                    getAddableSelectedPaths(selectedPaths).isNotEmpty()
+                    ((hasDirs && !hasMedia && getAddableSelectedPaths(selectedPaths).isNotEmpty()) || (!hasDirs && hasMedia))
             findItem(R.id.cab_remove_from_space)?.isVisible =
                 !config.isHomeSpaceActive() && listener != null
 
-            checkHideBtnVisibility(this, selectedPaths)
-            checkPinBtnVisibility(this, selectedPaths)
+            if (hasMedia) {
+                findItem(R.id.cab_hide).isVisible = false
+                findItem(R.id.cab_unhide).isVisible = false
+                findItem(R.id.cab_pin).isVisible = false
+                findItem(R.id.cab_unpin).isVisible = false
+            } else {
+                checkHideBtnVisibility(this, selectedPaths)
+                checkPinBtnVisibility(this, selectedPaths)
+            }
         }
     }
 
@@ -232,13 +302,29 @@ class DirectoryAdapter(
         }
     }
 
-    override fun getSelectableItemCount() = dirs.size
+    override fun getSelectableItemCount() = dirs.size + spaceMedia.size
 
     override fun getIsItemSelectable(position: Int) = true
 
-    override fun getItemSelectionKey(position: Int) = dirs.getOrNull(position)?.path?.hashCode()
+    override fun getItemSelectionKey(position: Int): Int? {
+        if (position < dirs.size) {
+            return dirs.getOrNull(position)?.path?.hashCode()
+        }
+        return spaceMedia.getOrNull(getSpaceMediaIndex(position))?.path?.hashCode()
+    }
 
-    override fun getItemKeyPosition(key: Int) = dirs.indexOfFirst { it.path.hashCode() == key }
+    override fun getItemKeyPosition(key: Int): Int {
+        val dirIndex = dirs.indexOfFirst { it.path.hashCode() == key }
+        if (dirIndex != -1) {
+            return dirIndex
+        }
+        val mediaIndex = spaceMedia.indexOfFirst { it.path.hashCode() == key }
+        return if (mediaIndex != -1) {
+            dirs.size + mediaIndex
+        } else {
+            -1
+        }
+    }
 
     override fun onActionModeCreated() {}
 
@@ -257,7 +343,16 @@ class DirectoryAdapter(
     override fun onViewRecycled(holder: ViewHolder) {
         super.onViewRecycled(holder)
         if (!activity.isDestroyed) {
-            Glide.with(activity).clear(bindItem(holder.itemView).dirThumbnail)
+            when (holder.itemViewType) {
+                ITEM_DIR -> Glide.with(activity).clear(bindItem(holder.itemView).dirThumbnail)
+                ITEM_SPACE_MEDIA_PHOTO -> Glide.with(activity).clear(
+                    if (isListViewType) PhotoItemListBinding.bind(holder.itemView).mediumThumbnail else PhotoItemGridBinding.bind(holder.itemView).mediumThumbnail
+                )
+
+                ITEM_SPACE_MEDIA_VIDEO -> Glide.with(activity).clear(
+                    if (isListViewType) VideoItemListBinding.bind(holder.itemView).mediumThumbnail else VideoItemGridBinding.bind(holder.itemView).mediumThumbnail
+                )
+            }
         }
     }
 
@@ -298,8 +393,9 @@ class DirectoryAdapter(
     }
 
     private fun showProperties() {
-        if (selectedKeys.size <= 1) {
-            val path = getFirstSelectedItemPath() ?: return
+        val allSelectedPaths = getAllSelectedPaths()
+        if (allSelectedPaths.size <= 1) {
+            val path = allSelectedPaths.firstOrNull() ?: return
             if (path != FAVORITES && path != RECYCLE_BIN) {
                 activity.handleLockedFolderOpening(path) { success ->
                     if (success) {
@@ -308,7 +404,7 @@ class DirectoryAdapter(
                 }
             }
         } else {
-            PropertiesDialog(activity, getSelectedPaths().filter {
+            PropertiesDialog(activity, allSelectedPaths.filter {
                 it != FAVORITES && it != RECYCLE_BIN && !config.isFolderProtected(it)
             }.toMutableList(), config.shouldShowHidden)
         }
@@ -516,6 +612,33 @@ class DirectoryAdapter(
     }
 
     private fun addSelectedFoldersToSpace() {
+        val selectedMedia = getSelectedMediaItems()
+        if (selectedMedia.isNotEmpty() && getSelectedItems().isEmpty()) {
+            val selectedMediaPaths = selectedMedia.map { it.path }
+            val spaces = config.getSpaces()
+            if (selectedMediaPaths.isEmpty() || spaces.isEmpty()) {
+                return
+            }
+
+            SelectSpaceDialog(activity, spaces, selectedMediaPaths, isFilesSelection = true) { selectedSpace ->
+                val addedPaths = config.addFilesToSpace(selectedSpace.id, selectedMediaPaths)
+                finishActMode()
+                if (addedPaths.isNotEmpty()) {
+                    activity.toast(
+                        activity.resources.getQuantityString(
+                            R.plurals.space_files_added,
+                            addedPaths.size,
+                            addedPaths.size,
+                            selectedSpace.name
+                        )
+                    )
+                } else {
+                    activity.toast(R.string.space_folder_already_added)
+                }
+            }
+            return
+        }
+
         val selectedPaths = getAddableSelectedPaths(getSelectedPaths())
         val spaces = config.getSpaces()
         if (selectedPaths.isEmpty() || spaces.isEmpty()) {
@@ -543,12 +666,18 @@ class DirectoryAdapter(
 
     private fun removeSelectedFoldersFromSpace() {
         val activeSpace = config.getActiveSpace() ?: return
-        val selectedPaths = getSelectedPaths()
-        if (selectedPaths.isEmpty()) {
+        val selectedFolderPaths = getSelectedPaths()
+        val selectedMediaPaths = getSelectedMediaItems().map { it.path }
+        if (selectedFolderPaths.isEmpty() && selectedMediaPaths.isEmpty()) {
             return
         }
 
-        config.removeFoldersFromSpace(activeSpace.id, selectedPaths)
+        if (selectedFolderPaths.isNotEmpty()) {
+            config.removeFoldersFromSpace(activeSpace.id, selectedFolderPaths)
+        }
+        if (selectedMediaPaths.isNotEmpty()) {
+            config.removeFilesFromSpace(activeSpace.id, selectedMediaPaths)
+        }
         finishActMode()
         listener?.onSpaceFoldersChanged()
     }
@@ -702,6 +831,28 @@ class DirectoryAdapter(
     }
 
     private fun askConfirmDelete() {
+        val selectedDirs = getSelectedItems()
+        val selectedMedia = getSelectedMediaItems()
+        if (selectedDirs.isEmpty() && selectedMedia.isNotEmpty()) {
+            val itemsCnt = selectedMedia.size
+            val items = if (itemsCnt == 1) {
+                "\"${selectedMedia.first().name}\""
+            } else {
+                resources.getQuantityString(org.fossify.commons.R.plurals.delete_items, itemsCnt, itemsCnt)
+            }
+            val baseString = if (!config.useRecycleBin || config.tempSkipRecycleBin) {
+                org.fossify.commons.R.string.deletion_confirmation
+            } else {
+                org.fossify.commons.R.string.move_to_recycle_bin_confirmation
+            }
+            val question = String.format(resources.getString(baseString), items)
+            val warning = resources.getQuantityString(org.fossify.commons.R.plurals.delete_warning, itemsCnt, itemsCnt)
+            ConfirmDeleteFolderDialog(activity, question, warning) {
+                deleteSelectedSpaceMedia(selectedMedia)
+            }
+            return
+        }
+
         when {
             config.isDeletePasswordProtectionOn -> activity.handleDeletePasswordProtection {
                 deleteFolders()
@@ -710,7 +861,7 @@ class DirectoryAdapter(
             config.skipDeleteConfirmation -> deleteFolders()
             else -> {
                 val itemsCnt = selectedKeys.size
-                if (itemsCnt == 1 && getSelectedItems().first().isRecycleBin()) {
+                if (itemsCnt == 1 && selectedDirs.firstOrNull()?.isRecycleBin() == true) {
                     ConfirmationDialog(
                         activity,
                         "",
@@ -724,7 +875,7 @@ class DirectoryAdapter(
                 }
 
                 val items = if (itemsCnt == 1) {
-                    val folder = getSelectedPaths().first().getFilenameFromPath()
+                    val folder = getSelectedPaths().firstOrNull()?.getFilenameFromPath() ?: return
                     "\"$folder\""
                 } else {
                     resources.getQuantityString(org.fossify.commons.R.plurals.delete_items, itemsCnt, itemsCnt)
@@ -743,6 +894,18 @@ class DirectoryAdapter(
                     deleteFolders()
                 }
             }
+        }
+    }
+
+    private fun deleteSelectedSpaceMedia(selectedMedia: List<Medium>) {
+        val paths = selectedMedia.map { it.path }
+        val fileDirItems = selectedMedia.map { it.toFileDirItem() } as ArrayList<FileDirItem>
+        activity.deleteFiles(fileDirItems, false) {
+            config.getActiveSpace()?.let { activeSpace ->
+                config.removeFilesFromSpace(activeSpace.id, paths)
+            }
+            finishActMode()
+            listener?.onSpaceFoldersChanged()
         }
     }
 
@@ -849,7 +1012,20 @@ class DirectoryAdapter(
 
     private fun getSelectedItems() = selectedKeys.mapNotNull { getItemWithKey(it) } as ArrayList<Directory>
 
+    private fun getSelectedMediaItems(): ArrayList<Medium> {
+        return selectedKeys.mapNotNull { key ->
+            spaceMedia.firstOrNull { it.path.hashCode() == key }
+        } as ArrayList<Medium>
+    }
+
     private fun getSelectedPaths() = getSelectedItems().map { it.path } as ArrayList<String>
+
+    private fun getAllSelectedPaths(): ArrayList<String> {
+        val paths = ArrayList<String>(selectedKeys.size)
+        paths.addAll(getSelectedPaths())
+        paths.addAll(getSelectedMediaItems().map { it.path })
+        return paths
+    }
 
     private fun getFirstSelectedItem() = getItemWithKey(selectedKeys.first())
 
@@ -865,10 +1041,17 @@ class DirectoryAdapter(
     }
 
     fun updateDirs(newDirs: ArrayList<Directory>) {
+        updateData(newDirs, spaceMedia)
+    }
+
+    fun updateData(newDirs: ArrayList<Directory>, newSpaceMedia: ArrayList<Medium>) {
         val directories = newDirs.clone() as ArrayList<Directory>
-        if (directories.hashCode() != currentDirectoriesHash) {
+        val media = newSpaceMedia.clone() as ArrayList<Medium>
+        if (directories.hashCode() != currentDirectoriesHash || media.hashCode() != currentSpaceMediaHash) {
             currentDirectoriesHash = directories.hashCode()
+            currentSpaceMediaHash = media.hashCode()
             dirs = directories
+            spaceMedia = media
             fillLockedFolders()
             notifyDataSetChanged()
             finishActMode()
@@ -1037,7 +1220,131 @@ class DirectoryAdapter(
         swipeRefreshLayout?.isEnabled = activity.config.enablePullToRefresh
     }
 
-    override fun onChange(position: Int) = dirs.getOrNull(position)?.getBubbleText(directorySorting, activity, dateFormat, timeFormat) ?: ""
+    override fun onChange(position: Int): String {
+        if (position < dirs.size) {
+            return dirs.getOrNull(position)?.getBubbleText(directorySorting, activity, dateFormat, timeFormat) ?: ""
+        }
+        return spaceMedia.getOrNull(getSpaceMediaIndex(position))?.getBubbleText(directorySorting, activity, dateFormat, timeFormat) ?: ""
+    }
+
+    private fun setupSpaceMedium(view: View, medium: Medium) {
+        val isSelected = selectedKeys.contains(medium.path.hashCode())
+        bindMediaItem(view, medium).apply {
+            val padding = if (config.thumbnailSpacing <= 1) {
+                config.thumbnailSpacing
+            } else {
+                0
+            }
+            mediaItemHolder.setPadding(padding, padding, padding, padding)
+            favorite.beVisibleIf(medium.isFavorite && config.markFavoriteItems)
+
+            playPortraitOutline?.beVisibleIf(medium.isVideo() || medium.isPortrait())
+            if (medium.isVideo()) {
+                playPortraitOutline?.setImageResource(
+                    if (isListViewType) {
+                        org.fossify.commons.R.drawable.ic_play_outline_vector
+                    } else {
+                        org.fossify.commons.R.drawable.ic_play_vector
+                    }
+                )
+                playPortraitOutline?.beVisible()
+            } else if (medium.isPortrait()) {
+                playPortraitOutline?.setImageResource(R.drawable.ic_portrait_photo_vector)
+                playPortraitOutline?.beVisibleIf(config.showThumbnailFileTypes)
+            }
+
+            if (config.showThumbnailFileTypes && (medium.isGIF() || medium.isRaw() || medium.isSVG())) {
+                fileType?.setText(
+                    when (medium.type) {
+                        TYPE_GIFS -> R.string.gif
+                        TYPE_RAWS -> R.string.raw
+                        else -> R.string.svg
+                    }
+                )
+                fileType?.beVisible()
+            } else {
+                fileType?.beGone()
+            }
+
+            mediumName.beVisibleIf(config.displayFileNames || isListViewType)
+            mediumName.text = medium.name
+            mediumName.tag = medium.path
+
+            val showVideoDuration = medium.isVideo() && config.showThumbnailVideoDuration
+            if (showVideoDuration) {
+                videoDuration?.text = medium.videoDuration.getFormattedDuration()
+            }
+            videoDuration?.beVisibleIf(showVideoDuration)
+            if (isListViewType) {
+                videoDuration?.setTextColor(textColor)
+            }
+
+            mediumCheck.beVisibleIf(isSelected)
+            if (isSelected) {
+                mediumCheck.background?.applyColorFilter(properPrimaryColor)
+                mediumCheck.applyColorFilter(contrastColor)
+            }
+
+            if (isListViewType) {
+                mediaItemHolder.isSelected = isSelected
+            }
+
+            var path = medium.path
+            if (hasOTGConnected && root.context.isPathOnOTG(path)) {
+                path = path.getOTGPublicPath(root.context)
+            }
+
+            val roundedCorners = when {
+                isListViewType -> ROUNDED_CORNERS_SMALL
+                config.fileRoundedCorners -> ROUNDED_CORNERS_BIG
+                else -> ROUNDED_CORNERS_NONE
+            }
+
+            mediumThumbnail.setBackgroundResource(
+                when (roundedCorners) {
+                    ROUNDED_CORNERS_SMALL -> R.drawable.placeholder_rounded_small
+                    ROUNDED_CORNERS_BIG -> R.drawable.placeholder_rounded_big
+                    else -> R.drawable.placeholder_square
+                }
+            )
+
+            activity.loadImage(
+                type = medium.type,
+                path = path,
+                target = mediumThumbnail,
+                horizontalScroll = scrollHorizontally,
+                animateGifs = animateGifs,
+                cropThumbnails = cropThumbnails,
+                roundCorners = roundedCorners,
+                signature = medium.getKey(),
+                onError = {
+                    mediumThumbnail.scaleType = ImageView.ScaleType.CENTER
+                    mediumThumbnail.setImageDrawable(AppCompatResources.getDrawable(activity, R.drawable.ic_vector_warning_colored))
+                }
+            )
+
+            if (isListViewType) {
+                mediumName.setTextColor(textColor)
+                playPortraitOutline?.applyColorFilter(textColor)
+            }
+        }
+    }
+
+    private fun bindMediaItem(view: View, medium: Medium): MediaItemBinding {
+        return if (isListViewType) {
+            if (!medium.isVideo() && !medium.isPortrait()) {
+                PhotoItemListBinding.bind(view).toMediaItemBinding()
+            } else {
+                VideoItemListBinding.bind(view).toMediaItemBinding()
+            }
+        } else {
+            if (!medium.isVideo() && !medium.isPortrait()) {
+                PhotoItemGridBinding.bind(view).toMediaItemBinding()
+            } else {
+                VideoItemGridBinding.bind(view).toMediaItemBinding()
+            }
+        }
+    }
 
     private fun bindItem(view: View): DirectoryItemBinding {
         return when {

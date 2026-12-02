@@ -34,6 +34,11 @@
         android:title="@string/add_folder_to_space"
         app:showAsAction="never" />
     <item
+        android:id="@+id/add_photos_to_space"
+        android:showAsAction="never"
+        android:title="@string/add_photos_to_space"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/remove_folder_from_space"
         android:showAsAction="never"
         android:title="@string/remove_folder_from_space"

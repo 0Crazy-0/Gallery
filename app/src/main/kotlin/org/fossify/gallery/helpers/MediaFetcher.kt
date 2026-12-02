@@ -43,7 +43,7 @@ class MediaFetcher(val context: Context) {
                 curMedia.addAll(newMedia)
             }
         } else {
-            if (curPath != FAVORITES && curPath != RECYCLE_BIN && isRPlus() && !isExternalStorageManager()) {
+            if (curPath != FAVORITES && curPath != RECYCLE_BIN && curPath != SPACE_FILES && isRPlus() && !isExternalStorageManager()) {
                 if (android11Files?.containsKey(curPath.lowercase(Locale.getDefault())) == true) {
                     curMedia.addAll(android11Files[curPath.lowercase(Locale.getDefault())]!!)
                 } else if (android11Files == null) {
@@ -60,7 +60,7 @@ class MediaFetcher(val context: Context) {
                     favoritePaths, getVideoDurations, lastModifieds.clone() as HashMap<String, Long>, dateTakens.clone() as HashMap<String, Long>
                 )
 
-                if (curPath == FAVORITES && isRPlus() && !isExternalStorageManager()) {
+                if ((curPath == FAVORITES || curPath == SPACE_FILES) && isRPlus() && !isExternalStorageManager()) {
                     val files =
                         getAndroid11FolderMedia(isPickImage, isPickVideo, favoritePaths, true, getProperDateTaken, dateTakens.clone() as HashMap<String, Long>)
                     newMedia.forEach { newMedium ->
@@ -365,6 +365,12 @@ class MediaFetcher(val context: Context) {
         val files = when (folder) {
             FAVORITES -> favoritePaths.filter { showHidden || !it.contains("/.") }.map { File(it) }.toMutableList() as ArrayList<File>
             RECYCLE_BIN -> deletedMedia.map { File(it.path) }.toMutableList() as ArrayList<File>
+            SPACE_FILES -> {
+                val spaceFilePaths = config.getActiveSpace()?.files.orEmpty()
+                spaceFilePaths.filter { (showHidden || !it.contains("/.")) && File(it).exists() }
+                    .map { File(it) }
+                    .toMutableList() as ArrayList<File>
+            }
             else -> File(folder).listFiles()?.toMutableList() ?: return media
         }
 

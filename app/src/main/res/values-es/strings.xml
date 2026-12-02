@@ -297,6 +297,7 @@
     <string name="spaces_empty_placeholder">Aún no hay espacios.\nToca + para crear uno</string>
     <string name="select_folders">Seleccionar carpetas</string>
     <string name="add_folder_to_space">Agregar carpeta al espacio</string>
+    <string name="add_photos_to_space">Agregar fotos al espacio</string>
     <string name="add_to_space">Agregar a espacio</string>
     <string name="remove_folder_from_space">Quitar carpeta del espacio</string>
     <string name="remove_from_space">Quitar del espacio</string>
@@ -306,10 +307,20 @@
         <item quantity="many">%d carpetas</item>
         <item quantity="other">%d carpetas</item>
     </plurals>
+    <plurals name="space_files_count">
+        <item quantity="one">%d foto</item>
+        <item quantity="many">%d fotos</item>
+        <item quantity="other">%d fotos</item>
+    </plurals>
     <plurals name="space_folders_added">
         <item quantity="one">%1$d carpeta agregada a \"%2$s\"</item>
         <item quantity="many">%1$d carpetas agregadas a \"%2$s\"</item>
         <item quantity="other">%1$d carpetas agregadas a \"%2$s\"</item>
+    </plurals>
+    <plurals name="space_files_added">
+        <item quantity="one">%1$d foto agregada a \"%2$s\"</item>
+        <item quantity="many">%1$d fotos agregadas a \"%2$s\"</item>
+        <item quantity="other">%1$d fotos agregadas a \"%2$s\"</item>
     </plurals>
     <string name="space_no_folders">No hay carpetas seleccionadas en este espacio</string>
     <string name="space_no_subfolders">No hay subcarpetas</string>
