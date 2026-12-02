@@ -235,6 +235,9 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     private var mDirsIgnoringSearch = ArrayList<Directory>()
     private var mSpaceMedia = ArrayList<Medium>()
 
+    // id of the space whose media is currently stored at mSpaceMedia, null when not set
+    private var mSpaceMediaSpaceId: String? = null
+
     private var mStoredAnimateGifs = true
     private var mStoredCropThumbnails = true
     private var mStoredScrollHorizontally = true
@@ -1432,6 +1435,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 mDirs = ArrayList()
                 mDirsIgnoringSearch = ArrayList()
                 mSpaceMedia = ArrayList()
+                mSpaceMediaSpaceId = null
                 mLoadedInitialPhotos = true
             }
             runOnUiThread {
@@ -1450,6 +1454,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             fetchSpaceMedia(fetchIdentity)
         } else {
             mSpaceMedia = ArrayList()
+            mSpaceMediaSpaceId = null
         }
 
         if (activeSpace != null && activeSpace.folders.isEmpty()) {
@@ -2428,6 +2433,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             mDirs = ArrayList()
             mDirsIgnoringSearch = ArrayList()
             mSpaceMedia = ArrayList()
+            mSpaceMediaSpaceId = null
         }
         mSpacesDrawerHelper?.refresh()
         refreshMenuItems()
@@ -2602,7 +2608,19 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
     }
 
+    // clears stale media left over from a previously active space, while keeping it for a refresh of the same space
+    private fun ensureSpaceMediaBelongsTo(fetchIdentity: DirectoryFetchIdentity) {
+        synchronized(mDirsFetchLock) {
+            if (!isCurrentDirectoryFetchLocked(fetchIdentity.generation)) return
+            if (mSpaceMediaSpaceId != fetchIdentity.spaceId) {
+                mSpaceMedia = ArrayList()
+                mSpaceMediaSpaceId = fetchIdentity.spaceId
+            }
+        }
+    }
+
     private fun fetchSpaceMedia(fetchIdentity: DirectoryFetchIdentity) {
+        ensureSpaceMediaBelongsTo(fetchIdentity)
         val getImages = mIsPickImageIntent || mIsGetImageContentIntent
         val getVideos = mIsPickVideoIntent || mIsGetVideoContentIntent
         val getImagesOnly = getImages && !getVideos
@@ -2620,11 +2638,21 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             }
             val cachedMedia = cachedItems.filterIsInstance<Medium>().toCollection(ArrayList())
             if (cachedMedia.isNotEmpty()) {
-                mSpaceMedia = cachedMedia
-                runOnUiThread {
-                    if (isCurrentDirectoryFetch(fetchIdentity.generation)) {
-                        checkPlaceholderVisibility(mDirs)
-                        setupAdapter(mDirs, fetchGeneration = fetchIdentity.generation)
+                val applied = synchronized(mDirsFetchLock) {
+                    if (isCurrentDirectoryFetchLocked(fetchIdentity.generation)) {
+                        mSpaceMedia = cachedMedia
+                        mSpaceMediaSpaceId = fetchIdentity.spaceId
+                        true
+                    } else {
+                        false
+                    }
+                }
+                if (applied) {
+                    runOnUiThread {
+                        if (isCurrentDirectoryFetch(fetchIdentity.generation)) {
+                            checkPlaceholderVisibility(mDirs)
+                            setupAdapter(mDirs, fetchGeneration = fetchIdentity.generation)
+                        }
                     }
                 }
             }
@@ -2647,6 +2675,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                         return@GetMediaAsynctask
                     }
                     mSpaceMedia = freshItems.filterIsInstance<Medium>().toCollection(ArrayList())
+                    mSpaceMediaSpaceId = fetchIdentity.spaceId
                     checkPlaceholderVisibility(mDirs)
                     setupAdapter(mDirs, fetchGeneration = fetchIdentity.generation)
                 }.also { it.execute() }
