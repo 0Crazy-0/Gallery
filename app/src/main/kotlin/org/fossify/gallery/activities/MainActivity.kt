@@ -1450,7 +1450,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             return
         }
 
-        if (activeSpace != null && !activeSpace.files.isNullOrEmpty() && mCurrentPathPrefix.isEmpty()) {
+        if (activeSpace != null && !activeSpace.files.isNullOrEmpty()) {
             fetchSpaceMedia(fetchIdentity)
         } else {
             mSpaceMedia = ArrayList()
