@@ -13,6 +13,8 @@ import org.fossify.commons.helpers.SORT_DESCENDING
 import org.fossify.commons.helpers.VIEW_TYPE_GRID
 import org.fossify.gallery.R
 import org.fossify.gallery.extensions.compactSpaceFolders
+import org.fossify.gallery.extensions.getDistinctPath
+import org.fossify.gallery.extensions.isFileInSpace
 import org.fossify.gallery.extensions.isPathInSpace
 import org.fossify.gallery.extensions.normalizeSpacePath
 import org.fossify.gallery.models.AlbumCover
@@ -1089,6 +1091,76 @@ class Config(context: Context) : BaseConfig(context) {
             folders = updatedFolders,
             excludedFolders = updatedExcluded.ifEmpty { null }
         )
+        saveSpaces(spaces)
+    }
+
+    fun addFileToSpace(spaceId: String, filePath: String): Boolean {
+        return addFilesToSpace(spaceId, listOf(filePath)).isNotEmpty()
+    }
+
+    fun addFilesToSpace(spaceId: String, filePaths: Collection<String>): List<String> {
+        val normalizedTargets = filePaths
+            .map { it.normalizeSpacePath() }
+            .filter { it.isNotEmpty() }
+            .distinctBy { it.getDistinctPath().normalizeSpacePath().lowercase() }
+        val spaces = getSpaces()
+        val index = spaces.indexOfFirst { it.id == spaceId }
+        if (normalizedTargets.isEmpty() || index == -1) {
+            return emptyList()
+        }
+
+        val currentSpace = spaces[index]
+        val updatedFiles = ArrayList(currentSpace.files.orEmpty())
+        val added = ArrayList<String>()
+
+        normalizedTargets.forEach { normalized ->
+            val effectiveSpace = currentSpace.copy(files = updatedFiles.ifEmpty { null })
+            if (!normalized.isFileInSpace(effectiveSpace)) {
+                updatedFiles.add(normalized)
+                added.add(normalized)
+            }
+        }
+
+        if (added.isEmpty()) {
+            return emptyList()
+        }
+
+        spaces[index] = currentSpace.copy(files = updatedFiles.ifEmpty { null })
+        saveSpaces(spaces)
+        return added
+    }
+
+    fun removeFilesFromSpace(spaceId: String, filePaths: Collection<String>) {
+        val targets = filePaths
+            .map { it.normalizeSpacePath() }
+            .filter { it.isNotEmpty() }
+        val spaces = getSpaces()
+        val index = spaces.indexOfFirst { it.id == spaceId }
+        if (targets.isEmpty() || index == -1) {
+            return
+        }
+
+        val currentSpace = spaces[index]
+        val currentFiles = currentSpace.files
+        if (currentFiles.isNullOrEmpty()) {
+            return
+        }
+
+        val targetSet = targets.flatMap {
+            listOf(it.lowercase(), it.getDistinctPath().normalizeSpacePath().lowercase())
+        }.toHashSet()
+
+        val updatedFiles = currentFiles.filterNot { existing ->
+            val norm = existing.normalizeSpacePath().lowercase()
+            val dist = existing.getDistinctPath().normalizeSpacePath().lowercase()
+            norm in targetSet || dist in targetSet
+        }.toCollection(ArrayList())
+
+        if (updatedFiles.size == currentFiles.size) {
+            return
+        }
+
+        spaces[index] = currentSpace.copy(files = updatedFiles.ifEmpty { null })
         saveSpaces(spaces)
     }
 }

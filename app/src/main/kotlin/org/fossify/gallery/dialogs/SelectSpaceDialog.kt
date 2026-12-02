@@ -9,6 +9,7 @@ import androidx.recyclerview.widget.RecyclerView
 import org.fossify.commons.activities.BaseSimpleActivity
 import org.fossify.commons.extensions.getAlertDialogBuilder
 import org.fossify.commons.extensions.getColoredDrawableWithColor
+import org.fossify.commons.extensions.getParentPath
 import org.fossify.commons.extensions.getProperPrimaryColor
 import org.fossify.commons.extensions.getProperTextColor
 import org.fossify.commons.extensions.getTextSize
@@ -17,15 +18,17 @@ import org.fossify.gallery.R
 import org.fossify.gallery.databinding.DialogSelectSpaceBinding
 import org.fossify.gallery.databinding.ItemSelectSpaceBinding
 import org.fossify.gallery.extensions.config
+import org.fossify.gallery.extensions.isFileInSpace
 import org.fossify.gallery.extensions.isPathInSpace
 import org.fossify.gallery.extensions.normalizeSpacePath
 import org.fossify.gallery.models.Space
 
-/** Dialog allowing the user to pick an existing Space for the selected directories. */
+/** Dialog allowing the user to pick an existing Space for the selected directories or files. */
 class SelectSpaceDialog(
     private val activity: BaseSimpleActivity,
     private val spaces: List<Space>,
-    private val selectedFolderPaths: List<String>,
+    private val selectedPaths: List<String>,
+    private val isFilesSelection: Boolean = false,
     private val onSpaceSelected: (Space) -> Unit
 ) {
     companion object {
@@ -55,17 +58,54 @@ class SelectSpaceDialog(
             }
     }
 
-    private fun areAllSelectedFoldersInSpace(space: Space): Boolean {
-        if (selectedFolderPaths.isEmpty()) {
+    private fun areAllSelectedItemsInSpace(space: Space): Boolean {
+        if (selectedPaths.isEmpty()) {
             return false
         }
 
-        return selectedFolderPaths.all { path ->
+        if (isFilesSelection) {
+            return selectedPaths.all { path ->
+                val normalized = path.normalizeSpacePath()
+                normalized.isFileInSpace(space) || normalized.getParentPath().isPathInSpace(space)
+            }
+        }
+
+        return selectedPaths.all { path ->
             val normalized = path.normalizeSpacePath()
             normalized.isPathInSpace(space) && space.excludedFolders.orEmpty().none { excluded ->
                 excluded.isPathInSpace(listOf(normalized))
             }
         }
+    }
+
+    private fun formatSpaceDetails(space: Space): String {
+        val foldersCount = space.folders.size
+        val filesCount = space.files?.size ?: 0
+        if (filesCount == 0) {
+            return activity.resources.getQuantityString(
+                R.plurals.space_folders_count,
+                foldersCount,
+                foldersCount
+            )
+        }
+        if (foldersCount == 0) {
+            return activity.resources.getQuantityString(
+                R.plurals.space_files_count,
+                filesCount,
+                filesCount
+            )
+        }
+        val foldersText = activity.resources.getQuantityString(
+            R.plurals.space_folders_count,
+            foldersCount,
+            foldersCount
+        )
+        val filesText = activity.resources.getQuantityString(
+            R.plurals.space_files_count,
+            filesCount,
+            filesCount
+        )
+        return "$foldersText, $filesText"
     }
 
     private inner class SpacesListAdapter : RecyclerView.Adapter<SpacesListAdapter.SpaceViewHolder>() {
@@ -101,7 +141,7 @@ class SelectSpaceDialog(
             RecyclerView.ViewHolder(itemBinding.root) {
 
             fun bind(space: Space) {
-                val allAlreadyAdded = areAllSelectedFoldersInSpace(space)
+                val allAlreadyAdded = areAllSelectedItemsInSpace(space)
                 val isActiveSpace = space.id == activeSpaceId
 
                 itemBinding.selectSpaceItemIcon.setImageDrawable(
@@ -118,11 +158,7 @@ class SelectSpaceDialog(
                     text = if (allAlreadyAdded) {
                         activity.getString(R.string.space_folder_already_added)
                     } else {
-                        activity.resources.getQuantityString(
-                            R.plurals.space_folders_count,
-                            space.folders.size,
-                            space.folders.size
-                        )
+                        formatSpaceDetails(space)
                     }
                     setTextColor(textColor)
                     setTextSize(TypedValue.COMPLEX_UNIT_PX, fontSize)

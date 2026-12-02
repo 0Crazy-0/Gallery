@@ -82,7 +82,7 @@ import org.fossify.commons.views.MySquareImageView
 import org.fossify.gallery.R
 import org.fossify.gallery.asynctasks.GetMediaAsynctask
 import org.fossify.gallery.databases.GalleryDatabase
-import org.fossify.gallery.helpers.Config
+import org.fossify.gallery.helpers.*
 import org.fossify.gallery.helpers.GROUP_BY_DATE_TAKEN_DAILY
 import org.fossify.gallery.helpers.GROUP_BY_DATE_TAKEN_MONTHLY
 import org.fossify.gallery.helpers.GROUP_BY_LAST_MODIFIED_DAILY
@@ -972,7 +972,17 @@ fun Context.getCachedMedia(
         val shouldShowHidden = config.shouldShowHidden
         var media = ArrayList<Medium>()
 
-        if (path.isNotEmpty() && config.getFolderIncludeSubfolders(path)) {
+        if (path == SPACE_FILES) {
+            val spaceFiles = activeSpace?.files.orEmpty()
+            if (spaceFiles.isNotEmpty()) {
+                spaceFiles.chunked(900).forEach { chunk ->
+                    try {
+                        media.addAll(mediaDB.getMediaFromFullPaths(chunk))
+                    } catch (ignored: Exception) {
+                    }
+                }
+            }
+        } else if (path.isNotEmpty() && config.getFolderIncludeSubfolders(path)) {
             media.addAll(getCachedSubfolderMedia(path, shouldShowHidden))
         } else {
             val foldersToScan = when {
@@ -1013,12 +1023,26 @@ fun Context.getCachedMedia(
                 } catch (ignored: Exception) {
                 }
             }
+
+            if (path.isEmpty() && activeSpace != null && !activeSpace.files.isNullOrEmpty()) {
+                val existingPaths = media.mapTo(HashSet(media.size)) { it.path.lowercase() }
+                activeSpace.files.chunked(900).forEach { chunk ->
+                    try {
+                        mediaDB.getMediaFromFullPaths(chunk).forEach { medium ->
+                            if (existingPaths.add(medium.path.lowercase())) {
+                                media.add(medium)
+                            }
+                        }
+                    } catch (ignored: Exception) {
+                    }
+                }
+            }
         }
 
-        if (activeSpace != null && path != FAVORITES && path != RECYCLE_BIN) {
+        if (activeSpace != null && path != FAVORITES && path != RECYCLE_BIN && path != SPACE_FILES) {
             media = media.filterTo(ArrayList(media.size)) { medium ->
                 val parentPath = medium.parentPath.ifEmpty { medium.path.getParentPath() }
-                parentPath.isPathInSpace(activeSpace)
+                parentPath.isPathInSpace(activeSpace) || medium.path.isFileInSpace(activeSpace)
             }
         }
 

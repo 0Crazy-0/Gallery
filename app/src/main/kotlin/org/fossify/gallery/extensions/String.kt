@@ -174,3 +174,19 @@ private fun matchesSpaceFolder(candidatePath: String, spaceFolder: String): Bool
     return candidatePath.equals(spaceFolder, ignoreCase = true) ||
         "$candidatePath/".startsWith("$spaceFolder/", ignoreCase = true)
 }
+
+fun String.isFileInSpace(space: Space): Boolean {
+    val spaceFiles = space.files
+    if (isEmpty() || spaceFiles.isNullOrEmpty()) {
+        return false
+    }
+
+    val normalizedPath = normalizeSpacePath()
+    val distinctPath = getDistinctPath().normalizeSpacePath()
+    return spaceFiles.any { filePath ->
+        val normalizedFile = filePath.normalizeSpacePath()
+        val distinctFile = filePath.getDistinctPath().normalizeSpacePath()
+        normalizedPath.equals(normalizedFile, ignoreCase = true) ||
+            distinctPath.equals(distinctFile, ignoreCase = true)
+    }
+}

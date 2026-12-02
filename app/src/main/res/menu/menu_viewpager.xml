@@ -76,6 +76,16 @@
         android:title="@string/create_shortcut"
         app:showAsAction="never" />
     <item
+        android:id="@+id/menu_add_to_space"
+        android:showAsAction="never"
+        android:title="@string/add_to_space"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/menu_remove_from_space"
+        android:showAsAction="never"
+        android:title="@string/remove_from_space"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/menu_open_with"
         android:showAsAction="never"
         android:title="@string/open_with"
