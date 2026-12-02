@@ -2021,9 +2021,21 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
     }
 
-    private fun checkPlaceholderVisibility(dirs: ArrayList<Directory>) {
+    private fun getSpaceMediaToShow(activeSpace: Space?): ArrayList<Medium> {
+        return if (activeSpace != null && mCurrentPathPrefix.isEmpty() && !mIsThirdPartyIntent) {
+            mSpaceMedia.clone() as ArrayList<Medium>
+        } else {
+            ArrayList()
+        }
+    }
+
+    private fun checkPlaceholderVisibility(
+        dirs: ArrayList<Directory>,
+        spaceMediaToShow: List<Medium>? = null
+    ) {
         val activeSpace = if (mIsThirdPartyIntent) null else config.getActiveSpace()
-        val isEmpty = dirs.isEmpty() && (mCurrentPathPrefix.isNotEmpty() || mSpaceMedia.isEmpty())
+        val resolvedSpaceMedia = spaceMediaToShow ?: getSpaceMediaToShow(activeSpace)
+        val isEmpty = dirs.isEmpty() && (mCurrentPathPrefix.isNotEmpty() || resolvedSpaceMedia.isEmpty())
         binding.directoriesEmptyPlaceholder.beVisibleIf(isEmpty && mLoadedInitialPhotos)
         binding.directoriesEmptyPlaceholder2.beVisibleIf(isEmpty && mLoadedInitialPhotos)
 
@@ -2089,11 +2101,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             currentPathPrefix = mCurrentPathPrefix,
             activeSpace = activeSpace
         ).clone() as ArrayList<Directory>
-        var spaceMediaToShow = if (activeSpace != null && mCurrentPathPrefix.isEmpty() && !mIsThirdPartyIntent) {
-            mSpaceMedia.clone() as ArrayList<Medium>
-        } else {
-            ArrayList()
-        }
+        var spaceMediaToShow = getSpaceMediaToShow(activeSpace)
 
         if (currAdapter == null || forceRecreate) {
             if (fetchGeneration != null && !isCurrentDirectoryFetch(fetchGeneration)) {
@@ -2176,7 +2184,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                         .sortedBy { !it.name.startsWith(textToSearch, true) }
                         .toMutableList() as ArrayList
                 }
-                checkPlaceholderVisibility(dirsToShow)
+                checkPlaceholderVisibility(dirsToShow, spaceMediaToShow)
 
                 (binding.directoriesGrid.adapter as? DirectoryAdapter)?.updateData(dirsToShow, spaceMediaToShow)
                 restoreMainScrollIfPending(dirsToShow, textToSearch)
