@@ -1099,7 +1099,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
 
         val originatingSpaceId = config.getActiveSpace()?.id
-        if (config.useRecycleBin && !config.tempSkipRecycleBin) {
+        val useRecycleBin = config.useRecycleBin && !config.tempSkipRecycleBin
+        if (useRecycleBin) {
             val pathsToDelete = ArrayList<String>()
             itemsToDelete.mapTo(pathsToDelete) { it.path }
 
@@ -1107,14 +1108,14 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 ensureSpaceMediaInDB(spaceMedia)
                 movePathsInRecycleBin(pathsToDelete) {
                     if (it) {
-                        deleteFilteredFileDirItems(itemsToDelete, folders, spaceMedia, originatingSpaceId)
+                        deleteFilteredFileDirItems(itemsToDelete, folders, spaceMedia, originatingSpaceId, useRecycleBin)
                     } else {
                         toast(org.fossify.commons.R.string.unknown_error_occurred)
                     }
                 }
             }
         } else {
-            deleteFilteredFileDirItems(itemsToDelete, folders, spaceMedia, originatingSpaceId)
+            deleteFilteredFileDirItems(itemsToDelete, folders, spaceMedia, originatingSpaceId, useRecycleBin)
         }
     }
 
@@ -1146,7 +1147,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         fileDirItems: ArrayList<FileDirItem>,
         folders: ArrayList<File>,
         spaceMedia: List<Medium> = emptyList(),
-        originatingSpaceId: String? = config.getActiveSpace()?.id
+        originatingSpaceId: String? = config.getActiveSpace()?.id,
+        useRecycleBin: Boolean = config.useRecycleBin && !config.tempSkipRecycleBin
     ) {
         val OTGPath = config.OTGPath
         deleteFiles(fileDirItems) {
@@ -1163,7 +1165,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                     originatingSpaceId?.let { spaceId ->
                         config.removeFilesFromSpace(spaceId, deletedSpaceMediaPaths)
                     }
-                    if (!config.useRecycleBin || config.tempSkipRecycleBin) {
+                    if (!useRecycleBin) {
                         deletedSpaceMediaPaths.forEach {
                             mediaDB.deleteMediumPath(it)
                         }
