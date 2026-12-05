@@ -110,6 +110,7 @@ import org.fossify.gallery.extensions.handleMediaManagementPrompt
 import org.fossify.gallery.extensions.hideSystemUI
 import org.fossify.gallery.extensions.isDownloadsFolder
 import org.fossify.gallery.extensions.isFileInSpace
+import org.fossify.gallery.extensions.isPathInSpace
 import org.fossify.gallery.extensions.launchResizeImageDialog
 import org.fossify.gallery.extensions.launchSettings
 import org.fossify.gallery.extensions.mediaDB
@@ -1585,7 +1586,10 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
         }
 
         config.removeFilesFromSpace(activeSpace.id, listOf(path))
-        if (mDirectory == org.fossify.gallery.helpers.SPACE_FILES) {
+        val shouldRemoveFromCurrentList =
+            mDirectory == org.fossify.gallery.helpers.SPACE_FILES ||
+                (mShowAll && !path.getParentPath().isPathInSpace(activeSpace))
+        if (shouldRemoveFromCurrentList) {
             mIgnoredPaths.add(path)
             val remaining = mMediaFiles.filterTo(ArrayList()) { it.path != path }
             if (remaining.isEmpty()) {
