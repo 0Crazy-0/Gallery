@@ -744,7 +744,17 @@ class DirectoryAdapter(
         actMode?.invalidate()
 
         if (startReorderDragListener == null) {
-            val touchHelper = ItemTouchHelper(ItemMoveCallback(this, true))
+            val callback = object : ItemMoveCallback(this, true) {
+                override fun canDropOver(
+                    recyclerView: RecyclerView,
+                    current: RecyclerView.ViewHolder,
+                    target: RecyclerView.ViewHolder
+                ): Boolean {
+                    return target.bindingAdapterPosition in dirs.indices &&
+                        super.canDropOver(recyclerView, current, target)
+                }
+            }
+            val touchHelper = ItemTouchHelper(callback)
             touchHelper.attachToRecyclerView(recyclerView)
 
             startReorderDragListener = object : StartReorderDragListener {
