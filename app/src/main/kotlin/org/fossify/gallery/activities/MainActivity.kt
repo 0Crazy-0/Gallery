@@ -1031,16 +1031,17 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         refreshMenuItems()
     }
 
-    override fun deleteFolders(folders: ArrayList<File>) {
+    override fun deleteFolders(folders: ArrayList<File>, spaceMedia: List<Medium>) {
         val fileDirItems = folders
             .asSequence()
             .filter { it.isDirectory }
             .map { FileDirItem(it.absolutePath, it.name, true) }
             .toMutableList() as ArrayList<FileDirItem>
 
+        val totalEntries = fileDirItems.size + spaceMedia.size
         when {
-            fileDirItems.isEmpty() -> return
-            fileDirItems.size == 1 -> {
+            totalEntries == 0 -> return
+            fileDirItems.size == 1 && spaceMedia.isEmpty() -> {
                 try {
                     toast(
                         String.format(
@@ -1057,12 +1058,12 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 val baseString = if (config.useRecycleBin && !config.tempSkipRecycleBin) {
                     org.fossify.commons.R.plurals.moving_items_into_bin
                 } else {
-                    org.fossify.commons.R.plurals.delete_items
+                    org.fossify.commons.R.plurals.deleting_items
                 }
 
                 toast(
                     msg = resources.getQuantityString(
-                        baseString, fileDirItems.size, fileDirItems.size
+                        baseString, totalEntries, totalEntries
                     )
                 )
             }
@@ -1084,35 +1085,57 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             }?.mapTo(itemsToDelete) { it.toFileDirItem(applicationContext) }
         }
 
+        val existingPaths = itemsToDelete.mapTo(HashSet()) { it.path }
+        spaceMedia.forEach { medium ->
+            if (existingPaths.add(medium.path)) {
+                itemsToDelete.add(medium.toFileDirItem())
+            }
+        }
+
         if (config.useRecycleBin && !config.tempSkipRecycleBin) {
             val pathsToDelete = ArrayList<String>()
             itemsToDelete.mapTo(pathsToDelete) { it.path }
 
             movePathsInRecycleBin(pathsToDelete) {
                 if (it) {
-                    deleteFilteredFileDirItems(itemsToDelete, folders)
+                    deleteFilteredFileDirItems(itemsToDelete, folders, spaceMedia)
                 } else {
                     toast(org.fossify.commons.R.string.unknown_error_occurred)
                 }
             }
         } else {
-            deleteFilteredFileDirItems(itemsToDelete, folders)
+            deleteFilteredFileDirItems(itemsToDelete, folders, spaceMedia)
         }
     }
 
     private fun deleteFilteredFileDirItems(
         fileDirItems: ArrayList<FileDirItem>,
-        folders: ArrayList<File>
+        folders: ArrayList<File>,
+        spaceMedia: List<Medium> = emptyList()
     ) {
         val OTGPath = config.OTGPath
-        deleteFiles(fileDirItems) {
-            runOnUiThread {
-                refreshItems()
-            }
-
+        deleteFiles(fileDirItems) { wasSuccess ->
             ensureBackgroundThread {
                 folders.filter { !getDoesFilePathExist(it.absolutePath, OTGPath) }.forEach {
                     directoryDB.deleteDirPath(it.absolutePath)
+                }
+
+                val spaceMediaPaths = spaceMedia.map { it.path }
+                val deletedSpaceMediaPaths = if (wasSuccess) {
+                    spaceMediaPaths
+                } else {
+                    spaceMediaPaths.filter { !getDoesFilePathExist(it, OTGPath) }
+                }
+
+                if (deletedSpaceMediaPaths.isNotEmpty()) {
+                    config.getActiveSpace()?.let { activeSpace ->
+                        config.removeFilesFromSpace(activeSpace.id, deletedSpaceMediaPaths)
+                    }
+                    if (!config.useRecycleBin || config.tempSkipRecycleBin) {
+                        deletedSpaceMediaPaths.forEach {
+                            mediaDB.deleteMediumPath(it)
+                        }
+                    }
                 }
 
                 if (config.deleteEmptyFolders) {
@@ -1124,6 +1147,15 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                         .forEach {
                             tryDeleteFileDirItem(it.toFileDirItem(this), true, true)
                         }
+                }
+
+                runOnUiThread {
+                    if (deletedSpaceMediaPaths.isNotEmpty()) {
+                        getRecyclerAdapter()?.finishActMode()
+                        onSpaceFoldersChanged()
+                    } else {
+                        refreshItems()
+                    }
                 }
             }
         }

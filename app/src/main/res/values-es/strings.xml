@@ -312,6 +312,8 @@
         <item quantity="many">%d fotos</item>
         <item quantity="other">%d fotos</item>
     </plurals>
+    <string name="delete_warning_items">ADVERTENCIA: Está eliminando %s</string>
+    <string name="delete_warning_mixed">%1$s y %2$s</string>
     <plurals name="space_folders_added">
         <item quantity="one">%1$d carpeta agregada a \"%2$s\"</item>
         <item quantity="many">%1$d carpetas agregadas a \"%2$s\"</item>

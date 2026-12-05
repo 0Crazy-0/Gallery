@@ -33,7 +33,6 @@ import org.fossify.commons.extensions.beVisible
 import org.fossify.commons.extensions.beVisibleIf
 import org.fossify.commons.extensions.containsNoMedia
 import org.fossify.commons.extensions.convertToBitmap
-import org.fossify.commons.extensions.deleteFiles
 import org.fossify.commons.extensions.doesThisOrParentHaveNoMedia
 import org.fossify.commons.extensions.getContrastColor
 import org.fossify.commons.extensions.getFilenameFromPath
@@ -45,6 +44,7 @@ import org.fossify.commons.extensions.handleDeletePasswordProtection
 import org.fossify.commons.extensions.handleLockedFolderOpening
 import org.fossify.commons.extensions.hasOTGConnected
 import org.fossify.commons.extensions.isAStorageRootFolder
+import org.fossify.commons.extensions.isAccessibleWithSAFSdk30
 import org.fossify.commons.extensions.isExternalStorageManager
 import org.fossify.commons.extensions.isGif
 import org.fossify.commons.extensions.isImageFast
@@ -54,6 +54,7 @@ import org.fossify.commons.extensions.isRawFast
 import org.fossify.commons.extensions.isSvg
 import org.fossify.commons.extensions.isVideoFast
 import org.fossify.commons.extensions.isVisible
+import org.fossify.commons.extensions.needsStupidWritePermissions
 import org.fossify.commons.extensions.rescanPaths
 import org.fossify.commons.extensions.showErrorToast
 import org.fossify.commons.extensions.toast
@@ -833,100 +834,105 @@ class DirectoryAdapter(
     private fun askConfirmDelete() {
         val selectedDirs = getSelectedItems()
         val selectedMedia = getSelectedMediaItems()
-        if (selectedDirs.isEmpty() && selectedMedia.isNotEmpty()) {
-            val itemsCnt = selectedMedia.size
-            val items = if (itemsCnt == 1) {
-                "\"${selectedMedia.first().name}\""
-            } else {
-                resources.getQuantityString(org.fossify.commons.R.plurals.delete_items, itemsCnt, itemsCnt)
-            }
-            val baseString = if (!config.useRecycleBin || config.tempSkipRecycleBin) {
-                org.fossify.commons.R.string.deletion_confirmation
-            } else {
-                org.fossify.commons.R.string.move_to_recycle_bin_confirmation
-            }
-            val question = String.format(resources.getString(baseString), items)
-            val warning = resources.getQuantityString(org.fossify.commons.R.plurals.delete_warning, itemsCnt, itemsCnt)
-            ConfirmDeleteFolderDialog(activity, question, warning) {
-                deleteSelectedSpaceMedia(selectedMedia)
-            }
+        if (selectedDirs.isEmpty() && selectedMedia.isEmpty()) {
             return
         }
 
         when {
             config.isDeletePasswordProtectionOn -> activity.handleDeletePasswordProtection {
-                deleteFolders()
+                deleteSelectedItems(selectedDirs, selectedMedia)
             }
 
-            config.skipDeleteConfirmation -> deleteFolders()
-            else -> {
-                val itemsCnt = selectedKeys.size
-                if (itemsCnt == 1 && selectedDirs.firstOrNull()?.isRecycleBin() == true) {
-                    ConfirmationDialog(
-                        activity,
-                        "",
-                        org.fossify.commons.R.string.empty_recycle_bin_confirmation,
-                        org.fossify.commons.R.string.yes,
-                        org.fossify.commons.R.string.no
-                    ) {
-                        deleteFolders()
-                    }
-                    return
-                }
-
-                val items = if (itemsCnt == 1) {
-                    val folder = getSelectedPaths().firstOrNull()?.getFilenameFromPath() ?: return
-                    "\"$folder\""
-                } else {
-                    resources.getQuantityString(org.fossify.commons.R.plurals.delete_items, itemsCnt, itemsCnt)
-                }
-
-                val fileDirItem = getFirstSelectedItem() ?: return
-                val baseString = if (!config.useRecycleBin || config.tempSkipRecycleBin || (isOneItemSelected() && fileDirItem.areFavorites())) {
-                    org.fossify.commons.R.string.deletion_confirmation
-                } else {
-                    org.fossify.commons.R.string.move_to_recycle_bin_confirmation
-                }
-
-                val question = String.format(resources.getString(baseString), items)
-                val warning = resources.getQuantityString(org.fossify.commons.R.plurals.delete_warning, itemsCnt, itemsCnt)
-                ConfirmDeleteFolderDialog(activity, question, warning) {
-                    deleteFolders()
-                }
-            }
+            config.skipDeleteConfirmation -> deleteSelectedItems(selectedDirs, selectedMedia)
+            else -> showDeleteConfirmationDialog(selectedDirs, selectedMedia)
         }
     }
 
-    private fun deleteSelectedSpaceMedia(selectedMedia: List<Medium>) {
-        val paths = selectedMedia.map { it.path }
-        val fileDirItems = selectedMedia.map { it.toFileDirItem() } as ArrayList<FileDirItem>
-        activity.deleteFiles(fileDirItems, false) {
-            config.getActiveSpace()?.let { activeSpace ->
-                config.removeFilesFromSpace(activeSpace.id, paths)
+    private fun showDeleteConfirmationDialog(selectedDirs: List<Directory>, selectedMedia: List<Medium>) {
+        val dirsCnt = selectedDirs.size
+        val mediaCnt = selectedMedia.size
+        if (dirsCnt == 1 && mediaCnt == 0 && selectedDirs.first().isRecycleBin()) {
+            ConfirmationDialog(
+                activity,
+                "",
+                org.fossify.commons.R.string.empty_recycle_bin_confirmation,
+                org.fossify.commons.R.string.yes,
+                org.fossify.commons.R.string.no
+            ) {
+                deleteSelectedItems(selectedDirs, selectedMedia)
             }
-            finishActMode()
-            listener?.onSpaceFoldersChanged()
-        }
-    }
-
-    private fun deleteFolders() {
-        if (selectedKeys.isEmpty()) {
             return
         }
 
-        val SAFPath = getFirstSelectedItemPath() ?: return
-        val selectedDirs = getSelectedItems()
-        activity.handleSAFDialog(SAFPath) {
-            if (!it) {
+        val itemsCnt = dirsCnt + mediaCnt
+        val items = when {
+            dirsCnt == 1 && mediaCnt == 0 -> "\"${selectedDirs.first().path.getFilenameFromPath()}\""
+            dirsCnt == 0 && mediaCnt == 1 -> "\"${selectedMedia.first().name}\""
+            else -> resources.getQuantityString(org.fossify.commons.R.plurals.delete_items, itemsCnt, itemsCnt)
+        }
+
+        val isSingleFavorites = dirsCnt == 1 && mediaCnt == 0 && selectedDirs.first().areFavorites()
+        val baseString = if (!config.useRecycleBin || config.tempSkipRecycleBin || isSingleFavorites) {
+            org.fossify.commons.R.string.deletion_confirmation
+        } else {
+            org.fossify.commons.R.string.move_to_recycle_bin_confirmation
+        }
+
+        val question = String.format(resources.getString(baseString), items)
+        val warning = buildDeleteWarning(dirsCnt, mediaCnt)
+        ConfirmDeleteFolderDialog(activity, question, warning) {
+            deleteSelectedItems(selectedDirs, selectedMedia)
+        }
+    }
+
+    private fun buildDeleteWarning(dirsCnt: Int, mediaCnt: Int): String {
+        return when {
+            dirsCnt > 0 && mediaCnt == 0 -> {
+                resources.getQuantityString(org.fossify.commons.R.plurals.delete_warning, dirsCnt, dirsCnt)
+            }
+
+            dirsCnt == 0 && mediaCnt > 0 -> {
+                val mediaText = resources.getQuantityString(R.plurals.space_files_count, mediaCnt, mediaCnt)
+                String.format(resources.getString(R.string.delete_warning_items), mediaText)
+            }
+
+            else -> {
+                val foldersText = resources.getQuantityString(R.plurals.space_folders_count, dirsCnt, dirsCnt)
+                val mediaText = resources.getQuantityString(R.plurals.space_files_count, mediaCnt, mediaCnt)
+                val mixedItems = String.format(
+                    resources.getString(R.string.delete_warning_mixed),
+                    foldersText,
+                    mediaText
+                )
+                String.format(resources.getString(R.string.delete_warning_items), mixedItems)
+            }
+        }
+    }
+
+    private fun deleteSelectedItems(selectedDirs: List<Directory>, selectedMedia: List<Medium>) {
+        if (selectedDirs.isEmpty() && selectedMedia.isEmpty()) {
+            return
+        }
+
+        val allPaths = ArrayList<String>(selectedDirs.size + selectedMedia.size)
+        selectedDirs.mapTo(allPaths) { it.path }
+        selectedMedia.mapTo(allPaths) { it.path }
+
+        val safPath = allPaths.firstOrNull { activity.needsStupidWritePermissions(it) }
+            ?: allPaths.firstOrNull()
+            ?: return
+        activity.handleSAFDialog(safPath) { safGranted ->
+            if (!safGranted) {
                 return@handleSAFDialog
             }
 
-            activity.handleSAFDialogSdk30(SAFPath) {
-                if (!it) {
+            val sdk30SAFPath = allPaths.firstOrNull { activity.isAccessibleWithSAFSdk30(it) } ?: safPath
+            activity.handleSAFDialogSdk30(sdk30SAFPath) { sdk30Granted ->
+                if (!sdk30Granted) {
                     return@handleSAFDialogSdk30
                 }
 
-                var foldersToDelete = ArrayList<File>(selectedKeys.size)
+                val foldersToDelete = ArrayList<File>(selectedDirs.size)
                 selectedDirs.forEach {
                     if (it.areFavorites() || it.isRecycleBin()) {
                         if (it.isRecycleBin()) {
@@ -938,17 +944,19 @@ class DirectoryAdapter(
                                 listener?.refreshItems()
                             }
                         }
-
-                        if (selectedKeys.size == 1) {
-                            finishActMode()
-                        }
                     } else {
                         foldersToDelete.add(File(it.path))
                     }
                 }
 
-                handleLockedFolderOpeningForFolders(foldersToDelete.map { it.absolutePath }) {
-                    listener?.deleteFolders(it.map { File(it) }.toMutableList() as ArrayList<File>)
+                if (foldersToDelete.isEmpty() && selectedMedia.isEmpty()) {
+                    finishActMode()
+                    return@handleSAFDialogSdk30
+                }
+
+                handleLockedFolderOpeningForFolders(foldersToDelete.map { it.absolutePath }) { unlockedFolders ->
+                    val folderFiles = unlockedFolders.map { File(it) }.toMutableList() as ArrayList<File>
+                    listener?.deleteFolders(folderFiles, selectedMedia)
                 }
             }
         }

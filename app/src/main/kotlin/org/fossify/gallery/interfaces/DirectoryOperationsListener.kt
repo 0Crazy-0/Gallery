@@ -1,12 +1,13 @@
 package org.fossify.gallery.interfaces
 
 import org.fossify.gallery.models.Directory
+import org.fossify.gallery.models.Medium
 import java.io.File
 
 interface DirectoryOperationsListener {
     fun refreshItems()
 
-    fun deleteFolders(folders: ArrayList<File>)
+    fun deleteFolders(folders: ArrayList<File>, spaceMedia: List<Medium> = emptyList())
 
     fun recheckPinnedFolders()
 

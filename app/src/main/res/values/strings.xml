@@ -337,6 +337,8 @@
         <item quantity="one">%d photo</item>
         <item quantity="other">%d photos</item>
     </plurals>
+    <string name="delete_warning_items">WARNING: You are deleting %s</string>
+    <string name="delete_warning_mixed">%1$s and %2$s</string>
     <plurals name="space_folders_added">
         <item quantity="one">%1$d folder added to \"%2$s\"</item>
         <item quantity="other">%1$d folders added to \"%2$s\"</item>
