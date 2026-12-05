@@ -1096,15 +1096,42 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             val pathsToDelete = ArrayList<String>()
             itemsToDelete.mapTo(pathsToDelete) { it.path }
 
-            movePathsInRecycleBin(pathsToDelete) {
-                if (it) {
-                    deleteFilteredFileDirItems(itemsToDelete, folders, spaceMedia)
-                } else {
-                    toast(org.fossify.commons.R.string.unknown_error_occurred)
+            ensureBackgroundThread {
+                ensureSpaceMediaInDB(spaceMedia)
+                movePathsInRecycleBin(pathsToDelete) {
+                    if (it) {
+                        deleteFilteredFileDirItems(itemsToDelete, folders, spaceMedia)
+                    } else {
+                        toast(org.fossify.commons.R.string.unknown_error_occurred)
+                    }
                 }
             }
         } else {
             deleteFilteredFileDirItems(itemsToDelete, folders, spaceMedia)
+        }
+    }
+
+    private fun ensureSpaceMediaInDB(spaceMedia: List<Medium>) {
+        if (spaceMedia.isEmpty()) return
+
+        val existingDbPaths = HashSet<String>(spaceMedia.size)
+        spaceMedia.map { it.path }.distinct().chunked(900).forEach { chunk ->
+            try {
+                mediaDB.getMediaFromFullPaths(chunk).forEach { medium ->
+                    existingDbPaths.add(medium.path.lowercase())
+                }
+            } catch (ignored: Exception) {
+            }
+        }
+
+        val missingMedia = spaceMedia.filter { medium ->
+            existingDbPaths.add(medium.path.lowercase())
+        }
+        if (missingMedia.isNotEmpty()) {
+            try {
+                mediaDB.insertAll(missingMedia)
+            } catch (ignored: Exception) {
+            }
         }
     }
 
