@@ -209,6 +209,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     private var mIsThirdPartyIntent = false
     private var mIsGettingDirs = false
     private var mLoadedInitialPhotos = false
+    @Volatile
+    private var mLoadedSpaceMedia = false
     private var mShouldStopFetching = false
     private val mDirsFetchLock = Any()
     private val mSpaceFetchGeneration = AtomicLong(0L)
@@ -395,6 +397,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             if (mReloadDirsOnResume) {
                 mReloadDirsOnResume = false
                 mLoadedInitialPhotos = false
+                mLoadedSpaceMedia = false
                 mDirs = ArrayList()
                 mDirsIgnoringSearch = ArrayList()
                 binding.directoriesGrid.adapter = null
@@ -430,6 +433,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
         if (mStoredScrollHorizontally != config.scrollHorizontally) {
             mLoadedInitialPhotos = false
+            mLoadedSpaceMedia = false
             binding.directoriesGrid.adapter = null
             getDirectories()
         }
@@ -1007,6 +1011,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
     private fun toggleTemporarilyShowHidden(show: Boolean) {
         mLoadedInitialPhotos = false
+        mLoadedSpaceMedia = false
         config.temporarilyShowHidden = show
         binding.directoriesGrid.adapter = null
         getDirectories()
@@ -1025,6 +1030,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
     private fun toggleTemporarilyShowExcluded(show: Boolean) {
         mLoadedInitialPhotos = false
+        mLoadedSpaceMedia = false
         config.temporarilyShowExcluded = show
         binding.directoriesGrid.adapter = null
         getDirectories()
@@ -1494,6 +1500,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 mDirsIgnoringSearch = ArrayList()
                 mSpaceMedia = ArrayList()
                 mSpaceMediaSpaceId = null
+                mLoadedSpaceMedia = true
                 mLoadedInitialPhotos = true
             }
             runOnUiThread {
@@ -1509,10 +1516,12 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
 
         if (activeSpace != null && !activeSpace.files.isNullOrEmpty()) {
+            mLoadedSpaceMedia = false
             fetchSpaceMedia(fetchIdentity)
         } else {
             mSpaceMedia = ArrayList()
             mSpaceMediaSpaceId = null
+            mLoadedSpaceMedia = true
         }
 
         if (activeSpace != null && activeSpace.folders.isEmpty()) {
@@ -2262,7 +2271,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             return
         }
         binding.directoriesGrid.restoreScrollPosition(pending)
-        if (mLoadedInitialPhotos || displayedItemCount > pending.position) {
+        if ((mLoadedInitialPhotos && mLoadedSpaceMedia) || displayedItemCount > pending.position) {
             mPendingMainScrollRestore = null
         }
     }
@@ -2502,6 +2511,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         mSpacesDrawerHelper?.refresh()
         refreshMenuItems()
         mLoadedInitialPhotos = false
+        mLoadedSpaceMedia = false
         binding.directoriesGrid.adapter = null
         getDirectories()
     }
@@ -2593,6 +2603,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
         mReloadDirsOnResume = false
         mLoadedInitialPhotos = false
+        mLoadedSpaceMedia = false
         mDirs = ArrayList()
         mDirsIgnoringSearch = ArrayList()
         binding.directoriesGrid.adapter = null
@@ -2740,6 +2751,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                     }
                     mSpaceMedia = freshItems.filterIsInstance<Medium>().toCollection(ArrayList())
                     mSpaceMediaSpaceId = fetchIdentity.spaceId
+                    mLoadedSpaceMedia = true
                     checkPlaceholderVisibility(mDirs)
                     setupAdapter(mDirs, fetchGeneration = fetchIdentity.generation)
                 }.also { it.execute() }
