@@ -2111,7 +2111,11 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
     private fun getSpaceMediaToShow(activeSpace: Space?): ArrayList<Medium> {
         return if (activeSpace != null && mCurrentPathPrefix.isEmpty() && !mIsThirdPartyIntent) {
-            mSpaceMedia.clone() as ArrayList<Medium>
+            synchronized(mDirsFetchLock) {
+                mSpaceMedia.filterNotTo(ArrayList()) {
+                    config.isFolderProtected(it.path.getParentPath())
+                }
+            }
         } else {
             ArrayList()
         }
