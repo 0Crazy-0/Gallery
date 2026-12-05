@@ -367,7 +367,11 @@ class MediaFetcher(val context: Context) {
             RECYCLE_BIN -> deletedMedia.map { File(it.path) }.toMutableList() as ArrayList<File>
             SPACE_FILES -> {
                 val spaceFilePaths = config.getActiveSpace()?.files.orEmpty()
-                spaceFilePaths.filter { (showHidden || !it.contains("/.")) && File(it).exists() }
+                spaceFilePaths.filter {
+                    (showHidden || !it.contains("/.")) &&
+                        !config.isFolderProtected(it.getParentPath()) &&
+                        File(it).exists()
+                }
                     .map { File(it) }
                     .toMutableList() as ArrayList<File>
             }

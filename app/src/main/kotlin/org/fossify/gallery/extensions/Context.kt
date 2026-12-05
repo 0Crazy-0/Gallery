@@ -974,6 +974,7 @@ fun Context.getCachedMedia(
 
         if (path == SPACE_FILES) {
             val spaceFiles = activeSpace?.files.orEmpty()
+                .filterNot { config.isFolderProtected(it.getParentPath()) }
             if (spaceFiles.isNotEmpty()) {
                 spaceFiles.chunked(900).forEach { chunk ->
                     try {
@@ -1025,8 +1026,9 @@ fun Context.getCachedMedia(
             }
 
             if (path.isEmpty() && activeSpace != null && !activeSpace.files.isNullOrEmpty()) {
+                val spaceFiles = activeSpace.files.filterNot { config.isFolderProtected(it.getParentPath()) }
                 val existingPaths = media.mapTo(HashSet(media.size)) { it.path.lowercase() }
-                activeSpace.files.chunked(900).forEach { chunk ->
+                spaceFiles.chunked(900).forEach { chunk ->
                     try {
                         mediaDB.getMediaFromFullPaths(chunk).forEach { medium ->
                             if (existingPaths.add(medium.path.lowercase())) {
