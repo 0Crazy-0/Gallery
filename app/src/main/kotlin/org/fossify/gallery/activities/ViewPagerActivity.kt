@@ -1596,6 +1596,7 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
                 finish()
                 return
             }
+            mRandomSlideshowStopped = false
             mPos = mPos.coerceAtMost(remaining.lastIndex)
             mPrevHashcode = 0
             refreshUI(remaining, refetchViewPagerPosition = false)
