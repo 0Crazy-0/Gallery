@@ -2158,7 +2158,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                     mDirsIgnoringSearch = dirs
                     binding.directoriesGrid.adapter = this
                     setupScrollDirection()
-                    restoreMainScrollIfPending(dirsToShow, textToSearch)
+                    restoreMainScrollIfPending(textToSearch)
 
                     if (config.viewTypeFolders == VIEW_TYPE_LIST && areSystemAnimationsEnabled) {
                         binding.directoriesGrid.scheduleLayoutAnimation()
@@ -2187,7 +2187,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 checkPlaceholderVisibility(dirsToShow, spaceMediaToShow)
 
                 (binding.directoriesGrid.adapter as? DirectoryAdapter)?.updateData(dirsToShow, spaceMediaToShow)
-                restoreMainScrollIfPending(dirsToShow, textToSearch)
+                restoreMainScrollIfPending(textToSearch)
             }
         }
 
@@ -2197,16 +2197,14 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }, 500)
     }
 
-    private fun restoreMainScrollIfPending(
-        dirsToShow: List<Directory>,
-        textToSearch: String
-    ) {
+    private fun restoreMainScrollIfPending(textToSearch: String) {
         val pending = mPendingMainScrollRestore ?: return
-        if (dirsToShow.isEmpty() || textToSearch.isNotEmpty()) {
+        val displayedItemCount = binding.directoriesGrid.adapter?.itemCount ?: 0
+        if (displayedItemCount == 0 || textToSearch.isNotEmpty()) {
             return
         }
         binding.directoriesGrid.restoreScrollPosition(pending)
-        if (mLoadedInitialPhotos || dirsToShow.size > pending.position) {
+        if (mLoadedInitialPhotos || displayedItemCount > pending.position) {
             mPendingMainScrollRestore = null
         }
     }
