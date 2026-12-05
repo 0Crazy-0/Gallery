@@ -1141,17 +1141,14 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         spaceMedia: List<Medium> = emptyList()
     ) {
         val OTGPath = config.OTGPath
-        deleteFiles(fileDirItems) { wasSuccess ->
+        deleteFiles(fileDirItems) {
             ensureBackgroundThread {
                 folders.filter { !getDoesFilePathExist(it.absolutePath, OTGPath) }.forEach {
                     directoryDB.deleteDirPath(it.absolutePath)
                 }
 
-                val spaceMediaPaths = spaceMedia.map { it.path }
-                val deletedSpaceMediaPaths = if (wasSuccess) {
-                    spaceMediaPaths
-                } else {
-                    spaceMediaPaths.filter { !getDoesFilePathExist(it, OTGPath) }
+                val deletedSpaceMediaPaths = spaceMedia.map { it.path }.filter {
+                    !getDoesFilePathExist(it, OTGPath)
                 }
 
                 if (deletedSpaceMediaPaths.isNotEmpty()) {
