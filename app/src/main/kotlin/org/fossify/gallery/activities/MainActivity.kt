@@ -958,9 +958,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
     private fun showFilterMediaDialog() {
         FilterMediaDialog(this) {
-            synchronized(mDirsFetchLock) {
-                mShouldStopFetching = true
-            }
+            invalidateDirectoryFetch()
             binding.directoriesRefreshLayout.isRefreshing = true
             binding.directoriesGrid.adapter = null
             getDirectories()
@@ -1027,6 +1025,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         mLoadedInitialPhotos = false
         mLoadedSpaceMedia = false
         config.temporarilyShowHidden = show
+        invalidateDirectoryFetch()
         binding.directoriesGrid.adapter = null
         getDirectories()
         refreshMenuItems()
