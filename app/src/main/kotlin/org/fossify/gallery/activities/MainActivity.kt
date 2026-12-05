@@ -1531,9 +1531,9 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             return
         }
 
-        if (activeSpace != null && !activeSpace.files.isNullOrEmpty()) {
+        val hasSpaceFiles = activeSpace != null && !activeSpace.files.isNullOrEmpty()
+        if (hasSpaceFiles) {
             mLoadedSpaceMedia = false
-            fetchSpaceMedia(fetchIdentity)
         } else {
             mSpaceMedia = ArrayList()
             mSpaceMediaCacheKey = null
@@ -1549,6 +1549,9 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 mDirs = ArrayList()
                 mDirsIgnoringSearch = ArrayList()
                 mLoadedInitialPhotos = true
+            }
+            if (hasSpaceFiles) {
+                fetchSpaceMedia(fetchIdentity)
             }
             runOnUiThread {
                 if (!isCurrentDirectoryFetch(fetchIdentity.generation)) {
@@ -1579,9 +1582,10 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 return
             }
 
-            if (config.groupDirectSubfolders) {
-                mDirs = dirs.clone() as ArrayList<Directory>
-            }
+            mDirs = dirs.clone() as ArrayList<Directory>
+        }
+        if (hasSpaceFiles) {
+            fetchSpaceMedia(fetchIdentity)
         }
 
         var isPlaceholderVisible = dirs.isEmpty()
@@ -1905,13 +1909,15 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             checkLastMediaChanged()
         }
 
+        val validatedDirs = dirs.clone() as ArrayList<Directory>
         runOnUiThread {
             if (!isCurrentDirectoryFetch(fetchIdentity.generation)) {
                 return@runOnUiThread
             }
 
             binding.directoriesRefreshLayout.isRefreshing = false
-            checkPlaceholderVisibility(dirs)
+            checkPlaceholderVisibility(validatedDirs)
+            setupAdapter(validatedDirs, fetchGeneration = fetchIdentity.generation)
         }
 
         checkInvalidDirectories(dirs, fetchIdentity.generation)
@@ -2740,10 +2746,14 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             }
             if (applied) {
                 runOnUiThread {
-                    if (isCurrentDirectoryFetch(fetchIdentity.generation)) {
-                        checkPlaceholderVisibility(mDirs)
-                        setupAdapter(mDirs, fetchGeneration = fetchIdentity.generation)
+                    val dirsSnapshot = synchronized(mDirsFetchLock) {
+                        if (!isCurrentDirectoryFetchLocked(fetchIdentity.generation)) {
+                            return@runOnUiThread
+                        }
+                        mDirs.clone() as ArrayList<Directory>
                     }
+                    checkPlaceholderVisibility(dirsSnapshot)
+                    setupAdapter(dirsSnapshot, fetchGeneration = fetchIdentity.generation)
                 }
             }
 
@@ -2761,14 +2771,20 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                     respectActiveSpace = true
                 ) { freshItems ->
                     val latestSpace = config.getActiveSpace()
-                    if (!isCurrentDirectoryFetch(fetchIdentity.generation) || !matchesSpaceSnapshot(latestSpace, fetchIdentity)) {
+                    if (!matchesSpaceSnapshot(latestSpace, fetchIdentity)) {
                         return@GetMediaAsynctask
                     }
-                    mSpaceMedia = freshItems.filterIsInstance<Medium>().toCollection(ArrayList())
-                    mSpaceMediaCacheKey = fetchIdentity.spaceMediaKey()
-                    mLoadedSpaceMedia = true
-                    checkPlaceholderVisibility(mDirs)
-                    setupAdapter(mDirs, fetchGeneration = fetchIdentity.generation)
+                    val dirsSnapshot = synchronized(mDirsFetchLock) {
+                        if (!isCurrentDirectoryFetchLocked(fetchIdentity.generation)) {
+                            return@GetMediaAsynctask
+                        }
+                        mSpaceMedia = freshItems.filterIsInstance<Medium>().toCollection(ArrayList())
+                        mSpaceMediaCacheKey = fetchIdentity.spaceMediaKey()
+                        mLoadedSpaceMedia = true
+                        mDirs.clone() as ArrayList<Directory>
+                    }
+                    checkPlaceholderVisibility(dirsSnapshot)
+                    setupAdapter(dirsSnapshot, fetchGeneration = fetchIdentity.generation)
                 }.also { it.execute() }
             }
         }
