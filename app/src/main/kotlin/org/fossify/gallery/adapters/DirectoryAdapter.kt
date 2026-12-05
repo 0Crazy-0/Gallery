@@ -1207,6 +1207,10 @@ class DirectoryAdapter(
     }
 
     override fun onRowMoved(fromPosition: Int, toPosition: Int) {
+        if (fromPosition !in dirs.indices || toPosition !in dirs.indices) {
+            return
+        }
+
         if (fromPosition < toPosition) {
             for (i in fromPosition until toPosition) {
                 Collections.swap(dirs, i, i + 1)
