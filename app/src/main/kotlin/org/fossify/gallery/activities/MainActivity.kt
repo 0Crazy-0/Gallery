@@ -196,7 +196,17 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         val spaceId: String,
         val spaceFolders: List<String>?,
         val spaceExcludedFolders: List<String>?,
-        val spaceFiles: List<String>?
+        val spaceFiles: List<String>?,
+        val shouldShowHidden: Boolean,
+        val filterMedia: Int
+    ) {
+        fun spaceMediaKey() = SpaceMediaCacheKey(spaceId, shouldShowHidden, filterMedia)
+    }
+
+    private data class SpaceMediaCacheKey(
+        val spaceId: String,
+        val shouldShowHidden: Boolean,
+        val filterMedia: Int
     )
 
     private var mIsPickImageIntent = false
@@ -237,8 +247,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     private var mDirsIgnoringSearch = ArrayList<Directory>()
     private var mSpaceMedia = ArrayList<Medium>()
 
-    // id of the space whose media is currently stored at mSpaceMedia, null when not set
-    private var mSpaceMediaSpaceId: String? = null
+    // space id and visibility settings for which mSpaceMedia is currently populated, null when not set
+    private var mSpaceMediaCacheKey: SpaceMediaCacheKey? = null
 
     private var mStoredAnimateGifs = true
     private var mStoredCropThumbnails = true
@@ -843,7 +853,9 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             spaceId = activeSpace?.id.orEmpty(),
             spaceFolders = activeSpace?.folders?.toList(),
             spaceExcludedFolders = activeSpace?.excludedFolders?.toList(),
-            spaceFiles = activeSpace?.files?.toList()
+            spaceFiles = activeSpace?.files?.toList(),
+            shouldShowHidden = config.shouldShowHidden,
+            filterMedia = config.filterMedia
         )
     }
 
@@ -865,7 +877,9 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         return activeSpace?.id.orEmpty() == fetchIdentity.spaceId &&
             activeSpace?.folders == fetchIdentity.spaceFolders &&
             activeSpace?.excludedFolders == fetchIdentity.spaceExcludedFolders &&
-            activeSpace?.files == fetchIdentity.spaceFiles
+            activeSpace?.files == fetchIdentity.spaceFiles &&
+            config.shouldShowHidden == fetchIdentity.shouldShowHidden &&
+            config.filterMedia == fetchIdentity.filterMedia
     }
 
     private fun isCurrentDirectoryFetchLocked(fetchGeneration: Long): Boolean {
@@ -1501,7 +1515,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 mDirs = ArrayList()
                 mDirsIgnoringSearch = ArrayList()
                 mSpaceMedia = ArrayList()
-                mSpaceMediaSpaceId = null
+                mSpaceMediaCacheKey = null
                 mLoadedSpaceMedia = true
                 mLoadedInitialPhotos = true
             }
@@ -1522,7 +1536,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             fetchSpaceMedia(fetchIdentity)
         } else {
             mSpaceMedia = ArrayList()
-            mSpaceMediaSpaceId = null
+            mSpaceMediaCacheKey = null
             mLoadedSpaceMedia = true
         }
 
@@ -2508,7 +2522,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             mDirs = ArrayList()
             mDirsIgnoringSearch = ArrayList()
             mSpaceMedia = ArrayList()
-            mSpaceMediaSpaceId = null
+            mSpaceMediaCacheKey = null
         }
         mSpacesDrawerHelper?.refresh()
         refreshMenuItems()
@@ -2685,13 +2699,14 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
     }
 
-    // clears stale media left over from a previously active space, while keeping it for a refresh of the same space
+    // clears stale media left over from a previously active space or visibility change, while keeping it for a refresh of the same space and visibility
     private fun ensureSpaceMediaBelongsTo(fetchIdentity: DirectoryFetchIdentity) {
+        val targetKey = fetchIdentity.spaceMediaKey()
         synchronized(mDirsFetchLock) {
             if (!isCurrentDirectoryFetchLocked(fetchIdentity.generation)) return
-            if (mSpaceMediaSpaceId != fetchIdentity.spaceId) {
+            if (mSpaceMediaCacheKey != targetKey) {
                 mSpaceMedia = ArrayList()
-                mSpaceMediaSpaceId = fetchIdentity.spaceId
+                mSpaceMediaCacheKey = targetKey
             }
         }
     }
@@ -2714,22 +2729,20 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 return@getCachedMedia
             }
             val cachedMedia = cachedItems.filterIsInstance<Medium>().toCollection(ArrayList())
-            if (cachedMedia.isNotEmpty()) {
-                val applied = synchronized(mDirsFetchLock) {
-                    if (isCurrentDirectoryFetchLocked(fetchIdentity.generation)) {
-                        mSpaceMedia = cachedMedia
-                        mSpaceMediaSpaceId = fetchIdentity.spaceId
-                        true
-                    } else {
-                        false
-                    }
+            val applied = synchronized(mDirsFetchLock) {
+                if (isCurrentDirectoryFetchLocked(fetchIdentity.generation)) {
+                    mSpaceMedia = cachedMedia
+                    mSpaceMediaCacheKey = fetchIdentity.spaceMediaKey()
+                    true
+                } else {
+                    false
                 }
-                if (applied) {
-                    runOnUiThread {
-                        if (isCurrentDirectoryFetch(fetchIdentity.generation)) {
-                            checkPlaceholderVisibility(mDirs)
-                            setupAdapter(mDirs, fetchGeneration = fetchIdentity.generation)
-                        }
+            }
+            if (applied) {
+                runOnUiThread {
+                    if (isCurrentDirectoryFetch(fetchIdentity.generation)) {
+                        checkPlaceholderVisibility(mDirs)
+                        setupAdapter(mDirs, fetchGeneration = fetchIdentity.generation)
                     }
                 }
             }
@@ -2752,7 +2765,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                         return@GetMediaAsynctask
                     }
                     mSpaceMedia = freshItems.filterIsInstance<Medium>().toCollection(ArrayList())
-                    mSpaceMediaSpaceId = fetchIdentity.spaceId
+                    mSpaceMediaCacheKey = fetchIdentity.spaceMediaKey()
                     mLoadedSpaceMedia = true
                     checkPlaceholderVisibility(mDirs)
                     setupAdapter(mDirs, fetchGeneration = fetchIdentity.generation)
