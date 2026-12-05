@@ -80,7 +80,8 @@ object SpacesBackupHelper {
         val id: String? = null,
         val name: String? = null,
         val folders: List<String?>? = null,
-        val excludedFolders: List<String?>? = null
+        val excludedFolders: List<String?>? = null,
+        val files: List<String?>? = null
     )
 
     private fun parseSpaces(spacesJson: String?): List<RawSpace>? {
@@ -114,12 +115,14 @@ object SpacesBackupHelper {
                 val cleanId = raw.id.orEmpty().ifBlank { UUID.randomUUID().toString() }
                 val cleanExcluded = normalizePathList(raw.excludedFolders.orEmpty().filterNotNull())
                 val cleanFolders = rawFolders.compactSpaceFolders(cleanExcluded)
+                val cleanFiles = normalizePathList(raw.files.orEmpty().filterNotNull())
                 result.add(
                     Space(
                         id = cleanId,
                         name = trimmedName,
                         folders = cleanFolders,
-                        excludedFolders = cleanExcluded.ifEmpty { null }
+                        excludedFolders = cleanExcluded.ifEmpty { null },
+                        files = cleanFiles.ifEmpty { null }
                     )
                 )
             }

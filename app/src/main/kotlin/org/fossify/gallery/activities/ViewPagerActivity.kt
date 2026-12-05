@@ -99,6 +99,7 @@ import org.fossify.gallery.asynctasks.GetMediaAsynctask
 import org.fossify.gallery.databinding.ActivityMediumBinding
 import org.fossify.gallery.dialogs.DeleteWithRememberDialog
 import org.fossify.gallery.dialogs.SaveAsDialog
+import org.fossify.gallery.dialogs.SelectSpaceDialog
 import org.fossify.gallery.dialogs.SlideshowDialog
 import org.fossify.gallery.extensions.config
 import org.fossify.gallery.extensions.favoritesDB
@@ -108,6 +109,8 @@ import org.fossify.gallery.extensions.getShortcutImage
 import org.fossify.gallery.extensions.handleMediaManagementPrompt
 import org.fossify.gallery.extensions.hideSystemUI
 import org.fossify.gallery.extensions.isDownloadsFolder
+import org.fossify.gallery.extensions.isFileInSpace
+import org.fossify.gallery.extensions.isPathInSpace
 import org.fossify.gallery.extensions.launchResizeImageDialog
 import org.fossify.gallery.extensions.launchSettings
 import org.fossify.gallery.extensions.mediaDB
@@ -317,7 +320,11 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
                     currentMedium.isFavorite && visibleBottomActions and BOTTOM_ACTION_TOGGLE_FAVORITE == 0 && !currentMedium.getIsInRecycleBin()
 
                 findItem(R.id.menu_restore_file).isVisible = currentMedium.path.startsWith(recycleBinPath)
+                val activeSpace = config.getActiveSpace()
                 findItem(R.id.menu_create_shortcut).isVisible = true
+                findItem(R.id.menu_add_to_space)?.isVisible = !isExternalIntent() && !currentMedium.getIsInRecycleBin() && config.getSpaces().isNotEmpty()
+                findItem(R.id.menu_remove_from_space)?.isVisible =
+                    !isExternalIntent() && !currentMedium.getIsInRecycleBin() && activeSpace != null && currentMedium.path.isFileInSpace(activeSpace)
                 findItem(R.id.menu_change_orientation).isVisible = rotationDegrees == 0 && visibleBottomActions and BOTTOM_ACTION_CHANGE_ORIENTATION == 0
                 findItem(R.id.menu_rotate).setShowAsAction(
                     if (rotationDegrees != 0) {
@@ -375,6 +382,8 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
                 R.id.menu_save_as -> saveImageAs()
                 R.id.menu_create_shortcut -> createShortcut()
                 R.id.menu_resize -> resizeImage()
+                R.id.menu_add_to_space -> addCurrentMediumToSpace()
+                R.id.menu_remove_from_space -> removeCurrentMediumFromSpace()
                 R.id.menu_settings -> launchSettings()
                 R.id.menu_copy_to_clipboard -> copyImageToClipboard()
                 else -> return@setOnMenuItemClickListener false
@@ -1542,5 +1551,57 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
 
     private fun isExternalIntent(): Boolean {
         return !intent.getBooleanExtra(IS_FROM_GALLERY, false)
+    }
+
+    private fun addCurrentMediumToSpace() {
+        val path = getCurrentPath()
+        val spaces = config.getSpaces()
+        if (path.isEmpty() || spaces.isEmpty()) {
+            return
+        }
+
+        SelectSpaceDialog(this, spaces, listOf(path), isFilesSelection = true) { selectedSpace ->
+            val addedPaths = config.addFilesToSpace(selectedSpace.id, listOf(path))
+            if (addedPaths.isNotEmpty()) {
+                toast(
+                    resources.getQuantityString(
+                        R.plurals.space_files_added,
+                        addedPaths.size,
+                        addedPaths.size,
+                        selectedSpace.name
+                    )
+                )
+            } else {
+                toast(R.string.space_folder_already_added)
+            }
+            refreshMenuItems()
+        }
+    }
+
+    private fun removeCurrentMediumFromSpace() {
+        val activeSpace = config.getActiveSpace() ?: return
+        val path = getCurrentPath()
+        if (path.isEmpty()) {
+            return
+        }
+
+        config.removeFilesFromSpace(activeSpace.id, listOf(path))
+        val shouldRemoveFromCurrentList =
+            mDirectory == org.fossify.gallery.helpers.SPACE_FILES ||
+                (mShowAll && !path.getParentPath().isPathInSpace(activeSpace))
+        if (shouldRemoveFromCurrentList) {
+            mIgnoredPaths.add(path)
+            val remaining = mMediaFiles.filterTo(ArrayList()) { it.path != path }
+            if (remaining.isEmpty()) {
+                finish()
+                return
+            }
+            mRandomSlideshowStopped = false
+            mPos = mPos.coerceAtMost(remaining.lastIndex)
+            mPrevHashcode = 0
+            refreshUI(remaining, refetchViewPagerPosition = false)
+        } else {
+            refreshMenuItems()
+        }
     }
 }

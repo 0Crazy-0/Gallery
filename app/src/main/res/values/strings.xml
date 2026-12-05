@@ -324,6 +324,7 @@
     <string name="spaces_empty_placeholder">No spaces yet.\nTap + to create one</string>
     <string name="select_folders">Select folders</string>
     <string name="add_folder_to_space">Add folder to space</string>
+    <string name="add_photos_to_space">Add photos to space</string>
     <string name="add_to_space">Add to space</string>
     <string name="remove_folder_from_space">Remove folder from space</string>
     <string name="remove_from_space">Remove from space</string>
@@ -332,9 +333,19 @@
         <item quantity="one">%d folder</item>
         <item quantity="other">%d folders</item>
     </plurals>
+    <plurals name="space_files_count">
+        <item quantity="one">%d photo</item>
+        <item quantity="other">%d photos</item>
+    </plurals>
+    <string name="delete_warning_items">WARNING: You are deleting %s</string>
+    <string name="delete_warning_mixed">%1$s and %2$s</string>
     <plurals name="space_folders_added">
         <item quantity="one">%1$d folder added to \"%2$s\"</item>
         <item quantity="other">%1$d folders added to \"%2$s\"</item>
+    </plurals>
+    <plurals name="space_files_added">
+        <item quantity="one">%1$d photo added to \"%2$s\"</item>
+        <item quantity="other">%1$d photos added to \"%2$s\"</item>
     </plurals>
     <string name="space_no_folders">No folders selected in this space</string>
     <string name="space_no_subfolders">No subfolders</string>

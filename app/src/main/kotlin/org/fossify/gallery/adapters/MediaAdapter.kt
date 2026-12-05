@@ -57,10 +57,12 @@ import org.fossify.gallery.databinding.ThumbnailSectionBinding
 import org.fossify.gallery.databinding.VideoItemGridBinding
 import org.fossify.gallery.databinding.VideoItemListBinding
 import org.fossify.gallery.dialogs.DeleteWithRememberDialog
+import org.fossify.gallery.dialogs.SelectSpaceDialog
 import org.fossify.gallery.extensions.config
 import org.fossify.gallery.extensions.fixDateTaken
 import org.fossify.gallery.extensions.getShortcutImage
 import org.fossify.gallery.extensions.handleMediaManagementPrompt
+import org.fossify.gallery.extensions.isFileInSpace
 import org.fossify.gallery.extensions.launchResizeImageDialog
 import org.fossify.gallery.extensions.launchResizeMultipleImagesDialog
 import org.fossify.gallery.extensions.loadImage
@@ -186,6 +188,7 @@ class MediaAdapter(
         val isOneItemSelected = isOneItemSelected()
         val selectedPaths = selectedItems.map { it.path } as ArrayList<String>
         val isInRecycleBin = selectedItems.firstOrNull()?.getIsInRecycleBin() == true
+        val activeSpace = config.getActiveSpace()
         menu.apply {
             findItem(R.id.cab_rename).isVisible = !isInRecycleBin
             findItem(R.id.cab_add_to_favorites).isVisible = !isInRecycleBin
@@ -198,6 +201,9 @@ class MediaAdapter(
             findItem(R.id.cab_confirm_selection).isVisible = isAGetIntent && allowMultiplePicks && selectedKeys.isNotEmpty()
             findItem(R.id.cab_restore_recycle_bin_files).isVisible = selectedPaths.all { it.startsWith(activity.recycleBinPath) }
             findItem(R.id.cab_create_shortcut).isVisible = isOneItemSelected
+            findItem(R.id.cab_add_to_space)?.isVisible = !isAGetIntent && !isInRecycleBin && config.getSpaces().isNotEmpty()
+            findItem(R.id.cab_remove_from_space)?.isVisible =
+                !isAGetIntent && !isInRecycleBin && activeSpace != null && selectedPaths.any { it.isFileInSpace(activeSpace) }
 
             checkHideBtnVisibility(this, selectedItems)
             checkFavoriteBtnVisibility(this, selectedItems)
@@ -231,8 +237,47 @@ class MediaAdapter(
             R.id.cab_fix_date_taken -> fixDateTaken()
             R.id.cab_set_as -> setAs()
             R.id.cab_resize -> resize()
+            R.id.cab_add_to_space -> addSelectedFilesToSpace()
+            R.id.cab_remove_from_space -> removeSelectedFilesFromSpace()
             R.id.cab_delete -> checkDeleteConfirmation()
         }
+    }
+
+    private fun addSelectedFilesToSpace() {
+        val selectedPaths = getSelectedItems().map { it.path }
+        val spaces = config.getSpaces()
+        if (selectedPaths.isEmpty() || spaces.isEmpty()) {
+            return
+        }
+
+        SelectSpaceDialog(activity, spaces, selectedPaths, isFilesSelection = true) { selectedSpace ->
+            val addedPaths = config.addFilesToSpace(selectedSpace.id, selectedPaths)
+            finishActMode()
+            if (addedPaths.isNotEmpty()) {
+                activity.toast(
+                    activity.resources.getQuantityString(
+                        R.plurals.space_files_added,
+                        addedPaths.size,
+                        addedPaths.size,
+                        selectedSpace.name
+                    )
+                )
+            } else {
+                activity.toast(R.string.space_folder_already_added)
+            }
+        }
+    }
+
+    private fun removeSelectedFilesFromSpace() {
+        val activeSpace = config.getActiveSpace() ?: return
+        val selectedPaths = getSelectedItems().map { it.path }
+        if (selectedPaths.isEmpty()) {
+            return
+        }
+
+        config.removeFilesFromSpace(activeSpace.id, selectedPaths)
+        finishActMode()
+        listener?.refreshItems()
     }
 
     override fun getSelectableItemCount() = media.filter { it is Medium }.size

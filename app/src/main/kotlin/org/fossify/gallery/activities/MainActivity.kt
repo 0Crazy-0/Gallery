@@ -137,9 +137,12 @@ import org.fossify.gallery.helpers.GROUP_BY_LAST_MODIFIED_DAILY
 import org.fossify.gallery.helpers.GROUP_BY_LAST_MODIFIED_MONTHLY
 import org.fossify.gallery.helpers.GROUP_DESCENDING
 import org.fossify.gallery.helpers.LOCATION_INTERNAL
+import org.fossify.gallery.asynctasks.GetMediaAsynctask
+import org.fossify.gallery.helpers.DIRECTORY_PATH
 import org.fossify.gallery.helpers.MAX_COLUMN_COUNT
 import org.fossify.gallery.helpers.MONTH_MILLISECONDS
 import org.fossify.gallery.helpers.MediaFetcher
+import org.fossify.gallery.helpers.PATH
 import org.fossify.gallery.helpers.PICKED_PATHS
 import org.fossify.gallery.helpers.RECYCLE_BIN
 import org.fossify.gallery.helpers.RESPECT_ACTIVE_SPACE
@@ -148,6 +151,7 @@ import org.fossify.gallery.helpers.SET_WALLPAPER_INTENT
 import org.fossify.gallery.helpers.SHOW_ALL
 import org.fossify.gallery.helpers.SHOW_TEMP_HIDDEN_DURATION
 import org.fossify.gallery.helpers.SKIP_AUTHENTICATION
+import org.fossify.gallery.helpers.SPACE_FILES
 import org.fossify.gallery.helpers.SPACE_PARENT_SUBFOLDERS
 import org.fossify.gallery.helpers.SpacesDrawerHelper
 import org.fossify.gallery.helpers.TYPE_GIFS
@@ -191,7 +195,18 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         val generation: Long,
         val spaceId: String,
         val spaceFolders: List<String>?,
-        val spaceExcludedFolders: List<String>?
+        val spaceExcludedFolders: List<String>?,
+        val spaceFiles: List<String>?,
+        val shouldShowHidden: Boolean,
+        val filterMedia: Int
+    ) {
+        fun spaceMediaKey() = SpaceMediaCacheKey(spaceId, shouldShowHidden, filterMedia)
+    }
+
+    private data class SpaceMediaCacheKey(
+        val spaceId: String,
+        val shouldShowHidden: Boolean,
+        val filterMedia: Int
     )
 
     private var mIsPickImageIntent = false
@@ -204,6 +219,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     private var mIsThirdPartyIntent = false
     private var mIsGettingDirs = false
     private var mLoadedInitialPhotos = false
+    @Volatile
+    private var mLoadedSpaceMedia = false
     private var mShouldStopFetching = false
     private val mDirsFetchLock = Any()
     private val mSpaceFetchGeneration = AtomicLong(0L)
@@ -225,8 +242,13 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     private var mTempShowHiddenHandler = Handler()
     private var mZoomListener: MyRecyclerView.MyZoomListener? = null
     private var mLastMediaFetcher: MediaFetcher? = null
+    private var mSpaceMediaTask: GetMediaAsynctask? = null
     private var mDirs = ArrayList<Directory>()
     private var mDirsIgnoringSearch = ArrayList<Directory>()
+    private var mSpaceMedia = ArrayList<Medium>()
+
+    // space id and visibility settings for which mSpaceMedia is currently populated, null when not set
+    private var mSpaceMediaCacheKey: SpaceMediaCacheKey? = null
 
     private var mStoredAnimateGifs = true
     private var mStoredCropThumbnails = true
@@ -385,6 +407,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             if (mReloadDirsOnResume) {
                 mReloadDirsOnResume = false
                 mLoadedInitialPhotos = false
+                mLoadedSpaceMedia = false
                 mDirs = ArrayList()
                 mDirsIgnoringSearch = ArrayList()
                 binding.directoriesGrid.adapter = null
@@ -420,6 +443,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
         if (mStoredScrollHorizontally != config.scrollHorizontally) {
             mLoadedInitialPhotos = false
+            mLoadedSpaceMedia = false
             binding.directoriesGrid.adapter = null
             getDirectories()
         }
@@ -632,6 +656,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 findItem(R.id.more_apps_from_us).isVisible =
                     resources.getBoolean(org.fossify.commons.R.bool.is_google_play_build)
                 findItem(R.id.add_folder_to_space)?.isVisible = activeSpace != null
+                findItem(R.id.add_photos_to_space)?.isVisible = activeSpace != null
                 findItem(R.id.remove_folder_from_space)?.isVisible =
                     activeSpace != null && activeSpace.folders.isNotEmpty()
             }
@@ -682,6 +707,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 R.id.filter -> showFilterMediaDialog()
                 R.id.open_spaces -> mSpacesDrawerHelper?.openDrawer()
                 R.id.add_folder_to_space -> addFolderToActiveSpace()
+                R.id.add_photos_to_space -> addPhotosToActiveSpace()
                 R.id.remove_folder_from_space -> showRemoveFoldersFromSpaceDialog()
                 R.id.show_all -> showAllMedia()
                 R.id.change_view_type -> changeViewType()
@@ -826,7 +852,10 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             generation = generation,
             spaceId = activeSpace?.id.orEmpty(),
             spaceFolders = activeSpace?.folders?.toList(),
-            spaceExcludedFolders = activeSpace?.excludedFolders?.toList()
+            spaceExcludedFolders = activeSpace?.excludedFolders?.toList(),
+            spaceFiles = activeSpace?.files?.toList(),
+            shouldShowHidden = config.shouldShowHidden,
+            filterMedia = config.filterMedia
         )
     }
 
@@ -835,6 +864,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             mSpaceFetchGeneration.incrementAndGet()
             mShouldStopFetching = true
             mLastMediaFetcher?.shouldStop = true
+            mSpaceMediaTask?.stopFetching()
+            mSpaceMediaTask = null
             mIsGettingDirs = false
         }
     }
@@ -845,7 +876,10 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     ): Boolean {
         return activeSpace?.id.orEmpty() == fetchIdentity.spaceId &&
             activeSpace?.folders == fetchIdentity.spaceFolders &&
-            activeSpace?.excludedFolders == fetchIdentity.spaceExcludedFolders
+            activeSpace?.excludedFolders == fetchIdentity.spaceExcludedFolders &&
+            activeSpace?.files == fetchIdentity.spaceFiles &&
+            config.shouldShowHidden == fetchIdentity.shouldShowHidden &&
+            config.filterMedia == fetchIdentity.filterMedia
     }
 
     private fun isCurrentDirectoryFetchLocked(fetchGeneration: Long): Boolean {
@@ -924,9 +958,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
     private fun showFilterMediaDialog() {
         FilterMediaDialog(this) {
-            synchronized(mDirsFetchLock) {
-                mShouldStopFetching = true
-            }
+            invalidateDirectoryFetch()
             binding.directoriesRefreshLayout.isRefreshing = true
             binding.directoriesGrid.adapter = null
             getDirectories()
@@ -991,7 +1023,9 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
     private fun toggleTemporarilyShowHidden(show: Boolean) {
         mLoadedInitialPhotos = false
+        mLoadedSpaceMedia = false
         config.temporarilyShowHidden = show
+        invalidateDirectoryFetch()
         binding.directoriesGrid.adapter = null
         getDirectories()
         refreshMenuItems()
@@ -1009,22 +1043,24 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
     private fun toggleTemporarilyShowExcluded(show: Boolean) {
         mLoadedInitialPhotos = false
+        mLoadedSpaceMedia = false
         config.temporarilyShowExcluded = show
         binding.directoriesGrid.adapter = null
         getDirectories()
         refreshMenuItems()
     }
 
-    override fun deleteFolders(folders: ArrayList<File>) {
+    override fun deleteFolders(folders: ArrayList<File>, spaceMedia: List<Medium>) {
         val fileDirItems = folders
             .asSequence()
             .filter { it.isDirectory }
             .map { FileDirItem(it.absolutePath, it.name, true) }
             .toMutableList() as ArrayList<FileDirItem>
 
+        val totalEntries = fileDirItems.size + spaceMedia.size
         when {
-            fileDirItems.isEmpty() -> return
-            fileDirItems.size == 1 -> {
+            totalEntries == 0 -> return
+            fileDirItems.size == 1 && spaceMedia.isEmpty() -> {
                 try {
                     toast(
                         String.format(
@@ -1041,12 +1077,12 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 val baseString = if (config.useRecycleBin && !config.tempSkipRecycleBin) {
                     org.fossify.commons.R.plurals.moving_items_into_bin
                 } else {
-                    org.fossify.commons.R.plurals.delete_items
+                    org.fossify.commons.R.plurals.deleting_items
                 }
 
                 toast(
                     msg = resources.getQuantityString(
-                        baseString, fileDirItems.size, fileDirItems.size
+                        baseString, totalEntries, totalEntries
                     )
                 )
             }
@@ -1068,35 +1104,85 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             }?.mapTo(itemsToDelete) { it.toFileDirItem(applicationContext) }
         }
 
-        if (config.useRecycleBin && !config.tempSkipRecycleBin) {
+        val existingPaths = itemsToDelete.mapTo(HashSet()) { it.path }
+        spaceMedia.forEach { medium ->
+            if (existingPaths.add(medium.path)) {
+                itemsToDelete.add(medium.toFileDirItem())
+            }
+        }
+
+        val originatingSpaceId = config.getActiveSpace()?.id
+        val useRecycleBin = config.useRecycleBin && !config.tempSkipRecycleBin
+        if (useRecycleBin) {
             val pathsToDelete = ArrayList<String>()
             itemsToDelete.mapTo(pathsToDelete) { it.path }
 
-            movePathsInRecycleBin(pathsToDelete) {
-                if (it) {
-                    deleteFilteredFileDirItems(itemsToDelete, folders)
-                } else {
-                    toast(org.fossify.commons.R.string.unknown_error_occurred)
+            ensureBackgroundThread {
+                ensureSpaceMediaInDB(spaceMedia)
+                movePathsInRecycleBin(pathsToDelete) {
+                    if (it) {
+                        deleteFilteredFileDirItems(itemsToDelete, folders, spaceMedia, originatingSpaceId, useRecycleBin)
+                    } else {
+                        toast(org.fossify.commons.R.string.unknown_error_occurred)
+                    }
                 }
             }
         } else {
-            deleteFilteredFileDirItems(itemsToDelete, folders)
+            deleteFilteredFileDirItems(itemsToDelete, folders, spaceMedia, originatingSpaceId, useRecycleBin)
+        }
+    }
+
+    private fun ensureSpaceMediaInDB(spaceMedia: List<Medium>) {
+        if (spaceMedia.isEmpty()) return
+
+        val existingDbPaths = HashSet<String>(spaceMedia.size)
+        spaceMedia.map { it.path }.distinct().chunked(900).forEach { chunk ->
+            try {
+                mediaDB.getMediaFromFullPaths(chunk).forEach { medium ->
+                    existingDbPaths.add(medium.path.lowercase())
+                }
+            } catch (ignored: Exception) {
+            }
+        }
+
+        val missingMedia = spaceMedia.filter { medium ->
+            existingDbPaths.add(medium.path.lowercase())
+        }
+        if (missingMedia.isNotEmpty()) {
+            try {
+                mediaDB.insertAll(missingMedia)
+            } catch (ignored: Exception) {
+            }
         }
     }
 
     private fun deleteFilteredFileDirItems(
         fileDirItems: ArrayList<FileDirItem>,
-        folders: ArrayList<File>
+        folders: ArrayList<File>,
+        spaceMedia: List<Medium> = emptyList(),
+        originatingSpaceId: String? = config.getActiveSpace()?.id,
+        useRecycleBin: Boolean = config.useRecycleBin && !config.tempSkipRecycleBin
     ) {
         val OTGPath = config.OTGPath
         deleteFiles(fileDirItems) {
-            runOnUiThread {
-                refreshItems()
-            }
-
             ensureBackgroundThread {
                 folders.filter { !getDoesFilePathExist(it.absolutePath, OTGPath) }.forEach {
                     directoryDB.deleteDirPath(it.absolutePath)
+                }
+
+                val deletedSpaceMediaPaths = spaceMedia.map { it.path }.filter {
+                    !getDoesFilePathExist(it, OTGPath)
+                }
+
+                if (deletedSpaceMediaPaths.isNotEmpty()) {
+                    originatingSpaceId?.let { spaceId ->
+                        config.removeFilesFromSpace(spaceId, deletedSpaceMediaPaths)
+                    }
+                    if (!useRecycleBin) {
+                        deletedSpaceMediaPaths.forEach {
+                            mediaDB.deleteMediumPath(it)
+                        }
+                    }
                 }
 
                 if (config.deleteEmptyFolders) {
@@ -1108,6 +1194,15 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                         .forEach {
                             tryDeleteFileDirItem(it.toFileDirItem(this), true, true)
                         }
+                }
+
+                runOnUiThread {
+                    if (deletedSpaceMediaPaths.isNotEmpty()) {
+                        getRecyclerAdapter()?.finishActMode()
+                        onSpaceFoldersChanged()
+                    } else {
+                        refreshItems()
+                    }
                 }
             }
         }
@@ -1410,6 +1505,40 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             mShouldStopFetching = false
         }
 
+        if (activeSpace != null && !activeSpace.hasContent()) {
+            synchronized(mDirsFetchLock) {
+                if (!isCurrentDirectoryFetchLocked(fetchIdentity.generation)) {
+                    return
+                }
+
+                mDirs = ArrayList()
+                mDirsIgnoringSearch = ArrayList()
+                mSpaceMedia = ArrayList()
+                mSpaceMediaCacheKey = null
+                mLoadedSpaceMedia = true
+                mLoadedInitialPhotos = true
+            }
+            runOnUiThread {
+                if (!isCurrentDirectoryFetch(fetchIdentity.generation)) {
+                    return@runOnUiThread
+                }
+
+                binding.directoriesRefreshLayout.isRefreshing = false
+                checkPlaceholderVisibility(ArrayList())
+                setupAdapter(ArrayList(), fetchGeneration = fetchIdentity.generation)
+            }
+            return
+        }
+
+        val hasSpaceFiles = activeSpace != null && !activeSpace.files.isNullOrEmpty()
+        if (hasSpaceFiles) {
+            mLoadedSpaceMedia = false
+        } else {
+            mSpaceMedia = ArrayList()
+            mSpaceMediaCacheKey = null
+            mLoadedSpaceMedia = true
+        }
+
         if (activeSpace != null && activeSpace.folders.isEmpty()) {
             synchronized(mDirsFetchLock) {
                 if (!isCurrentDirectoryFetchLocked(fetchIdentity.generation)) {
@@ -1419,6 +1548,9 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 mDirs = ArrayList()
                 mDirsIgnoringSearch = ArrayList()
                 mLoadedInitialPhotos = true
+            }
+            if (hasSpaceFiles) {
+                fetchSpaceMedia(fetchIdentity)
             }
             runOnUiThread {
                 if (!isCurrentDirectoryFetch(fetchIdentity.generation)) {
@@ -1449,9 +1581,10 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 return
             }
 
-            if (config.groupDirectSubfolders) {
-                mDirs = dirs.clone() as ArrayList<Directory>
-            }
+            mDirs = dirs.clone() as ArrayList<Directory>
+        }
+        if (hasSpaceFiles) {
+            fetchSpaceMedia(fetchIdentity)
         }
 
         var isPlaceholderVisible = dirs.isEmpty()
@@ -1775,13 +1908,15 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             checkLastMediaChanged()
         }
 
+        val validatedDirs = dirs.clone() as ArrayList<Directory>
         runOnUiThread {
             if (!isCurrentDirectoryFetch(fetchIdentity.generation)) {
                 return@runOnUiThread
             }
 
             binding.directoriesRefreshLayout.isRefreshing = false
-            checkPlaceholderVisibility(dirs)
+            checkPlaceholderVisibility(validatedDirs)
+            setupAdapter(validatedDirs, fetchGeneration = fetchIdentity.generation)
         }
 
         checkInvalidDirectories(dirs, fetchIdentity.generation)
@@ -1974,22 +2109,39 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
     }
 
-    private fun checkPlaceholderVisibility(dirs: ArrayList<Directory>) {
+    private fun getSpaceMediaToShow(activeSpace: Space?): ArrayList<Medium> {
+        return if (activeSpace != null && mCurrentPathPrefix.isEmpty() && !mIsThirdPartyIntent) {
+            synchronized(mDirsFetchLock) {
+                mSpaceMedia.filterNotTo(ArrayList()) {
+                    config.isFolderProtected(it.path.getParentPath())
+                }
+            }
+        } else {
+            ArrayList()
+        }
+    }
+
+    private fun checkPlaceholderVisibility(
+        dirs: ArrayList<Directory>,
+        spaceMediaToShow: List<Medium>? = null
+    ) {
         val activeSpace = if (mIsThirdPartyIntent) null else config.getActiveSpace()
-        binding.directoriesEmptyPlaceholder.beVisibleIf(dirs.isEmpty() && mLoadedInitialPhotos)
-        binding.directoriesEmptyPlaceholder2.beVisibleIf(dirs.isEmpty() && mLoadedInitialPhotos)
+        val resolvedSpaceMedia = spaceMediaToShow ?: getSpaceMediaToShow(activeSpace)
+        val isEmpty = dirs.isEmpty() && (mCurrentPathPrefix.isNotEmpty() || resolvedSpaceMedia.isEmpty())
+        binding.directoriesEmptyPlaceholder.beVisibleIf(isEmpty && mLoadedInitialPhotos)
+        binding.directoriesEmptyPlaceholder2.beVisibleIf(isEmpty && mLoadedInitialPhotos)
 
         if (binding.mainMenu.isSearchOpen) {
             binding.directoriesEmptyPlaceholder.text =
                 getString(org.fossify.commons.R.string.no_items_found)
             binding.directoriesEmptyPlaceholder2.beGone()
-        } else if (activeSpace != null && activeSpace.folders.isEmpty()) {
+        } else if (activeSpace != null && !activeSpace.hasContent()) {
             binding.directoriesEmptyPlaceholder.text = getString(R.string.space_empty_placeholder)
             binding.directoriesEmptyPlaceholder2.text = getString(R.string.select_folders)
             binding.directoriesEmptyPlaceholder2.setOnClickListener {
                 addFolderToActiveSpace()
             }
-        } else if (dirs.isEmpty() && config.filterMedia == getDefaultFileFilter()) {
+        } else if (isEmpty && config.filterMedia == getDefaultFileFilter()) {
             if (isRPlus() && !isExternalStorageManager()) {
                 binding.directoriesEmptyPlaceholder.text =
                     getString(org.fossify.commons.R.string.no_items_found)
@@ -2041,6 +2193,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             currentPathPrefix = mCurrentPathPrefix,
             activeSpace = activeSpace
         ).clone() as ArrayList<Directory>
+        var spaceMediaToShow = getSpaceMediaToShow(activeSpace)
 
         if (currAdapter == null || forceRecreate) {
             if (fetchGeneration != null && !isCurrentDirectoryFetch(fetchGeneration)) {
@@ -2054,8 +2207,26 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 this,
                 binding.directoriesGrid,
                 isPickIntent(intent) || isGetAnyContentIntent(intent),
-                binding.directoriesRefreshLayout
+                binding.directoriesRefreshLayout,
+                spaceMediaToShow
             ) {
+                if (it is Medium) {
+                    if (mIsPickImageIntent || mIsGetImageContentIntent || mIsPickVideoIntent || mIsGetVideoContentIntent || isGetAnyContentIntent(intent)) {
+                        val result = Intent()
+                        result.data = Uri.fromFile(File(it.path))
+                        setResult(RESULT_OK, result)
+                        finish()
+                    } else {
+                        Intent(this, ViewPagerActivity::class.java).apply {
+                            putExtra(PATH, it.path)
+                            putExtra(DIRECTORY_PATH, SPACE_FILES)
+                            putExtra(SHOW_ALL, false)
+                            putExtra(org.fossify.commons.helpers.IS_FROM_GALLERY, true)
+                            startActivity(this)
+                        }
+                    }
+                    return@DirectoryAdapter
+                }
                 val clickedDir = it as Directory
                 val path = clickedDir.path
                 if (config.getFolderIncludeSubfolders(path) || clickedDir.subfoldersCount == 1 || !config.groupDirectSubfolders) {
@@ -2079,7 +2250,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                     mDirsIgnoringSearch = dirs
                     binding.directoriesGrid.adapter = this
                     setupScrollDirection()
-                    restoreMainScrollIfPending(dirsToShow, textToSearch)
+                    restoreMainScrollIfPending(textToSearch)
 
                     if (config.viewTypeFolders == VIEW_TYPE_LIST && areSystemAnimationsEnabled) {
                         binding.directoriesGrid.scheduleLayoutAnimation()
@@ -2100,11 +2271,15 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                         .filter { it.name.contains(textToSearch, true) }
                         .sortedBy { !it.name.startsWith(textToSearch, true) }
                         .toMutableList() as ArrayList
+                    spaceMediaToShow = spaceMediaToShow
+                        .filter { it.name.contains(textToSearch, true) }
+                        .sortedBy { !it.name.startsWith(textToSearch, true) }
+                        .toMutableList() as ArrayList
                 }
-                checkPlaceholderVisibility(dirsToShow)
+                checkPlaceholderVisibility(dirsToShow, spaceMediaToShow)
 
-                (binding.directoriesGrid.adapter as? DirectoryAdapter)?.updateDirs(dirsToShow)
-                restoreMainScrollIfPending(dirsToShow, textToSearch)
+                (binding.directoriesGrid.adapter as? DirectoryAdapter)?.updateData(dirsToShow, spaceMediaToShow)
+                restoreMainScrollIfPending(textToSearch)
             }
         }
 
@@ -2114,16 +2289,14 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }, 500)
     }
 
-    private fun restoreMainScrollIfPending(
-        dirsToShow: List<Directory>,
-        textToSearch: String
-    ) {
+    private fun restoreMainScrollIfPending(textToSearch: String) {
         val pending = mPendingMainScrollRestore ?: return
-        if (dirsToShow.isEmpty() || textToSearch.isNotEmpty()) {
+        val displayedItemCount = binding.directoriesGrid.adapter?.itemCount ?: 0
+        if (displayedItemCount == 0 || textToSearch.isNotEmpty()) {
             return
         }
         binding.directoriesGrid.restoreScrollPosition(pending)
-        if (mLoadedInitialPhotos || dirsToShow.size > pending.position) {
+        if ((mLoadedInitialPhotos && mLoadedSpaceMedia) || displayedItemCount > pending.position) {
             mPendingMainScrollRestore = null
         }
     }
@@ -2357,10 +2530,13 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         synchronized(mDirsFetchLock) {
             mDirs = ArrayList()
             mDirsIgnoringSearch = ArrayList()
+            mSpaceMedia = ArrayList()
+            mSpaceMediaCacheKey = null
         }
         mSpacesDrawerHelper?.refresh()
         refreshMenuItems()
         mLoadedInitialPhotos = false
+        mLoadedSpaceMedia = false
         binding.directoriesGrid.adapter = null
         getDirectories()
     }
@@ -2452,6 +2628,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
         mReloadDirsOnResume = false
         mLoadedInitialPhotos = false
+        mLoadedSpaceMedia = false
         mDirs = ArrayList()
         mDirsIgnoringSearch = ArrayList()
         binding.directoriesGrid.adapter = null
@@ -2489,31 +2666,129 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     }
 
     private fun addFolderToActiveSpace() {
+        openSpaceContentPicker(allowFolderSelection = true, titleResId = R.string.select_folders)
+    }
+
+    private fun addPhotosToActiveSpace() {
+        openSpaceContentPicker(allowFolderSelection = false, titleResId = R.string.add_photos_to_space)
+    }
+
+    private fun openSpaceContentPicker(allowFolderSelection: Boolean, titleResId: Int) {
         val activeSpace = config.getActiveSpace() ?: return
         MultiFolderPickerDialog(
             activity = this,
             initialPath = internalStoragePath,
             existingFolders = activeSpace.folders,
             existingExcludedFolders = activeSpace.excludedFolders.orEmpty(),
+            existingFiles = activeSpace.files.orEmpty(),
             showHidden = config.shouldShowHidden,
-            canAddShowHiddenButton = true
-        ) { selectedPaths ->
-            val addedPaths = config.addFoldersToSpace(activeSpace.id, selectedPaths)
+            canAddShowHiddenButton = true,
+            allowFolderSelection = allowFolderSelection,
+            titleResId = titleResId
+        ) { selectedFolders, selectedFiles ->
+            val addedFolders = if (selectedFolders.isNotEmpty()) {
+                config.addFoldersToSpace(activeSpace.id, selectedFolders)
+            } else {
+                emptyList()
+            }
+            val addedFiles = if (selectedFiles.isNotEmpty()) {
+                config.addFilesToSpace(activeSpace.id, selectedFiles)
+            } else {
+                emptyList()
+            }
+            val addedPaths = addedFolders + addedFiles
             if (addedPaths.isNotEmpty()) {
-                invalidateDirectoryFetch()
-                synchronized(mDirsFetchLock) {
-                    mDirs = ArrayList()
-                    mDirsIgnoringSearch = ArrayList()
-                }
-                refreshMenuItems()
-                mLoadedInitialPhotos = false
-                binding.directoriesGrid.adapter = null
-                getDirectories()
+                onSpaceFoldersChanged()
                 ensureBackgroundThread {
                     addedPaths.forEach { path ->
                         scanPathRecursively(path)
                     }
                 }
+            }
+        }
+    }
+
+    // clears stale media left over from a previously active space or visibility change, while keeping it for a refresh of the same space and visibility
+    private fun ensureSpaceMediaBelongsTo(fetchIdentity: DirectoryFetchIdentity) {
+        val targetKey = fetchIdentity.spaceMediaKey()
+        synchronized(mDirsFetchLock) {
+            if (!isCurrentDirectoryFetchLocked(fetchIdentity.generation)) return
+            if (mSpaceMediaCacheKey != targetKey) {
+                mSpaceMedia = ArrayList()
+                mSpaceMediaCacheKey = targetKey
+            }
+        }
+    }
+
+    private fun fetchSpaceMedia(fetchIdentity: DirectoryFetchIdentity) {
+        ensureSpaceMediaBelongsTo(fetchIdentity)
+        val getImages = mIsPickImageIntent || mIsGetImageContentIntent
+        val getVideos = mIsPickVideoIntent || mIsGetVideoContentIntent
+        val getImagesOnly = getImages && !getVideos
+        val getVideosOnly = getVideos && !getImages
+
+        getCachedMedia(
+            path = SPACE_FILES,
+            getVideosOnly = getVideosOnly,
+            getImagesOnly = getImagesOnly,
+            respectActiveSpace = true
+        ) { cachedItems ->
+            val currentSpace = config.getActiveSpace()
+            if (!isCurrentDirectoryFetch(fetchIdentity.generation) || !matchesSpaceSnapshot(currentSpace, fetchIdentity)) {
+                return@getCachedMedia
+            }
+            val cachedMedia = cachedItems.filterIsInstance<Medium>().toCollection(ArrayList())
+            val applied = synchronized(mDirsFetchLock) {
+                if (isCurrentDirectoryFetchLocked(fetchIdentity.generation)) {
+                    mSpaceMedia = cachedMedia
+                    mSpaceMediaCacheKey = fetchIdentity.spaceMediaKey()
+                    true
+                } else {
+                    false
+                }
+            }
+            if (applied) {
+                runOnUiThread {
+                    val dirsSnapshot = synchronized(mDirsFetchLock) {
+                        if (!isCurrentDirectoryFetchLocked(fetchIdentity.generation)) {
+                            return@runOnUiThread
+                        }
+                        mDirs.clone() as ArrayList<Directory>
+                    }
+                    checkPlaceholderVisibility(dirsSnapshot)
+                    setupAdapter(dirsSnapshot, fetchGeneration = fetchIdentity.generation)
+                }
+            }
+
+            runOnUiThread {
+                if (!isCurrentDirectoryFetch(fetchIdentity.generation)) {
+                    return@runOnUiThread
+                }
+                mSpaceMediaTask?.stopFetching()
+                mSpaceMediaTask = GetMediaAsynctask(
+                    context = applicationContext,
+                    mPath = SPACE_FILES,
+                    isPickImage = getImagesOnly,
+                    isPickVideo = getVideosOnly,
+                    showAll = false,
+                    respectActiveSpace = true
+                ) { freshItems ->
+                    val latestSpace = config.getActiveSpace()
+                    if (!matchesSpaceSnapshot(latestSpace, fetchIdentity)) {
+                        return@GetMediaAsynctask
+                    }
+                    val dirsSnapshot = synchronized(mDirsFetchLock) {
+                        if (!isCurrentDirectoryFetchLocked(fetchIdentity.generation)) {
+                            return@GetMediaAsynctask
+                        }
+                        mSpaceMedia = freshItems.filterIsInstance<Medium>().toCollection(ArrayList())
+                        mSpaceMediaCacheKey = fetchIdentity.spaceMediaKey()
+                        mLoadedSpaceMedia = true
+                        mDirs.clone() as ArrayList<Directory>
+                    }
+                    checkPlaceholderVisibility(dirsSnapshot)
+                    setupAdapter(dirsSnapshot, fetchGeneration = fetchIdentity.generation)
+                }.also { it.execute() }
             }
         }
     }
