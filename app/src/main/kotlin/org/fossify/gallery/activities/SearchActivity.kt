@@ -62,7 +62,6 @@ class SearchActivity : SimpleActivity(), MediaOperationsListener {
 
     private fun setupOptionsMenu() {
         binding.searchMenu.requireToolbar().inflateMenu(R.menu.menu_search)
-        binding.searchMenu.toggleHideOnScroll(true)
         binding.searchMenu.setupMenu()
         binding.searchMenu.toggleForceArrowBackIcon(true)
         binding.searchMenu.focusView()
@@ -97,9 +96,10 @@ class SearchActivity : SimpleActivity(), MediaOperationsListener {
     private fun textChanged(text: String) {
         ensureBackgroundThread {
             try {
-                val filtered = mAllMedia.filter { it is Medium && it.name.contains(text, true) } as ArrayList
-                filtered.sortBy { it is Medium && !it.name.startsWith(text, true) }
-                val grouped = MediaFetcher(applicationContext).groupMedia(filtered as ArrayList<Medium>, "")
+                val filtered = mAllMedia.filterIsInstance<Medium>()
+                    .filterTo(ArrayList()) { it.name.contains(text, true) }
+                filtered.sortBy { !it.name.startsWith(text, true) }
+                val grouped = MediaFetcher(applicationContext).groupMedia(filtered, "")
                 runOnUiThread {
                     if (grouped.isEmpty()) {
                         binding.searchEmptyTextPlaceholder.text = getString(org.fossify.commons.R.string.no_items_found)
@@ -227,7 +227,7 @@ class SearchActivity : SimpleActivity(), MediaOperationsListener {
     private fun getAllMedia() {
         getCachedMedia("") {
             if (it.isNotEmpty()) {
-                mAllMedia = it.clone() as ArrayList<ThumbnailItem>
+                mAllMedia = ArrayList(it)
             }
             runOnUiThread {
                 setupAdapter()
@@ -239,7 +239,7 @@ class SearchActivity : SimpleActivity(), MediaOperationsListener {
     private fun startAsyncTask(updateItems: Boolean) {
         mCurrAsyncTask?.stopFetching()
         mCurrAsyncTask = GetMediaAsynctask(applicationContext, "", showAll = true) {
-            mAllMedia = it.clone() as ArrayList<ThumbnailItem>
+            mAllMedia = ArrayList(it)
             if (updateItems) {
                 textChanged(mLastSearchedText)
             }
@@ -277,19 +277,19 @@ class SearchActivity : SimpleActivity(), MediaOperationsListener {
     }
 
     private fun deleteFilteredFiles(filtered: ArrayList<FileDirItem>) {
-        deleteFiles(filtered) {
-            if (!it) {
+        deleteFiles(filtered) { success ->
+            if (!success) {
                 toast(org.fossify.commons.R.string.unknown_error_occurred)
                 return@deleteFiles
             }
 
-            mAllMedia.removeAll { filtered.map { it.path }.contains((it as? Medium)?.path) }
+            mAllMedia.removeAll { item -> filtered.map { file -> file.path }.contains((item as? Medium)?.path) }
 
             ensureBackgroundThread {
                 val useRecycleBin = config.useRecycleBin
-                filtered.forEach {
-                    if (it.path.startsWith(recycleBinPath) || !useRecycleBin) {
-                        deleteDBPath(it.path)
+                filtered.forEach { file ->
+                    if (file.path.startsWith(recycleBinPath) || !useRecycleBin) {
+                        deleteDBPath(file.path)
                     }
                 }
             }

@@ -15,9 +15,10 @@ import android.graphics.Point
 import android.graphics.SurfaceTexture
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
-import android.util.DisplayMetrics
+import android.os.Looper
 import android.view.GestureDetector
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -66,12 +67,14 @@ import org.fossify.commons.extensions.toast
 import org.fossify.commons.extensions.updateBrightness
 import org.fossify.commons.extensions.updateTextColors
 import org.fossify.commons.extensions.viewBinding
+import org.fossify.commons.helpers.isRPlus
 import org.fossify.gallery.R
 import org.fossify.gallery.databinding.ActivityVideoPlayerBinding
 import org.fossify.gallery.extensions.config
 import org.fossify.gallery.extensions.getActionBarHeight
 import org.fossify.gallery.extensions.getFormattedDuration
 import org.fossify.gallery.extensions.getFriendlyMessage
+import org.fossify.gallery.extensions.getRealDisplaySize
 import org.fossify.gallery.extensions.hideSystemUI
 import org.fossify.gallery.extensions.openPath
 import org.fossify.gallery.extensions.shareMediumPath
@@ -94,6 +97,7 @@ import org.fossify.gallery.helpers.VideoGestureCallbacks
 import org.fossify.gallery.helpers.VideoGestureHelper
 import org.fossify.gallery.interfaces.PlaybackSpeedListener
 import java.text.DecimalFormat
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
@@ -124,8 +128,8 @@ open class VideoPlayerActivity : BaseViewerActivity(), SeekBar.OnSeekBarChangeLi
     private var mUri: Uri? = null
     private var mExoPlayer: ExoPlayer? = null
     private var mVideoSize = Point(0, 0)
-    private var mTimerHandler = Handler()
-    private var mPlayWhenReadyHandler = Handler()
+    private var mTimerHandler = Handler(Looper.getMainLooper())
+    private var mPlayWhenReadyHandler = Handler(Looper.getMainLooper())
 
     private var mIgnoreCloseDown = false
     private var mTouchSlop = 0
@@ -170,8 +174,12 @@ open class VideoPlayerActivity : BaseViewerActivity(), SeekBar.OnSeekBarChangeLi
 
     override fun onResume() {
         super.onResume()
-        window.statusBarColor = Color.TRANSPARENT
-        window.navigationBarColor = Color.TRANSPARENT
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            @Suppress("DEPRECATION")
+            window.statusBarColor = Color.TRANSPARENT
+            @Suppress("DEPRECATION")
+            window.navigationBarColor = Color.TRANSPARENT
+        }
         if (config.blackBackground) {
             binding.videoPlayerHolder.background = ColorDrawable(Color.BLACK)
         }
@@ -267,15 +275,26 @@ open class VideoPlayerActivity : BaseViewerActivity(), SeekBar.OnSeekBarChangeLi
                 setMargins(0, pillTopMargin, 0, 0)
             }
 
+            if (isRPlus()) {
+                val isFullscreen = !insets.isVisible(WindowInsetsCompat.Type.statusBars())
+                if (isFullscreen != mIsFullscreen) {
+                    fullscreenToggled(isFullscreen)
+                }
+            }
+
             // Return the insets so other views can consume them if needed
             insets
         }
         initTimeHolder()
 
         showSystemUI()
-        window.decorView.setOnSystemUiVisibilityChangeListener { visibility ->
-            val isFullscreen = visibility and View.SYSTEM_UI_FLAG_FULLSCREEN != 0
-            fullscreenToggled(isFullscreen)
+        if (!isRPlus()) {
+            @Suppress("DEPRECATION")
+            window.decorView.setOnSystemUiVisibilityChangeListener { visibility ->
+                @Suppress("DEPRECATION")
+                val isFullscreen = visibility and View.SYSTEM_UI_FLAG_FULLSCREEN != 0
+                fullscreenToggled(isFullscreen)
+            }
         }
 
         binding.bottomVideoTimeHolder.videoCurrTime.setOnClickListener { doSkip(false) }
@@ -359,7 +378,7 @@ open class VideoPlayerActivity : BaseViewerActivity(), SeekBar.OnSeekBarChangeLi
         }
 
         if (config.hideSystemUI) {
-            Handler().postDelayed({
+            Handler(Looper.getMainLooper()).postDelayed({
                 fullscreenToggled(true)
             }, HIDE_SYSTEM_UI_DELAY)
         }
@@ -599,14 +618,9 @@ open class VideoPlayerActivity : BaseViewerActivity(), SeekBar.OnSeekBarChangeLi
 
     private fun setVideoSize() {
         val videoProportion = mVideoSize.x.toFloat() / mVideoSize.y.toFloat()
-        val display = windowManager.defaultDisplay
-        val screenWidth: Int
-        val screenHeight: Int
-
-        val realMetrics = DisplayMetrics()
-        display.getRealMetrics(realMetrics)
-        screenWidth = realMetrics.widthPixels
-        screenHeight = realMetrics.heightPixels
+        val displaySize = getRealDisplaySize()
+        val screenWidth = displaySize.x
+        val screenHeight = displaySize.y
 
         val screenProportion = screenWidth.toFloat() / screenHeight.toFloat()
 
@@ -768,7 +782,7 @@ open class VideoPlayerActivity : BaseViewerActivity(), SeekBar.OnSeekBarChangeLi
                 val diffX = event.rawX - mTouchDownX
                 val diffY = event.rawY - mTouchDownY
 
-                if (mIsDragged || (Math.abs(diffX) > mDragThreshold && Math.abs(diffX) > Math.abs(
+                if (mIsDragged || (abs(diffX) > mDragThreshold && abs(diffX) > abs(
                         diffY
                     )) && binding.videoSurfaceFrame.controller.state.zoom == 1f
                 ) {
@@ -799,7 +813,7 @@ open class VideoPlayerActivity : BaseViewerActivity(), SeekBar.OnSeekBarChangeLi
                 val diffY = mTouchDownY - event.rawY
 
                 val downGestureDuration = System.currentTimeMillis() - mTouchDownTime
-                if (config.allowDownGesture && !mIgnoreCloseDown && Math.abs(diffY) > Math.abs(diffX) && diffY < -mCloseDownThreshold &&
+                if (config.allowDownGesture && !mIgnoreCloseDown && abs(diffY) > abs(diffX) && diffY < -mCloseDownThreshold &&
                     downGestureDuration < MAX_CLOSE_DOWN_GESTURE_DURATION &&
                     binding.videoSurfaceFrame.controller.state.zoom == 1f
                 ) {

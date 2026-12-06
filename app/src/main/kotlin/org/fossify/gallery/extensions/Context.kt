@@ -160,7 +160,7 @@ fun Context.movePinnedDirectoriesToFront(dirs: ArrayList<Directory>): ArrayList<
         }
     }
 
-    dirs.removeAll(foundFolders)
+    dirs.removeAll(foundFolders.toSet())
     dirs.addAll(0, foundFolders)
     if (config.tempFolderPath.isNotEmpty()) {
         val newFolder = dirs.firstOrNull { it.path == config.tempFolderPath }
@@ -198,7 +198,7 @@ fun Context.getSortedDirectories(source: ArrayList<Directory>): ArrayList<Direct
             }
         }
 
-        dirs.mapTo(newDirsOrdered, { it })
+        dirs.mapTo(newDirsOrdered) { it }
         return newDirsOrdered
     }
 
@@ -278,10 +278,10 @@ fun Context.getDirsToShow(
 
         // show the current folder as an available option too, not just subfolders
         if (currentPathPrefix.isNotEmpty()) {
-            val currentFolder = allDirs.firstOrNull {
+            val currentFolder = allDirs.firstOrNull { dir ->
                 parentDirs.firstOrNull {
                     it.path.equals(currentPathPrefix, true)
-                } == null && it.path.equals(currentPathPrefix, true)
+                } == null && dir.path.equals(currentPathPrefix, true)
             }
 
             currentFolder?.apply {
@@ -436,13 +436,12 @@ fun Context.getDirectParentSubfolders(
     }
 
     var areDirectSubfoldersAvailable = false
-    currentPaths.forEach {
-        val path = it
-        currentPaths.forEach {
+    currentPaths.forEach { path ->
+        currentPaths.forEach { candidate ->
             if (
-                !foldersWithoutMediaFiles.contains(it)
-                && !it.equals(path, true)
-                && File(it).parent?.equals(path, true) == true
+                !foldersWithoutMediaFiles.contains(candidate)
+                && !candidate.equals(path, true)
+                && File(candidate).parent?.equals(path, true) == true
             ) {
                 areDirectSubfoldersAvailable = true
             }
@@ -472,7 +471,7 @@ fun Context.getDirectParentSubfolders(
     }
 }
 
-fun Context.updateSubfolderCounts(
+fun updateSubfolderCounts(
     children: ArrayList<Directory>,
     parentDirs: ArrayList<Directory>
 ) {
@@ -525,7 +524,7 @@ fun Context.getNoMediaFoldersSync(): ArrayList<String> {
     val selection = "${Files.FileColumns.MEDIA_TYPE} = ? AND ${Files.FileColumns.TITLE} LIKE ?"
     val selectionArgs = arrayOf(Files.FileColumns.MEDIA_TYPE_NONE.toString(), "%$NOMEDIA%")
     val sortOrder = "${Files.FileColumns.DATE_MODIFIED} DESC"
-    val OTGPath = config.OTGPath
+    val otgPath = config.OTGPath
 
     var cursor: Cursor? = null
     try {
@@ -535,10 +534,10 @@ fun Context.getNoMediaFoldersSync(): ArrayList<String> {
                 val path = cursor.getStringValue(Files.FileColumns.DATA) ?: continue
                 val noMediaFile = File(path)
                 if (
-                    getDoesFilePathExist(noMediaFile.absolutePath, OTGPath)
+                    getDoesFilePathExist(noMediaFile.absolutePath, otgPath)
                     && noMediaFile.name == NOMEDIA
                 ) {
-                    folders.add(noMediaFile.parent)
+                    noMediaFile.parent?.let { folders.add(it) }
                 }
             } while (cursor.moveToNext())
         }
@@ -953,7 +952,7 @@ fun Context.getCachedDirectories(
             }
         }
 
-        val clone = filteredDirectories.clone() as ArrayList<Directory>
+        val clone = ArrayList(filteredDirectories)
         callback(clone.distinctBy { it.path.getDistinctPath() } as ArrayList<Directory>)
         removeInvalidDBDirectories(filteredDirectories)
     }
@@ -1069,14 +1068,14 @@ fun Context.getCachedMedia(
         val pathToUse = path.ifEmpty { SHOW_ALL }
         mediaFetcher.sortMedia(media, config.getFolderSorting(pathToUse))
         val grouped = mediaFetcher.groupMedia(media, pathToUse)
-        callback(grouped.clone() as ArrayList<ThumbnailItem>)
-        val OTGPath = config.OTGPath
+        callback(ArrayList(grouped))
+        val otgPath = config.OTGPath
 
         try {
             val mediaToDelete = ArrayList<Medium>()
             // creating a new thread intentionally, do not reuse the common background thread
             Thread {
-                media.filter { !getDoesFilePathExist(it.path, OTGPath) }.forEach {
+                media.filter { !getDoesFilePathExist(it.path, otgPath) }.forEach {
                     if (it.path.startsWith(recycleBinPath)) {
                         deleteDBPath(it.path)
                     } else {
@@ -1207,11 +1206,11 @@ private fun escapeSqlLike(value: String): String {
 
 fun Context.removeInvalidDBDirectories(dirs: ArrayList<Directory>? = null) {
     val dirsToCheck = dirs ?: directoryDB.getAll()
-    val OTGPath = config.OTGPath
+    val otgPath = config.OTGPath
     dirsToCheck.filter {
         !it.areFavorites()
                 && !it.isRecycleBin()
-                && !getDoesFilePathExist(it.path, OTGPath)
+                && !getDoesFilePathExist(it.path, otgPath)
                 && it.path != config.tempFolderPath
     }.forEach {
         try {
@@ -1261,7 +1260,7 @@ fun Context.getFavoritePaths(): ArrayList<String> {
     }
 }
 
-fun Context.getFavoriteFromPath(path: String): Favorite {
+fun getFavoriteFromPath(path: String): Favorite {
     return Favorite(null, path, path.getFilenameFromPath(), path.getParentPath())
 }
 
@@ -1431,23 +1430,23 @@ fun Context.createDirectoryFromMedia(
     getProperFileSize: Boolean,
     noMediaFolders: ArrayList<String>,
 ): Directory {
-    val OTGPath = config.OTGPath
+    val otgPath = config.OTGPath
     val grouped = MediaFetcher(this).groupMedia(curMedia, path)
     var thumbnail: String? = null
 
     albumCovers.forEach {
-        if (it.path == path && getDoesFilePathExist(it.tmb, OTGPath)) {
+        if (it.path == path && getDoesFilePathExist(it.tmb, otgPath)) {
             thumbnail = it.tmb
         }
     }
 
     if (thumbnail == null) {
-        val sortedMedia = grouped.filter { it is Medium }.toMutableList() as ArrayList<Medium>
-        thumbnail = sortedMedia.firstOrNull { getDoesFilePathExist(it.path, OTGPath) }?.path ?: ""
+        val sortedMedia = grouped.filterIsInstance<Medium>()
+        thumbnail = sortedMedia.firstOrNull { getDoesFilePathExist(it.path, otgPath) }?.path ?: ""
     }
 
-    if (config.OTGPath.isNotEmpty() && thumbnail!!.startsWith(config.OTGPath)) {
-        thumbnail = thumbnail!!.getOTGPublicPath(applicationContext)
+    if (config.OTGPath.isNotEmpty() && thumbnail.startsWith(config.OTGPath)) {
+        thumbnail = thumbnail.getOTGPublicPath(applicationContext)
     }
 
     val isSortingAscending = config.directorySorting.isSortingAscending()
@@ -1474,7 +1473,7 @@ fun Context.createDirectoryFromMedia(
     return Directory(
         id = null,
         path = path,
-        tmb = thumbnail!!,
+        tmb = thumbnail,
         name = dirName,
         mediaCnt = curMedia.size,
         modified = lastModified,

@@ -7,8 +7,10 @@ import android.graphics.Point
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
+import android.os.Looper
 import android.provider.MediaStore
 import androidx.constraintlayout.widget.ConstraintLayout
+import androidx.core.content.IntentCompat
 import androidx.core.graphics.scale
 import androidx.core.net.toUri
 import androidx.exifinterface.media.ExifInterface
@@ -131,7 +133,7 @@ class EditActivity : BaseCropActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(binding.root)
-        isCropIntent = intent.extras?.get(CROP) == "true"
+        isCropIntent = intent.getStringExtra(CROP) == "true"
         setupEdgeToEdge(
             padBottomSystem = listOf(
                 if (isCropIntent) {
@@ -212,11 +214,7 @@ class EditActivity : BaseCropActivity() {
             }
         }
 
-        saveUri = when {
-            extras?.containsKey(MediaStore.EXTRA_OUTPUT) == true
-                    && extras.get(MediaStore.EXTRA_OUTPUT) is Uri -> extras.get(MediaStore.EXTRA_OUTPUT) as Uri
-            else -> uri!!
-        }
+        saveUri = IntentCompat.getParcelableExtra(intent, MediaStore.EXTRA_OUTPUT, Uri::class.java) ?: uri!!
 
         if (isCropIntent) {
             binding.bottomEditorPrimaryActions.root.beGone()
@@ -272,7 +270,7 @@ class EditActivity : BaseCropActivity() {
                     ColorModeHelper.resetColorMode(this@EditActivity)
                     if (uri != originalUri) {
                         uri = originalUri
-                        Handler().post {
+                        Handler(Looper.getMainLooper()).post {
                             loadDefaultImageView()
                         }
                     }
@@ -343,8 +341,6 @@ class EditActivity : BaseCropActivity() {
     }
 
     private fun fillCanvasBackground() {
-        val size = Point()
-        windowManager.defaultDisplay.getSize(size)
         val options = RequestOptions()
             .format(DecodeFormat.PREFER_ARGB_8888)
             .skipMemoryCache(true)
@@ -356,7 +352,7 @@ class EditActivity : BaseCropActivity() {
                 .asBitmap()
                 .load(uri)
                 .apply(options)
-                .into(binding.editorDrawCanvas.width, binding.editorDrawCanvas.height)
+                .submit(binding.editorDrawCanvas.width, binding.editorDrawCanvas.height)
 
             val bitmap = builder.get()
             runOnUiThread {
@@ -836,11 +832,8 @@ class EditActivity : BaseCropActivity() {
 
     private fun shouldCropSquare(): Boolean {
         val extras = intent.extras
-        return if (extras != null && extras.containsKey(ASPECT_X) && extras.containsKey(ASPECT_Y)) {
+        return extras != null && extras.containsKey(ASPECT_X) && extras.containsKey(ASPECT_Y) &&
             extras.getInt(ASPECT_X) == extras.getInt(ASPECT_Y)
-        } else {
-            false
-        }
     }
 
     private fun getAreaSize(): Point? {

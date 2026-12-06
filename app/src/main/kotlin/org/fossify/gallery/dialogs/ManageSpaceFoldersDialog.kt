@@ -5,6 +5,7 @@ import android.view.LayoutInflater
 import android.view.ViewGroup
 import androidx.activity.addCallback
 import androidx.appcompat.app.AlertDialog
+import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import org.fossify.commons.activities.BaseSimpleActivity
@@ -252,7 +253,7 @@ class ManageSpaceFoldersDialog(
             true
         }
         updatePositiveButton()
-        adapter?.notifyDataSetChanged()
+        adapter?.notifySelectionChanged()
         return isNowSelected
     }
 
@@ -279,8 +280,23 @@ class ManageSpaceFoldersDialog(
         )
 
         fun submitList(newItems: List<SpaceFolderItem>) {
+            val oldItems = items
+            val diffResult = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
+                override fun getOldListSize(): Int = oldItems.size
+                override fun getNewListSize(): Int = newItems.size
+                override fun areItemsTheSame(oldItemPosition: Int, newItemPosition: Int): Boolean {
+                    return oldItems[oldItemPosition].path == newItems[newItemPosition].path
+                }
+                override fun areContentsTheSame(oldItemPosition: Int, newItemPosition: Int): Boolean {
+                    return oldItems[oldItemPosition] == newItems[newItemPosition]
+                }
+            })
             items = newItems
-            notifyDataSetChanged()
+            diffResult.dispatchUpdatesTo(this)
+        }
+
+        fun notifySelectionChanged() {
+            notifyItemRangeChanged(0, items.size)
         }
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): FolderViewHolder {

@@ -3,8 +3,10 @@ package org.fossify.gallery.activities
 import android.app.WallpaperManager
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.drawable.Drawable
 import android.os.Bundle
 import android.os.Handler
+import android.os.Looper
 import android.view.ViewGroup
 import android.widget.RelativeLayout
 import androidx.core.net.toUri
@@ -12,7 +14,7 @@ import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.bumptech.glide.Glide
 import com.bumptech.glide.request.RequestOptions
-import com.bumptech.glide.request.target.SimpleTarget
+import com.bumptech.glide.request.target.CustomTarget
 import com.bumptech.glide.request.transition.Transition
 import org.fossify.commons.dialogs.CreateNewFolderDialog
 import org.fossify.commons.dialogs.RadioGroupDialog
@@ -134,8 +136,6 @@ import java.util.concurrent.atomic.AtomicInteger
 
 class MediaActivity : SimpleActivity(), MediaOperationsListener {
     override var isSearchBarEnabled = true
-    
-    private val LAST_MEDIA_CHECK_PERIOD = 3000L
 
     private var mPath = ""
     private var mIsGetImageIntent = false
@@ -151,8 +151,8 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     private var mLastSearchedText = ""
     private var mLatestMediaId = 0L
     private var mLatestMediaDateId = 0L
-    private var mLastMediaHandler = Handler()
-    private var mTempShowHiddenHandler = Handler()
+    private var mLastMediaHandler = Handler(Looper.getMainLooper())
+    private var mTempShowHiddenHandler = Handler(Looper.getMainLooper())
     private var mCurrAsyncTask: GetMediaAsynctask? = null
     private val mMediaRequestId = AtomicInteger(0)
     private val mMediaRequestLock = Any()
@@ -176,6 +176,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     private val binding by viewBinding(ActivityMediaBinding::inflate)
 
     companion object {
+        private const val LAST_MEDIA_CHECK_PERIOD = 3000L
         private const val SAVED_PATH = "saved_path"
         private const val SAVED_DISPLAYED_SPACE_ID = "saved_displayed_space_id"
         private const val SAVED_PARENT_SUBFOLDERS = "saved_parent_subfolders"
@@ -324,7 +325,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
 
         // do not refresh Random sorted files after opening a fullscreen image and going Back
         val isRandomSorting = config.getFolderSorting(mPath) and SORT_BY_RANDOM != 0
-        if (mMedia.isEmpty() || !isRandomSorting || (isRandomSorting && !mWasFullscreenViewOpen)) {
+        if (mMedia.isEmpty() || !isRandomSorting || !mWasFullscreenViewOpen) {
             loadDirectoryWithLockCheck()
         } else {
             saveLastOpenedDirectoryIfNeeded()
@@ -356,7 +357,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         storeStateVariables()
         mLastMediaHandler.removeCallbacksAndMessages(null)
 
-        if (!mMedia.isEmpty()) {
+        if (mMedia.isNotEmpty()) {
             mCurrAsyncTask?.stopFetching()
         }
     }
@@ -400,20 +401,19 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     }
 
     override fun onBackPressedCompat(): Boolean {
-        return if (mSpacesDrawerHelper?.handleBackPressed() == true) {
-            true
-        } else if (binding.mediaMenu.isSearchOpen) {
-            binding.mediaMenu.closeSearch()
-            true
-        } else {
-            if (config.showAll) {
-                appLockManager.lock()
-            } else {
-                clearLastOpenedDirectoryIfNeeded()
-            }
-
-            false
+        if (mSpacesDrawerHelper?.handleBackPressed() == true) {
+            return true
         }
+        if (binding.mediaMenu.isSearchOpen) {
+            binding.mediaMenu.closeSearch()
+            return true
+        }
+        if (config.showAll) {
+            appLockManager.lock()
+        } else {
+            clearLastOpenedDirectoryIfNeeded()
+        }
+        return false
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, resultData: Intent?) {
@@ -427,7 +427,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     }
 
     private fun refreshMenuItems() {
-        val isDefaultFolder = !config.defaultFolder.isEmpty()
+        val isDefaultFolder = config.defaultFolder.isNotEmpty()
                 && File(config.defaultFolder).compareTo(File(mPath)) == 0
 
         binding.mediaMenu.requireToolbar().menu.apply {
@@ -461,7 +461,6 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
 
     private fun setupOptionsMenu() {
         binding.mediaMenu.requireToolbar().inflateMenu(R.menu.menu_media)
-        binding.mediaMenu.toggleHideOnScroll(!config.scrollHorizontally)
         binding.mediaMenu.setupMenu()
 
         binding.mediaMenu.onSearchOpenListener = {
@@ -719,11 +718,11 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     private fun searchQueryChanged(text: String) {
         ensureBackgroundThread {
             try {
-                val filtered = mMedia
-                    .filter { it is Medium && it.name.contains(text, true) } as ArrayList
-                filtered.sortBy { it is Medium && !it.name.startsWith(text, true) }
+                val filtered = mMedia.filterIsInstance<Medium>()
+                    .filterTo(ArrayList()) { it.name.contains(text, true) }
+                filtered.sortBy { !it.name.startsWith(text, true) }
                 val grouped = MediaFetcher(applicationContext).groupMedia(
-                    media = filtered as ArrayList<Medium>, path = mPath
+                    media = filtered, path = mPath
                 )
                 runOnUiThread {
                     if (grouped.isEmpty()) {
@@ -790,7 +789,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             initZoomListener()
             MediaAdapter(
                 activity = this,
-                media = mMedia.clone() as ArrayList<ThumbnailItem>,
+                media = ArrayList(mMedia),
                 listener = this,
                 isAGetIntent = mIsGetImageIntent || mIsGetVideoIntent || mIsGetAnyIntent,
                 allowMultiplePicks = mAllowPickingMultiple,
@@ -899,7 +898,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     }
 
     private fun restoreAllFiles() {
-        val paths = mMedia.filter { it is Medium }.map { (it as Medium).path } as ArrayList<String>
+        val paths = mMedia.filterIsInstance<Medium>().map { it.path } as ArrayList<String>
         showRestoreConfirmationDialog(paths.size) {
             restoreRecycleBinPaths(paths) {
                 ensureBackgroundThread {
@@ -1304,8 +1303,9 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         if (isSetWallpaperIntent()) {
             toast(R.string.setting_wallpaper)
 
-            val wantedWidth = wallpaperDesiredMinimumWidth
-            val wantedHeight = wallpaperDesiredMinimumHeight
+            val wallpaperManager = WallpaperManager.getInstance(applicationContext)
+            val wantedWidth = wallpaperManager.desiredMinimumWidth
+            val wantedHeight = wallpaperManager.desiredMinimumHeight
             val ratio = wantedWidth.toFloat() / wantedHeight
 
             val options = RequestOptions()
@@ -1316,19 +1316,21 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
                 .asBitmap()
                 .load(File(path))
                 .apply(options)
-                .into(object : SimpleTarget<Bitmap>() {
+                .into(object : CustomTarget<Bitmap>() {
                     override fun onResourceReady(
                         resource: Bitmap,
                         transition: Transition<in Bitmap>?
                     ) {
                         try {
-                            WallpaperManager.getInstance(applicationContext).setBitmap(resource)
+                            wallpaperManager.setBitmap(resource)
                             setResult(RESULT_OK)
                         } catch (ignored: IOException) {
                         }
 
                         finish()
                     }
+
+                    override fun onLoadCleared(placeholder: Drawable?) {}
                 })
         } else if (mIsGetImageIntent || mIsGetVideoIntent || mIsGetAnyIntent) {
             Intent().apply {
@@ -1454,19 +1456,19 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     }
 
     private fun deleteFilteredFiles(filtered: ArrayList<FileDirItem>) {
-        deleteFiles(filtered) {
-            if (!it) {
+        deleteFiles(filtered) { success ->
+            if (!success) {
                 toast(org.fossify.commons.R.string.unknown_error_occurred)
                 return@deleteFiles
             }
 
-            mMedia.removeAll { filtered.map { it.path }.contains((it as? Medium)?.path) }
+            mMedia.removeAll { item -> filtered.map { file -> file.path }.contains((item as? Medium)?.path) }
 
             ensureBackgroundThread {
                 val useRecycleBin = config.useRecycleBin
-                filtered.forEach {
-                    if (it.path.startsWith(recycleBinPath) || !useRecycleBin) {
-                        deleteDBPath(it.path)
+                filtered.forEach { file ->
+                    if (file.path.startsWith(recycleBinPath) || !useRecycleBin) {
+                        deleteDBPath(file.path)
                     }
                 }
             }

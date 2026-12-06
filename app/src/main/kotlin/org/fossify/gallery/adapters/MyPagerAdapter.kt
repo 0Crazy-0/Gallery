@@ -1,3 +1,5 @@
+@file:Suppress("DEPRECATION")
+
 package org.fossify.gallery.adapters
 
 import android.os.Bundle
@@ -36,7 +38,7 @@ class MyPagerAdapter(val activity: ViewPagerActivity, fm: FragmentManager, val m
         return fragment
     }
 
-    override fun getItemPosition(item: Any) = PagerAdapter.POSITION_NONE
+    override fun getItemPosition(item: Any) = POSITION_NONE
 
     override fun instantiateItem(container: ViewGroup, position: Int): Any {
         val fragment = super.instantiateItem(container, position) as ViewPagerFragment
@@ -56,7 +58,7 @@ class MyPagerAdapter(val activity: ViewPagerActivity, fm: FragmentManager, val m
     fun getCurrentFragment(position: Int) = fragments[position]
 
     fun toggleFullscreen(isFullscreen: Boolean) {
-        for ((pos, fragment) in fragments) {
+        for ((_, fragment) in fragments) {
             fragment.fullscreenToggled(isFullscreen)
         }
     }

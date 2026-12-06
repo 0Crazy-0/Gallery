@@ -2,7 +2,6 @@
 <resources>
     <string name="app_launcher_name">Galerii</string>
     <string name="edit">Muuda</string>
-    <string name="open_camera">Ava kaamera</string>
     <string name="hidden">(peidetud)</string>
     <string name="excluded">(välistatud)</string>
     <string name="pin_folder">Tõsta kaust esile</string>

@@ -18,6 +18,7 @@ import android.provider.MediaStore.Files
 import android.provider.MediaStore.Images
 import android.provider.Settings
 import android.util.DisplayMetrics
+import android.view.WindowInsets
 import androidx.appcompat.app.AppCompatActivity
 import androidx.exifinterface.media.ExifInterface
 import com.bumptech.glide.Glide
@@ -315,10 +316,9 @@ fun BaseSimpleActivity.tryCopyMoveFilesTo(fileDirItems: ArrayList<FileDirItem>, 
     }
 
     val source = fileDirItems[0].getParentPath()
-    PickDirectoryDialog(this, source, true, false, true, false) {
-        val destination = it
-        handleSAFDialog(source) {
-            if (it) {
+    PickDirectoryDialog(this, source, true, false, true, false) { destination ->
+        handleSAFDialog(source) { granted ->
+            if (granted) {
                 copyMoveFilesTo(fileDirItems, source.trimEnd('/'), destination, isCopyOperation, true, config.shouldShowHidden, callback)
             }
         }
@@ -346,10 +346,10 @@ fun BaseSimpleActivity.tryDeleteFileDirItem(
 fun BaseSimpleActivity.movePathsInRecycleBin(paths: ArrayList<String>, callback: ((wasSuccess: Boolean) -> Unit)?) {
     ensureBackgroundThread {
         var pathsCnt = paths.size
-        val OTGPath = config.OTGPath
+        val otgPath = config.OTGPath
 
         for (source in paths) {
-            if (OTGPath.isNotEmpty() && source.startsWith(OTGPath)) {
+            if (otgPath.isNotEmpty() && source.startsWith(otgPath)) {
                 var inputStream: InputStream? = null
                 var out: OutputStream? = null
                 try {
@@ -540,16 +540,36 @@ fun BaseSimpleActivity.updateFavoritePaths(fileDirItems: ArrayList<FileDirItem>,
     }
 }
 
+fun Activity.getRealDisplaySize(): Point {
+    return if (isRPlus()) {
+        val bounds = windowManager.currentWindowMetrics.bounds
+        Point(bounds.width(), bounds.height())
+    } else {
+        val metrics = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        windowManager.defaultDisplay.getRealMetrics(metrics)
+        Point(metrics.widthPixels, metrics.heightPixels)
+    }
+}
+
 fun Activity.hasNavBar(): Boolean {
-    val display = windowManager.defaultDisplay
+    return if (isRPlus()) {
+        val navBarInsets = windowManager.currentWindowMetrics.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars())
+        navBarInsets.bottom > 0 || navBarInsets.left > 0 || navBarInsets.right > 0
+    } else {
+        @Suppress("DEPRECATION")
+        val display = windowManager.defaultDisplay
 
-    val realDisplayMetrics = DisplayMetrics()
-    display.getRealMetrics(realDisplayMetrics)
+        val realDisplayMetrics = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        display.getRealMetrics(realDisplayMetrics)
 
-    val displayMetrics = DisplayMetrics()
-    display.getMetrics(displayMetrics)
+        val displayMetrics = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        display.getMetrics(displayMetrics)
 
-    return (realDisplayMetrics.widthPixels - displayMetrics.widthPixels > 0) || (realDisplayMetrics.heightPixels - displayMetrics.heightPixels > 0)
+        (realDisplayMetrics.widthPixels - displayMetrics.widthPixels > 0) || (realDisplayMetrics.heightPixels - displayMetrics.heightPixels > 0)
+    }
 }
 
 fun AppCompatActivity.fixDateTaken(
@@ -558,7 +578,7 @@ fun AppCompatActivity.fixDateTaken(
     hasRescanned: Boolean = false,
     callback: (() -> Unit)? = null
 ) {
-    val BATCH_SIZE = 50
+    val batchSize = 50
     if (showToasts && !hasRescanned) {
         toast(R.string.fixing)
     }
@@ -582,7 +602,7 @@ fun AppCompatActivity.fixDateTaken(
                     val separator = dateTime.substring(4, 5)
                     val format = "yyyy${separator}MM${separator}dd${t}kk:mm:ss"
                     val formatter = SimpleDateFormat(format, Locale.getDefault())
-                    val timestamp = formatter.parse(dateTime).time
+                    val timestamp = formatter.parse(dateTime)?.time ?: continue
 
                     val uri = getFileUri(path)
                     ContentProviderOperation.newUpdate(uri).apply {
@@ -593,7 +613,7 @@ fun AppCompatActivity.fixDateTaken(
                         operations.add(build())
                     }
 
-                    if (operations.size % BATCH_SIZE == 0) {
+                    if (operations.size % batchSize == 0) {
                         contentResolver.applyBatch(MediaStore.AUTHORITY, operations)
                         operations.clear()
                     }
@@ -909,12 +929,12 @@ fun Activity.getShortcutImage(tmb: String, drawable: Drawable, callback: () -> U
             .fitCenter()
 
         val size = resources.getDimension(org.fossify.commons.R.dimen.shortcut_size).toInt()
-        val builder = Glide.with(this)
+        val builder = Glide.with(applicationContext)
             .asDrawable()
             .load(tmb)
             .apply(options)
             .centerCrop()
-            .into(size, size)
+            .submit(size, size)
 
         try {
             (drawable as LayerDrawable).setDrawableByLayerId(R.id.shortcut_image, builder.get())
@@ -939,8 +959,8 @@ fun Activity.showFileOnMap(path: String) {
         return
     }
 
-    val latLon = FloatArray(2)
-    if (exif.getLatLong(latLon)) {
+    val latLon = exif.latLong
+    if (latLon != null) {
         showLocationOnMap("${latLon[0]}, ${latLon[1]}")
     } else {
         toast(R.string.unknown_location)

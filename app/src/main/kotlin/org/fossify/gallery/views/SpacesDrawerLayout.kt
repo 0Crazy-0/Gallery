@@ -10,6 +10,7 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import androidx.core.view.isVisible
 import androidx.interpolator.view.animation.FastOutSlowInInterpolator
 import org.fossify.gallery.R
 import kotlin.math.abs
@@ -133,6 +134,11 @@ class SpacesDrawerLayout @JvmOverloads constructor(
         return isDragging
     }
 
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
+    }
+
     override fun onTouchEvent(ev: MotionEvent): Boolean {
         if (isLocked) {
             return false
@@ -162,6 +168,8 @@ class SpacesDrawerLayout @JvmOverloads constructor(
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 if (isDragging) {
                     finishDrag()
+                } else if (ev.actionMasked == MotionEvent.ACTION_UP && !dragIgnored) {
+                    performClick()
                 }
                 resetTouchTracking()
             }
@@ -285,7 +293,7 @@ class SpacesDrawerLayout @JvmOverloads constructor(
                 val child = view.getChildAt(i)
                 val childX = x + scrollX - child.left
                 val childY = y + scrollY - child.top
-                val isInsideChild = child.visibility == VISIBLE &&
+                val isInsideChild = child.isVisible &&
                     childX >= 0 && childX < child.width &&
                     childY >= 0 && childY < child.height
                 if (isInsideChild && canChildScrollHorizontally(child, dx, childX, childY)) {

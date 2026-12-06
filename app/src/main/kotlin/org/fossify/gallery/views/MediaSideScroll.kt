@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.media.AudioManager
 import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.util.AttributeSet
 import android.view.GestureDetector
@@ -15,11 +16,15 @@ import org.fossify.commons.extensions.onGlobalLayout
 import org.fossify.gallery.R
 import org.fossify.gallery.extensions.audioManager
 import org.fossify.gallery.helpers.DRAG_THRESHOLD
+import kotlin.math.abs
 import kotlin.math.max
 
 // allow horizontal swipes through the layout, else it can cause glitches at zoomed in images
 class MediaSideScroll(context: Context, attrs: AttributeSet) : RelativeLayout(context, attrs) {
-    private val SLIDE_INFO_FADE_DELAY = 1000L
+    companion object {
+        private const val SLIDE_INFO_FADE_DELAY = 1000L
+    }
+
     private var mTouchDownX = 0f
     private var mTouchDownY = 0f
     private var mTouchDownTime = 0L
@@ -32,7 +37,7 @@ class MediaSideScroll(context: Context, attrs: AttributeSet) : RelativeLayout(co
     private var dragThreshold = DRAG_THRESHOLD * context.resources.displayMetrics.density
 
     private var mSlideInfoText = ""
-    private var mSlideInfoFadeHandler = Handler()
+    private var mSlideInfoFadeHandler = Handler(Looper.getMainLooper())
     internal var onVerticalScroll: (() -> Unit)? = null
     private var mParentView: ViewGroup? = null
     private var activity: Activity? = null
@@ -106,10 +111,10 @@ class MediaSideScroll(context: Context, attrs: AttributeSet) : RelativeLayout(co
                 val diffX = mTouchDownX - event.rawX
                 val diffY = mTouchDownY - event.rawY
 
-                if (Math.abs(diffY) > dragThreshold && Math.abs(diffY) > Math.abs(diffX)) {
+                if (abs(diffY) > dragThreshold && abs(diffY) > abs(diffX)) {
                     onVerticalScroll?.invoke()
                     var percent = ((diffY / mViewHeight) * 100).toInt() * 3
-                    percent = Math.min(100, Math.max(-100, percent))
+                    percent = percent.coerceIn(-100, 100)
 
                     if ((percent == 100 && event.rawY > mLastTouchY) || (percent == -100 && event.rawY < mLastTouchY)) {
                         mTouchDownY = event.rawY
@@ -117,7 +122,7 @@ class MediaSideScroll(context: Context, attrs: AttributeSet) : RelativeLayout(co
                     }
 
                     percentChanged(percent)
-                } else if (Math.abs(diffX) > dragThreshold || Math.abs(diffY) > dragThreshold) {
+                } else if (abs(diffX) > dragThreshold || abs(diffY) > dragThreshold) {
                     if (!mPassTouches) {
                         event.action = MotionEvent.ACTION_DOWN
                         event.setLocation(event.rawX, event.rawY)
@@ -176,7 +181,7 @@ class MediaSideScroll(context: Context, attrs: AttributeSet) : RelativeLayout(co
     private fun brightnessPercentChanged(percent: Int) {
         val maxBrightness = 255f
         var newBrightness = (mTouchDownValue + 2.55 * percent).toFloat()
-        newBrightness = Math.min(maxBrightness, Math.max(0f, newBrightness))
+        newBrightness = newBrightness.coerceIn(0f, maxBrightness)
         mTempBrightness = newBrightness.toInt()
 
         val absolutePercent = ((newBrightness / maxBrightness) * 100).toInt()

@@ -9,8 +9,8 @@ import org.fossify.gallery.databinding.DialogDeleteWithRememberBinding
 
 class DeleteWithRememberDialog(
     private val activity: Activity,
-    private val message: String,
-    private val showSkipRecycleBinOption: Boolean,
+    message: String,
+    showSkipRecycleBinOption: Boolean,
     private val callback: (remember: Boolean, skipRecycleBin: Boolean) -> Unit
 ) {
 

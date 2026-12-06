@@ -1,5 +1,6 @@
 package org.fossify.gallery.fragments
 
+import android.app.Activity
 import android.graphics.Point
 import android.provider.MediaStore
 import android.provider.MediaStore.Files
@@ -8,11 +9,13 @@ import android.view.MotionEvent
 import androidx.exifinterface.media.ExifInterface
 import androidx.fragment.app.Fragment
 import org.fossify.commons.extensions.*
+import org.fossify.commons.helpers.isUpsideDownCakePlus
 import org.fossify.gallery.extensions.config
 import org.fossify.gallery.helpers.*
 import org.fossify.gallery.models.Medium
 import java.io.File
 import com.awxkee.jxlcoder.JxlCoder
+import kotlin.math.abs
 
 abstract class ViewPagerFragment : Fragment() {
     var listener: FragmentListener? = null
@@ -48,7 +51,7 @@ abstract class ViewPagerFragment : Fragment() {
             return ""
         }
 
-        val path = "${file.parent.trimEnd('/')}/"
+        val path = "${file.parent.orEmpty().trimEnd('/')}/"
         val exif = try {
             ExifInterface(medium.path)
         } catch (e: Exception) {
@@ -143,10 +146,8 @@ abstract class ViewPagerFragment : Fragment() {
             return ""
         }
 
-        val latLon = FloatArray(2)
-
-        if (exif.getLatLong(latLon)) {
-            result = "${latLon[0]},  ${latLon[1]}"
+        exif.latLong?.let { latLon ->
+            result = "${latLon[0].toFloat()},  ${latLon[1].toFloat()}"
         }
 
         val altitude = exif.getAltitude(0.0)
@@ -171,9 +172,16 @@ abstract class ViewPagerFragment : Fragment() {
                 val diffY = mTouchDownY - event.rawY
 
                 val downGestureDuration = System.currentTimeMillis() - mTouchDownTime
-                if (!mIgnoreCloseDown && (Math.abs(diffY) > Math.abs(diffX)) && (diffY < -mCloseDownThreshold) && downGestureDuration < MAX_CLOSE_DOWN_GESTURE_DURATION && context?.config?.allowDownGesture == true) {
-                    activity?.finish()
-                    activity?.overridePendingTransition(0, org.fossify.commons.R.anim.slide_down)
+                if (!mIgnoreCloseDown && (abs(diffY) > abs(diffX)) && (diffY < -mCloseDownThreshold) && downGestureDuration < MAX_CLOSE_DOWN_GESTURE_DURATION && context?.config?.allowDownGesture == true) {
+                    activity?.let {
+                        it.finish()
+                        if (isUpsideDownCakePlus()) {
+                            it.overrideActivityTransition(Activity.OVERRIDE_TRANSITION_CLOSE, 0, org.fossify.commons.R.anim.slide_down)
+                        } else {
+                            @Suppress("DEPRECATION")
+                            it.overridePendingTransition(0, org.fossify.commons.R.anim.slide_down)
+                        }
+                    }
                 }
                 mIgnoreCloseDown = false
             }

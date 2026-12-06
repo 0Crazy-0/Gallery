@@ -32,45 +32,39 @@ fun String.shouldFolderBeVisible(
         return true
     }
 
-    val containsNoMedia = if (showHidden) {
-        false
-    } else {
-        folderNoMediaStatuses.getOrElse("$this/$NOMEDIA") { false } || ((!isRPlus() || isExternalStorageManager()) && File(this, NOMEDIA).exists())
-    }
+    val containsNoMedia = !showHidden &&
+        (folderNoMediaStatuses.getOrElse("$this/$NOMEDIA") { false } || ((!isRPlus() || isExternalStorageManager()) && File(this, NOMEDIA).exists()))
 
-    return if (!showHidden && containsNoMedia) {
-        false
-    } else if (excludedPaths.contains(this)) {
-        false
-    } else if (isThisOrParentIncluded(includedPaths)) {
-        true
-    } else if (isThisOrParentExcluded(excludedPaths)) {
-        false
-    } else if (!showHidden) {
-        var containsNoMediaOrDot = containsNoMedia || contains("/.")
-        if (!containsNoMediaOrDot) {
-            var curPath = this
-            for (i in 0 until count { it == '/' } - 1) {
-                curPath = curPath.substringBeforeLast('/')
-                val pathToCheck = "$curPath/$NOMEDIA"
-                if (folderNoMediaStatuses.contains(pathToCheck)) {
-                    if (folderNoMediaStatuses[pathToCheck] == true) {
-                        containsNoMediaOrDot = true
-                        break
-                    }
-                } else {
-                    val noMediaExists = folderNoMediaStatuses.getOrElse(pathToCheck, { false }) || File(pathToCheck).exists()
-                    callback(pathToCheck, noMediaExists)
-                    if (noMediaExists) {
-                        containsNoMediaOrDot = true
-                        break
+    return when {
+        containsNoMedia -> false
+        excludedPaths.contains(this) -> false
+        isThisOrParentIncluded(includedPaths) -> true
+        isThisOrParentExcluded(excludedPaths) -> false
+        !showHidden -> {
+            var containsNoMediaOrDot = contains("/.")
+            if (!containsNoMediaOrDot) {
+                var curPath = this
+                for (i in 0 until count { it == '/' } - 1) {
+                    curPath = curPath.substringBeforeLast('/')
+                    val pathToCheck = "$curPath/$NOMEDIA"
+                    if (folderNoMediaStatuses.contains(pathToCheck)) {
+                        if (folderNoMediaStatuses[pathToCheck] == true) {
+                            containsNoMediaOrDot = true
+                            break
+                        }
+                    } else {
+                        val noMediaExists = folderNoMediaStatuses.getOrElse(pathToCheck) { false } || File(pathToCheck).exists()
+                        callback(pathToCheck, noMediaExists)
+                        if (noMediaExists) {
+                            containsNoMediaOrDot = true
+                            break
+                        }
                     }
                 }
             }
+            !containsNoMediaOrDot
         }
-        !containsNoMediaOrDot
-    } else {
-        true
+        else -> true
     }
 }
 
@@ -145,9 +139,6 @@ fun String.isPathInSpace(space: Space): Boolean {
     }
 
     val includedDepth = maxMatchLength(space.folders)
-    if (includedDepth < 0) {
-        return false
-    }
     return includedDepth > maxMatchLength(space.excludedFolders.orEmpty())
 }
 

@@ -206,7 +206,7 @@ class DirectoryAdapter(
         return createViewHolder(binding.root)
     }
 
-    override fun onBindViewHolder(holder: MyRecyclerViewAdapter.ViewHolder, position: Int) {
+    override fun onBindViewHolder(holder: ViewHolder, position: Int) {
         if (position < dirs.size) {
             val dir = dirs.getOrNull(position) ?: return
             holder.bindView(dir, true, !isPickIntent) { itemView, adapterPosition ->
@@ -476,8 +476,7 @@ class DirectoryAdapter(
                 return
             }
 
-            selectedPaths.filter { it != FAVORITES && it != RECYCLE_BIN && (selectedPaths.size == 1 || !config.isFolderProtected(it)) }.forEach {
-                val path = it
+            selectedPaths.filter { it != FAVORITES && it != RECYCLE_BIN && (selectedPaths.size == 1 || !config.isFolderProtected(it)) }.forEach { path ->
                 activity.handleLockedFolderOpening(path) { success ->
                     if (success) {
                         if (path.containsNoMedia()) {
@@ -782,22 +781,21 @@ class DirectoryAdapter(
     private fun copyMoveTo(selectedPaths: Collection<String>, isCopyOperation: Boolean) {
         val paths = ArrayList<String>()
         val showHidden = config.shouldShowHidden
-        selectedPaths.forEach {
+        selectedPaths.forEach { folderPath ->
             val filter = config.filterMedia
-            File(it).listFiles()?.filter {
-                !File(it.absolutePath).isDirectory &&
-                    it.absolutePath.isMediaFile() && (showHidden || !it.name.startsWith('.')) &&
-                    ((it.isImageFast() && filter and TYPE_IMAGES != 0) ||
-                        (it.isVideoFast() && filter and TYPE_VIDEOS != 0) ||
-                        (it.isGif() && filter and TYPE_GIFS != 0) ||
-                        (it.isRawFast() && filter and TYPE_RAWS != 0) ||
-                        (it.isSvg() && filter and TYPE_SVGS != 0))
-            }?.mapTo(paths) { it.absolutePath }
+            File(folderPath).listFiles()?.filter { file ->
+                !File(file.absolutePath).isDirectory &&
+                    file.absolutePath.isMediaFile() && (showHidden || !file.name.startsWith('.')) &&
+                    ((file.isImageFast() && filter and TYPE_IMAGES != 0) ||
+                        (file.isVideoFast() && filter and TYPE_VIDEOS != 0) ||
+                        (file.isGif() && filter and TYPE_GIFS != 0) ||
+                        (file.isRawFast() && filter and TYPE_RAWS != 0) ||
+                        (file.isSvg() && filter and TYPE_SVGS != 0))
+            }?.mapTo(paths) { file -> file.absolutePath }
         }
 
         val fileDirItems = paths.map { FileDirItem(it, it.getFilenameFromPath()) } as ArrayList<FileDirItem>
-        activity.tryCopyMoveFilesTo(fileDirItems, isCopyOperation) {
-            val destinationPath = it
+        activity.tryCopyMoveFilesTo(fileDirItems, isCopyOperation) { destinationPath ->
             val newPaths = fileDirItems.map { "$destinationPath/${it.name}" }.toMutableList() as ArrayList<String>
             activity.rescanPaths(newPaths) {
                 activity.fixDateTaken(newPaths, false)
@@ -822,7 +820,7 @@ class DirectoryAdapter(
         if (manager.isRequestPinShortcutSupported) {
             val dir = getFirstSelectedItem() ?: return
             val path = dir.path
-            val drawable = resources.getDrawable(R.drawable.shortcut_image).mutate()
+            val drawable = AppCompatResources.getDrawable(activity, R.drawable.shortcut_image)!!.mutate()
             val coverThumbnail = config.parseAlbumCovers().firstOrNull { it.tmb == dir.path }?.tmb ?: dir.tmb
             activity.getShortcutImage(coverThumbnail, drawable) {
                 val intent = Intent(activity, MediaActivity::class.java)
@@ -1063,8 +1061,8 @@ class DirectoryAdapter(
     }
 
     fun updateData(newDirs: ArrayList<Directory>, newSpaceMedia: ArrayList<Medium>) {
-        val directories = newDirs.clone() as ArrayList<Directory>
-        val media = newSpaceMedia.clone() as ArrayList<Medium>
+        val directories = ArrayList(newDirs)
+        val media = ArrayList(newSpaceMedia)
         if (directories.hashCode() != currentDirectoriesHash || media.hashCode() != currentSpaceMediaHash) {
             currentDirectoriesHash = directories.hashCode()
             currentSpaceMediaHash = media.hashCode()

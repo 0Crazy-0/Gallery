@@ -21,6 +21,7 @@ import org.fossify.gallery.models.ThumbnailSection
 import java.io.File
 import java.util.Calendar
 import java.util.Locale
+import kotlin.math.roundToInt
 
 class MediaFetcher(val context: Context) {
     var shouldStop = false
@@ -57,14 +58,14 @@ class MediaFetcher(val context: Context) {
             if (curMedia.isEmpty()) {
                 val newMedia = getMediaInFolder(
                     curPath, isPickImage, isPickVideo, filterMedia, getProperDateTaken, getProperLastModified, getProperFileSize,
-                    favoritePaths, getVideoDurations, lastModifieds.clone() as HashMap<String, Long>, dateTakens.clone() as HashMap<String, Long>
+                    favoritePaths, getVideoDurations, HashMap(lastModifieds), HashMap(dateTakens)
                 )
 
                 if ((curPath == FAVORITES || curPath == SPACE_FILES) && isRPlus() && !isExternalStorageManager()) {
                     val files =
-                        getAndroid11FolderMedia(isPickImage, isPickVideo, favoritePaths, true, getProperDateTaken, dateTakens.clone() as HashMap<String, Long>)
+                        getAndroid11FolderMedia(isPickImage, isPickVideo, favoritePaths, true, getProperDateTaken, HashMap(dateTakens))
                     newMedia.forEach { newMedium ->
-                        for ((folder, media) in files) {
+                        for ((_, media) in files) {
                             media.forEach { medium ->
                                 if (medium.path == newMedium.path) {
                                     newMedium.size = medium.size
@@ -103,7 +104,7 @@ class MediaFetcher(val context: Context) {
         lastModifieds: HashMap<String, Long>, dateTakens: HashMap<String, Long>
     ): ArrayList<Medium> {
         val android11Files = if (isRPlus() && !isExternalStorageManager()) {
-            getAndroid11FolderMedia(isPickImage, isPickVideo, favoritePaths, false, getProperDateTaken, dateTakens.clone() as HashMap<String, Long>)
+            getAndroid11FolderMedia(isPickImage, isPickVideo, favoritePaths, false, getProperDateTaken, HashMap(dateTakens))
         } else {
             null
         }
@@ -115,7 +116,7 @@ class MediaFetcher(val context: Context) {
             }
             val newMedia = getFilesFrom(
                 folder, isPickImage, isPickVideo, getProperDateTaken, getProperLastModified, getProperFileSize,
-                favoritePaths, getVideoDurations, lastModifieds, dateTakens.clone() as HashMap<String, Long>, android11Files
+                favoritePaths, getVideoDurations, lastModifieds, HashMap(dateTakens), android11Files
             )
             newMedia.forEach { medium ->
                 val existing = mediaByPath[medium.path]
@@ -237,7 +238,7 @@ class MediaFetcher(val context: Context) {
     private fun getSelectionQuery(filterMedia: Int): String {
         val query = StringBuilder()
         if (filterMedia and TYPE_IMAGES != 0) {
-            photoExtensions.forEach {
+            repeat(photoExtensions.size) {
                 query.append("${Images.Media.DATA} LIKE ? OR ")
             }
         }
@@ -248,7 +249,7 @@ class MediaFetcher(val context: Context) {
         }
 
         if (filterMedia and TYPE_VIDEOS != 0) {
-            videoExtensions.forEach {
+            repeat(videoExtensions.size) {
                 query.append("${Images.Media.DATA} LIKE ? OR ")
             }
         }
@@ -258,7 +259,7 @@ class MediaFetcher(val context: Context) {
         }
 
         if (filterMedia and TYPE_RAWS != 0) {
-            rawExtensions.forEach {
+            repeat(rawExtensions.size) {
                 query.append("${Images.Media.DATA} LIKE ? OR ")
             }
         }
@@ -310,8 +311,8 @@ class MediaFetcher(val context: Context) {
         val foldersToIgnore = arrayListOf("/storage/emulated/legacy")
         val config = context.config
         val includedFolders = config.includedFolders
-        val OTGPath = config.OTGPath
-        val foldersToScan = config.everShownFolders.filter { it == FAVORITES || it == RECYCLE_BIN || context.getDoesFilePathExist(it, OTGPath) }.toHashSet()
+        val otgPath = config.OTGPath
+        val foldersToScan = config.everShownFolders.filter { it == FAVORITES || it == RECYCLE_BIN || context.getDoesFilePathExist(it, otgPath) }.toHashSet()
 
         cursor.use {
             if (cursor.moveToFirst()) {
@@ -387,10 +388,10 @@ class MediaFetcher(val context: Context) {
             var path = file.absolutePath
             var isPortrait = false
             val isImage = path.isImageFast()
-            val isVideo = if (isImage) false else path.isVideoFast()
-            val isGif = if (isImage || isVideo) false else path.isGif()
-            val isRaw = if (isImage || isVideo || isGif) false else path.isRawFast()
-            val isSvg = if (isImage || isVideo || isGif || isRaw) false else path.isSvg()
+            val isVideo = !isImage && path.isVideoFast()
+            val isGif = !isImage && !isVideo && path.isGif()
+            val isRaw = !isImage && !isVideo && !isGif && path.isRawFast()
+            val isSvg = !isImage && !isVideo && !isGif && !isRaw && path.isSvg()
 
             if (!isImage && !isVideo && !isGif && !isRaw && !isSvg) {
                 if (showPortraits && file.name.startsWith("img_", true) && file.isDirectory && !config.isFolderProtected(path)) {
@@ -485,7 +486,7 @@ class MediaFetcher(val context: Context) {
                 }
 
                 val isFavorite = favoritePaths.contains(path)
-                val medium = Medium(null, filename, path, file.parent, lastModified, dateTaken, size, type, videoDuration, isFavorite, 0L, 0L)
+                val medium = Medium(null, filename, path, file.parent.orEmpty(), lastModified, dateTaken, size, type, videoDuration, isFavorite, 0L, 0L)
                 media.add(medium)
             }
         }
@@ -536,10 +537,10 @@ class MediaFetcher(val context: Context) {
 
                 val isPortrait = false
                 val isImage = path.isImageFast()
-                val isVideo = if (isImage) false else path.isVideoFast()
-                val isGif = if (isImage || isVideo) false else path.isGif()
-                val isRaw = if (isImage || isVideo || isGif) false else path.isRawFast()
-                val isSvg = if (isImage || isVideo || isGif || isRaw) false else path.isSvg()
+                val isVideo = !isImage && path.isVideoFast()
+                val isGif = !isImage && !isVideo && path.isGif()
+                val isRaw = !isImage && !isVideo && !isGif && path.isRawFast()
+                val isSvg = !isImage && !isVideo && !isGif && !isRaw && path.isSvg()
 
                 if (!isImage && !isVideo && !isGif && !isRaw && !isSvg) {
                     return@queryCursor
@@ -588,14 +589,14 @@ class MediaFetcher(val context: Context) {
                     dateTaken = lastModified
                 }
 
-                val videoDuration = Math.round(cursor.getIntValue(MediaStore.MediaColumns.DURATION) / 1000.toDouble()).toInt()
+                val videoDuration = (cursor.getIntValue(MediaStore.MediaColumns.DURATION) / 1000.0).roundToInt()
                 val isFavorite = favoritePaths.contains(path)
                 val medium =
                     Medium(null, filename, path, path.getParentPath(), lastModified, dateTaken, size, type, videoDuration, isFavorite, 0L, mediaStoreId)
                 val parent = medium.parentPath.lowercase(Locale.getDefault())
                 val currentFolderMedia = media[parent]
                 if (currentFolderMedia == null) {
-                    media[parent] = ArrayList<Medium>()
+                    media[parent] = ArrayList()
                 }
 
                 media[parent]?.add(medium)
@@ -614,7 +615,7 @@ class MediaFetcher(val context: Context) {
         val files = context.getDocumentFile(folder)?.listFiles() ?: return media
         val checkFileExistence = context.config.fileLoadingPriority == PRIORITY_VALIDITY
         val showHidden = context.config.shouldShowHidden
-        val OTGPath = context.config.OTGPath
+        val otgPath = context.config.OTGPath
 
         for (file in files) {
             if (shouldStop) {
@@ -623,10 +624,10 @@ class MediaFetcher(val context: Context) {
 
             val filename = file.name ?: continue
             val isImage = filename.isImageFast()
-            val isVideo = if (isImage) false else filename.isVideoFast()
-            val isGif = if (isImage || isVideo) false else filename.isGif()
-            val isRaw = if (isImage || isVideo || isGif) false else filename.isRawFast()
-            val isSvg = if (isImage || isVideo || isGif || isRaw) false else filename.isSvg()
+            val isVideo = !isImage && filename.isVideoFast()
+            val isGif = !isImage && !isVideo && filename.isGif()
+            val isRaw = !isImage && !isVideo && !isGif && filename.isRawFast()
+            val isSvg = !isImage && !isVideo && !isGif && !isRaw && filename.isSvg()
 
             if (!isImage && !isVideo && !isGif && !isRaw && !isSvg)
                 continue
@@ -650,7 +651,7 @@ class MediaFetcher(val context: Context) {
                 continue
 
             val size = file.length()
-            if (size <= 0L || (checkFileExistence && !context.getDoesFilePathExist(file.uri.toString(), OTGPath)))
+            if (size <= 0L || (checkFileExistence && !context.getDoesFilePathExist(file.uri.toString(), otgPath)))
                 continue
 
             val dateTaken = file.lastModified()
@@ -868,10 +869,10 @@ class MediaFetcher(val context: Context) {
     }
 
     fun groupMedia(media: ArrayList<Medium>, path: String): ArrayList<ThumbnailItem> {
-        val pathToCheck = if (path.isEmpty()) SHOW_ALL else path
+        val pathToCheck = path.ifEmpty { SHOW_ALL }
         val currentGrouping = context.config.getFolderGrouping(pathToCheck)
         if (currentGrouping and GROUP_BY_NONE != 0) {
-            return media as ArrayList<ThumbnailItem>
+            return ArrayList(media)
         }
 
         val thumbnailItems = ArrayList<ThumbnailItem>()

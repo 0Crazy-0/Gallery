@@ -2,7 +2,6 @@
 <resources>
     <string name="app_launcher_name">Gallery</string>
     <string name="edit">Edit</string>
-    <string name="open_camera">Open camera</string>
     <string name="hidden">(hidden)</string>
     <string name="excluded">(excluded)</string>
     <string name="pin_folder">Pin folder</string>
@@ -312,7 +311,11 @@
     <string name="reorder_space">Reorder space</string>
     <string name="delete_space_confirmation">Are you sure you want to delete the space \"%s\"? Your folders and files will not be deleted.</string>
     <string name="space_name_empty">Please enter a space name</string>
-    <string name="space_name_too_long">Space name cannot exceed %d characters</string>
+    <plurals name="space_name_too_long">
+        <item quantity="one">Space name cannot exceed %d character</item>
+        <item quantity="other">Space name cannot exceed %d characters</item>
+    </plurals>
+    <string name="space_name_counter" translatable="false">%1$d / %2$d</string>
     <plurals name="space_characters_remaining">
         <item quantity="one">%d character remaining</item>
         <item quantity="other">%d characters remaining</item>
@@ -328,7 +331,6 @@
     <string name="add_to_space">Add to space</string>
     <string name="remove_folder_from_space">Remove folder from space</string>
     <string name="remove_from_space">Remove from space</string>
-    <string name="space_folders">Space folders</string>
     <plurals name="space_folders_count">
         <item quantity="one">%d folder</item>
         <item quantity="other">%d folders</item>

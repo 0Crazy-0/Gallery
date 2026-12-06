@@ -2,7 +2,6 @@
 <resources>
     <string name="app_launcher_name">Галерия</string>
     <string name="edit">Редакция</string>
-    <string name="open_camera">Камера</string>
     <string name="hidden">(скрито)</string>
     <string name="excluded">(изключено)</string>
     <string name="pin_folder">Закачане на папката</string>

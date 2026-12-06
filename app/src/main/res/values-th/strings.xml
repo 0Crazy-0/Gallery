@@ -2,7 +2,6 @@
 <resources>
     <string name="app_launcher_name">แกลเลอรี</string>
     <string name="edit">แก้ไข</string>
-    <string name="open_camera">เปิดกล้อง</string>
     <string name="hidden">(ซ่อนอยู่)</string>
     <string name="excluded">(ยกเว้นแล้ว)</string>
     <string name="pin_folder">ปักหมุดโฟลเดอร์</string>

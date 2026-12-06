@@ -47,7 +47,7 @@ class PickMediumDialog(val activity: BaseSimpleActivity, val path: String, val c
             }
 
         activity.getCachedMedia(path) {
-            val media = it.filter { it is Medium } as ArrayList
+            val media = it.filterIsInstanceTo(ArrayList<ThumbnailItem>())
             if (media.isNotEmpty()) {
                 activity.runOnUiThread {
                     gotMedia(media)
@@ -72,7 +72,7 @@ class PickMediumDialog(val activity: BaseSimpleActivity, val path: String, val c
             return
 
         shownMedia = media
-        val adapter = MediaAdapter(activity, shownMedia.clone() as ArrayList<ThumbnailItem>, null, true, false, path, binding.mediaGrid) {
+        val adapter = MediaAdapter(activity, ArrayList(shownMedia), null, true, false, path, binding.mediaGrid) {
             if (it is Medium) {
                 callback(it.path)
                 dialog?.dismiss()
