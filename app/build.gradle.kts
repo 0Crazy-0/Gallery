@@ -120,9 +120,12 @@ android {
     }
 
     tasks.withType<KotlinCompile> {
-        compilerOptions.jvmTarget.set(
-            JvmTarget.fromTarget(project.libs.versions.app.build.kotlinJVMTarget.get())
-        )
+        compilerOptions {
+            jvmTarget.set(
+                JvmTarget.fromTarget(project.libs.versions.app.build.kotlinJVMTarget.get())
+            )
+            allWarningsAsErrors.set(true)
+        }
     }
 
     namespace = project.property("APP_ID").toString()
@@ -130,7 +133,7 @@ android {
     lint {
         checkReleaseBuilds = false
         abortOnError = true
-        warningsAsErrors = false
+        warningsAsErrors = true
         baseline = file("lint-baseline.xml")
         lintConfig = rootProject.file("lint.xml")
     }
