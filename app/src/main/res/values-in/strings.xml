@@ -2,7 +2,6 @@
 <resources>
     <string name="app_launcher_name">Galeri</string>
     <string name="edit">Sunting</string>
-    <string name="open_camera">Buka kamera</string>
     <string name="hidden">(tersembunyi)</string>
     <string name="excluded">(tidak disertakan)</string>
     <string name="pin_folder">Sematkan folder</string>

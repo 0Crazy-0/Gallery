@@ -10,16 +10,7 @@ import androidx.media3.common.PlaybackException.ERROR_CODE_PARSING_CONTAINER_MAL
 import androidx.media3.common.PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED
 import androidx.media3.common.PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED
 import androidx.media3.common.PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED
-import androidx.media3.common.Player
 import org.fossify.gallery.R
-
-fun Player.mute() {
-    volume = 0f
-}
-
-fun Player.unmute() {
-    volume = 1f
-}
 
 fun PlaybackException.getFriendlyMessage(context: Context): String {
     val resource = when (errorCode) {

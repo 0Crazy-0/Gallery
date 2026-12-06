@@ -4,6 +4,7 @@ import android.content.Context
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.RecyclerView
 import com.bumptech.glide.Glide
 import com.bumptech.glide.load.engine.DiskCacheStrategy
@@ -19,7 +20,7 @@ class PortraitPhotosAdapter(val context: Context, val photos: ArrayList<String>,
 
     var currentSelectionIndex = -1
     var views = HashMap<Int, View>()
-    private var strokeBackground = context.resources.getDrawable(R.drawable.stroke_background)
+    private var strokeBackground = ContextCompat.getDrawable(context, R.drawable.stroke_background)
     private val itemWidth = context.resources.getDimension(R.dimen.portrait_photos_stripe_height).toInt()
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {

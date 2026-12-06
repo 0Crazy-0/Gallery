@@ -2,7 +2,6 @@
 <resources>
     <string name="app_launcher_name">Galerija</string>
     <string name="edit">Redaguoti</string>
-    <string name="open_camera">Atidaryti fotoaparatą</string>
     <string name="hidden">(paslėpta)</string>
     <string name="excluded">(neįtraukta)</string>
     <string name="pin_folder">Prisegti aplanką</string>

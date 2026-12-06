@@ -2,7 +2,6 @@
 <resources>
     <string name="app_launcher_name">Galerie</string>
     <string name="edit">Upravit</string>
-    <string name="open_camera">Spustit fotoaparát</string>
     <string name="hidden">(skryté)</string>
     <string name="excluded">(vyloučené)</string>
     <string name="pin_folder">Připnout složku</string>

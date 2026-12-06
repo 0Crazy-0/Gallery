@@ -22,6 +22,7 @@ import org.fossify.gallery.extensions.directoryDB
 import org.fossify.gallery.extensions.getFolderNameFromPath
 import org.fossify.gallery.extensions.widgetsDB
 import org.fossify.gallery.models.Widget
+import kotlin.math.max
 
 class MyWidgetProvider : AppWidgetProvider() {
     private fun setupAppOpenIntent(context: Context, views: RemoteViews, id: Int, widget: Widget) {
@@ -61,7 +62,7 @@ class MyWidgetProvider : AppWidgetProvider() {
                 val width = appWidgetOptions.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
                 val height = appWidgetOptions.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)
 
-                val widgetSize = (Math.max(width, height) * density).toInt()
+                val widgetSize = (max(width, height) * density).toInt()
                 try {
                     val image = Glide.with(context)
                         .asBitmap()

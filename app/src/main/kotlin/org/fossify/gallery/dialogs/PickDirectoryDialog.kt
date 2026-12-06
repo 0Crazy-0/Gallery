@@ -115,7 +115,6 @@ class PickDirectoryDialog(
         updateHintText(context.getString(org.fossify.commons.R.string.search_folders))
         searchEditText.imeOptions = EditorInfo.IME_ACTION_DONE
 
-        toggleHideOnScroll(!config.scrollHorizontally)
         setupMenu()
         setSearchViewListeners()
         updateSearchViewUi()
@@ -182,15 +181,15 @@ class PickDirectoryDialog(
     }
 
     private fun fetchDirectories(forceShowHiddenAndExcluded: Boolean) {
-        activity.getCachedDirectories(forceShowHidden = forceShowHiddenAndExcluded, forceShowExcluded = forceShowHiddenAndExcluded) {
-            if (it.isNotEmpty()) {
-                it.forEach {
+        activity.getCachedDirectories(forceShowHidden = forceShowHiddenAndExcluded, forceShowExcluded = forceShowHiddenAndExcluded) { dirs ->
+            if (dirs.isNotEmpty()) {
+                dirs.forEach {
                     it.subfoldersMediaCount = it.mediaCnt
                 }
 
                 activity.runOnUiThread {
                     allDirectories.clear()
-                    gotDirectories(activity.addTempFolderIfNeeded(it))
+                    gotDirectories(activity.addTempFolderIfNeeded(dirs))
                 }
             }
         }
@@ -217,19 +216,19 @@ class PickDirectoryDialog(
 
     private fun gotDirectories(newDirs: ArrayList<Directory>) {
         if (allDirectories.isEmpty()) {
-            allDirectories = newDirs.clone() as ArrayList<Directory>
+            allDirectories = ArrayList(newDirs)
         }
 
         val distinctDirs = newDirs.filter { showFavoritesBin || (!it.isRecycleBin() && !it.areFavorites()) }.distinctBy { it.path.getDistinctPath() }
             .toMutableList() as ArrayList<Directory>
         val sortedDirs = activity.getSortedDirectories(distinctDirs)
-        val dirs = activity.getDirsToShow(sortedDirs, allDirectories, currentPathPrefix).clone() as ArrayList<Directory>
+        val dirs = ArrayList(activity.getDirsToShow(sortedDirs, allDirectories, currentPathPrefix))
         if (dirs.hashCode() == shownDirectories.hashCode()) {
             return
         }
 
         shownDirectories = dirs
-        val adapter = DirectoryAdapter(activity, dirs.clone() as ArrayList<Directory>, null, binding.directoriesGrid, true) {
+        val adapter = DirectoryAdapter(activity, ArrayList(dirs), null, binding.directoriesGrid, true) {
             val clickedDir = it as Directory
             val path = clickedDir.path
             if (clickedDir.subfoldersCount == 1 || !activity.config.groupDirectSubfolders) {

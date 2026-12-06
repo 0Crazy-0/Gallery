@@ -2,7 +2,6 @@
 <resources>
     <string name="app_launcher_name">Galería</string>
     <string name="edit">Editar</string>
-    <string name="open_camera">Abrir la cámara</string>
     <string name="hidden">(oculto)</string>
     <string name="excluded">(no incluido)</string>
     <string name="pin_folder">Fijar carpeta</string>
@@ -284,7 +283,11 @@
     <string name="reorder_space">Reordenar espacio</string>
     <string name="delete_space_confirmation">¿Seguro que quieres eliminar el espacio \"%s\"? Tus carpetas y archivos no se eliminarán.</string>
     <string name="space_name_empty">Por favor ingresa un nombre para el espacio</string>
-    <string name="space_name_too_long">El nombre del espacio no puede superar los %d caracteres</string>
+    <plurals name="space_name_too_long">
+        <item quantity="one">El nombre del espacio no puede superar %d carácter</item>
+        <item quantity="many">El nombre del espacio no puede superar los %d caracteres</item>
+        <item quantity="other">El nombre del espacio no puede superar los %d caracteres</item>
+    </plurals>
     <plurals name="space_characters_remaining">
         <item quantity="one">Queda %d carácter</item>
         <item quantity="many">Quedan %d caracteres</item>
@@ -301,7 +304,6 @@
     <string name="add_to_space">Agregar a espacio</string>
     <string name="remove_folder_from_space">Quitar carpeta del espacio</string>
     <string name="remove_from_space">Quitar del espacio</string>
-    <string name="space_folders">Carpetas del espacio</string>
     <plurals name="space_folders_count">
         <item quantity="one">%d carpeta</item>
         <item quantity="many">%d carpetas</item>

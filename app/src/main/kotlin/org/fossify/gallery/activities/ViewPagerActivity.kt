@@ -21,12 +21,15 @@ import android.graphics.Color
 import android.graphics.drawable.Icon
 import android.os.Bundle
 import android.os.Handler
+import android.os.Looper
 import android.provider.MediaStore
 import android.view.MenuItem
 import android.view.View
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.content.res.AppCompatResources
 import androidx.core.graphics.drawable.toDrawable
 import androidx.exifinterface.media.ExifInterface
 import androidx.print.PrintHelper
@@ -190,7 +193,6 @@ import kotlin.math.min
 @Suppress("UNCHECKED_CAST")
 class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, ViewPagerFragment.FragmentListener {
     companion object {
-        private const val REQUEST_VIEW_VIDEO = 1
         private const val SAVED_PATH = "current_path"
     }
 
@@ -202,7 +204,16 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
     private var mIsSlideshowActive = false
     private var mPrevHashcode = 0
 
-    private var mSlideshowHandler = Handler()
+    private var mSlideshowHandler = Handler(Looper.getMainLooper())
+    private val viewVideoLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == RESULT_OK && result.data != null) {
+            if (result.data!!.getBooleanExtra(GO_TO_NEXT_ITEM, false)) {
+                goToNextItem()
+            } else if (result.data!!.getBooleanExtra(GO_TO_PREV_ITEM, false)) {
+                goToPrevItem()
+            }
+        }
+    }
     private var mSlideshowInterval = SLIDESHOW_DEFAULT_INTERVAL
     private var mSlideshowMoveBackwards = false
     private var mSlideshowMedia = mutableListOf<Medium>()
@@ -397,18 +408,12 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, resultData: Intent?) {
-        if (requestCode == REQUEST_EDIT_IMAGE && resultCode == Activity.RESULT_OK && resultData != null) {
+        if (requestCode == REQUEST_EDIT_IMAGE && resultCode == RESULT_OK && resultData != null) {
             mPos = -1
             mPrevHashcode = 0
             refreshViewPager()
-        } else if (requestCode == REQUEST_SET_AS && resultCode == Activity.RESULT_OK) {
+        } else if (requestCode == REQUEST_SET_AS && resultCode == RESULT_OK) {
             toast(R.string.wallpaper_set_successfully)
-        } else if (requestCode == REQUEST_VIEW_VIDEO && resultCode == Activity.RESULT_OK && resultData != null) {
-            if (resultData.getBooleanExtra(GO_TO_NEXT_ITEM, false)) {
-                goToNextItem()
-            } else if (resultData.getBooleanExtra(GO_TO_PREV_ITEM, false)) {
-                goToPrevItem()
-            }
         }
         super.onActivityResult(requestCode, resultCode, resultData)
     }
@@ -532,7 +537,7 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
 
         if (config.hideSystemUI) {
             binding.viewPager.onGlobalLayout {
-                Handler().postDelayed({
+                Handler(Looper.getMainLooper()).postDelayed({
                     fragmentClicked()
                 }, HIDE_SYSTEM_UI_DELAY)
             }
@@ -687,7 +692,7 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
         animator.addUpdateListener(object : ValueAnimator.AnimatorUpdateListener {
             var oldDragPosition = 0
             override fun onAnimationUpdate(animation: ValueAnimator) {
-                if (binding.viewPager.isFakeDragging == true) {
+                if (binding.viewPager.isFakeDragging) {
                     val dragPosition = animation.animatedValue as Int
                     val dragOffset = dragPosition - oldDragPosition
                     oldDragPosition = dragPosition
@@ -866,10 +871,9 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
 
     private fun saveImageAs() {
         val currPath = getCurrentPath()
-        SaveAsDialog(this, currPath, false) {
-            val newPath = it
-            handleSAFDialog(it) {
-                if (!it) {
+        SaveAsDialog(this, currPath, false) { newPath ->
+            handleSAFDialog(newPath) { granted ->
+                if (!granted) {
                     return@handleSAFDialog
                 }
 
@@ -891,7 +895,7 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
         if (manager.isRequestPinShortcutSupported) {
             val medium = getCurrentMedium() ?: return
             val path = medium.path
-            val drawable = resources.getDrawable(R.drawable.shortcut_image).mutate()
+            val drawable = AppCompatResources.getDrawable(this, R.drawable.shortcut_image)!!.mutate()
             getShortcutImage(path, drawable) {
                 val intent = Intent(this, ViewPagerActivity::class.java).apply {
                     putExtra(PATH, path)
@@ -1226,8 +1230,8 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
 
         val fileDirItem = currentMedium.toFileDirItem()
         if (config.useRecycleBin && !skipRecycleBin && !getCurrentMedium()!!.getIsInRecycleBin()) {
-            checkManageMediaOrHandleSAFDialogSdk30(fileDirItem.path) {
-                if (!it) {
+            checkManageMediaOrHandleSAFDialogSdk30(fileDirItem.path) { granted ->
+                if (!granted) {
                     return@checkManageMediaOrHandleSAFDialogSdk30
                 }
 
@@ -1243,8 +1247,8 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
                     onPageSelected(0)
                 }
 
-                movePathsInRecycleBin(arrayListOf(path)) {
-                    if (it) {
+                movePathsInRecycleBin(arrayListOf(path)) { moved ->
+                    if (moved) {
                         tryDeleteFileDirItem(fileDirItem, false, false) {
                             mIgnoredPaths.remove(fileDirItem.path)
                             if (media.isEmpty()) {
@@ -1263,8 +1267,8 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
     }
 
     private fun handleDeletion(fileDirItem: FileDirItem) {
-        checkManageMediaOrHandleSAFDialogSdk30(fileDirItem.path) {
-            if (!it) {
+        checkManageMediaOrHandleSAFDialogSdk30(fileDirItem.path) { granted ->
+            if (!granted) {
                 return@checkManageMediaOrHandleSAFDialogSdk30
             }
 
@@ -1471,7 +1475,7 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
                 putExtra(SHOW_NEXT_ITEM, binding.viewPager.currentItem != mMediaFiles.lastIndex)
 
                 try {
-                    startActivityForResult(this, REQUEST_VIEW_VIDEO)
+                    viewVideoLauncher.launch(this)
                 } catch (e: ActivityNotFoundException) {
                     if (!tryGenericMimeType(this, mimeType, newUri)) {
                         toast(org.fossify.commons.R.string.no_app_found)

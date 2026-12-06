@@ -2,7 +2,6 @@
 <resources>
     <string name="app_launcher_name">Галерија</string>
     <string name="edit">Уреди</string>
-    <string name="open_camera">Отвори камеру</string>
     <string name="hidden">(скривено)</string>
     <string name="pin_folder">Закачи фасциклу</string>
     <string name="unpin_folder">Откачи фасциклу</string>

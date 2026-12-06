@@ -94,7 +94,7 @@ android {
         abi {
             isEnable = abiSplits
             reset()
-            include(*abiCodes.keys.toTypedArray())
+            include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
             isUniversalApk = true
         }
     }
@@ -119,18 +119,12 @@ android {
         generateLocaleConfig = true
     }
 
-    tasks.withType<KotlinCompile> {
-        compilerOptions.jvmTarget.set(
-            JvmTarget.fromTarget(project.libs.versions.app.build.kotlinJVMTarget.get())
-        )
-    }
-
     namespace = project.property("APP_ID").toString()
 
     lint {
         checkReleaseBuilds = false
         abortOnError = true
-        warningsAsErrors = false
+        warningsAsErrors = true
         baseline = file("lint-baseline.xml")
         lintConfig = rootProject.file("lint.xml")
     }
@@ -171,6 +165,19 @@ detekt {
     config.setFrom("$rootDir/detekt.yml")
     buildUponDefaultConfig = true
     allRules = false
+}
+
+tasks.withType<KotlinCompile> {
+    compilerOptions {
+        jvmTarget.set(
+            JvmTarget.fromTarget(project.libs.versions.app.build.kotlinJVMTarget.get())
+        )
+        allWarningsAsErrors.set(true)
+    }
+}
+
+ksp {
+    allWarningsAsErrors = true
 }
 
 dependencies {

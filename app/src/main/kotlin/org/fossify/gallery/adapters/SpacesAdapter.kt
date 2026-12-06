@@ -11,6 +11,8 @@ import android.view.ViewGroup
 import android.view.animation.AccelerateInterpolator
 import android.view.animation.DecelerateInterpolator
 import androidx.core.view.doOnPreDraw
+import androidx.core.view.isVisible
+import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
 import org.fossify.commons.extensions.adjustAlpha
 import org.fossify.commons.extensions.applyColorFilter
@@ -21,6 +23,7 @@ import org.fossify.gallery.databinding.ItemSpaceBinding
 import org.fossify.gallery.helpers.createSpaceItemBackground
 import org.fossify.gallery.models.Space
 import java.util.Collections
+import java.util.Locale
 import kotlin.math.abs
 
 /** Displays user-created spaces inside the navigation drawer with reorder, rename, and delete actions. */
@@ -66,17 +69,35 @@ class SpacesAdapter(
             }
         }
 
+        val oldSpaces = ArrayList(spaces)
+        val oldActiveSpaceId = activeSpaceId
+        val oldIsEditMode = isEditMode
+
         animatingSpaceId = if (activeSpaceId != newActiveSpaceId && newActiveSpaceId.isNotEmpty()) {
             newActiveSpaceId
         } else {
             null
         }
+        val diffResult = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
+            override fun getOldListSize(): Int = oldSpaces.size
+            override fun getNewListSize(): Int = newSpaces.size
+            override fun areItemsTheSame(oldItemPosition: Int, newItemPosition: Int): Boolean {
+                return oldSpaces[oldItemPosition].id == newSpaces[newItemPosition].id
+            }
+            override fun areContentsTheSame(oldItemPosition: Int, newItemPosition: Int): Boolean {
+                val oldItem = oldSpaces[oldItemPosition]
+                val newItem = newSpaces[newItemPosition]
+                return oldItem == newItem &&
+                    (oldItem.id == oldActiveSpaceId) == (newItem.id == newActiveSpaceId) &&
+                    oldIsEditMode == newIsEditMode
+            }
+        })
         spaces.clear()
         spaces.addAll(newSpaces)
         activeSpaceId = newActiveSpaceId
         isEditMode = newIsEditMode
         hasReordered = false
-        notifyDataSetChanged()
+        diffResult.dispatchUpdatesTo(this)
     }
 
     fun canDrag(): Boolean = isEditMode && spaces.size > 1
@@ -146,6 +167,7 @@ class SpacesAdapter(
         )
 
         init {
+            @SuppressLint("ClickableViewAccessibility")
             binding.spaceItemHolder.setOnTouchListener(longPressTrigger)
         }
 
@@ -164,7 +186,7 @@ class SpacesAdapter(
             }
 
             binding.spaceItemCount.apply {
-                text = space.folders.size.toString()
+                text = String.format(Locale.getDefault(), "%d", space.folders.size)
                 setTextColor(
                     if (isActive) {
                         primaryColor.adjustAlpha(ACTIVE_COUNT_ALPHA)
@@ -216,7 +238,7 @@ class SpacesAdapter(
         }
 
         private fun animateEnterEditMode(space: Space) {
-            val wasHandleVisible = binding.spaceItemDragHandle.visibility == View.VISIBLE
+            val wasHandleVisible = binding.spaceItemDragHandle.isVisible
             val oldVisualLeft = binding.spaceItemName.left + binding.spaceItemName.translationX
             cancelAnimations()
             binding.spaceItemCount.beVisibleIf(false)

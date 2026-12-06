@@ -2,7 +2,6 @@
 <resources>
     <string name="app_launcher_name">ગેલેરી</string>
     <string name="edit">ફેરફાર કરો</string>
-    <string name="open_camera">કેમેરા ખોલો</string>
     <string name="hidden">(ચૂપૈલું)</string>
     <string name="excluded">(બાકાત)</string>
     <string name="pin_folder">ફોલ્ડર પિન કરો</string>

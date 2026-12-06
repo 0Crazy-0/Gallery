@@ -4,11 +4,13 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.RoomWarnings
 import org.fossify.gallery.helpers.RECYCLE_BIN
 import org.fossify.gallery.models.Directory
 
 @Dao
 interface DirectoryDao {
+    @SuppressWarnings(RoomWarnings.QUERY_MISMATCH)
     @Query("SELECT path, thumbnail, filename, media_count, last_modified, date_taken, size, location, media_types, sort_value FROM directories")
     fun getAll(): List<Directory>
 

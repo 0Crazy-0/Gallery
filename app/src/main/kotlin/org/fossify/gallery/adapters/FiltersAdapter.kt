@@ -4,6 +4,7 @@ import android.content.Context
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.RecyclerView
 import org.fossify.gallery.R
 import org.fossify.gallery.databinding.EditorFilterItemBinding
@@ -13,7 +14,7 @@ class FiltersAdapter(val context: Context, val filterItems: ArrayList<FilterItem
     RecyclerView.Adapter<FiltersAdapter.ViewHolder>() {
 
     private var currentSelection = filterItems.first()
-    private var strokeBackground = context.resources.getDrawable(R.drawable.stroke_background)
+    private var strokeBackground = ContextCompat.getDrawable(context, R.drawable.stroke_background)
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
         holder.bindView(filterItems[position])
@@ -49,7 +50,7 @@ class FiltersAdapter(val context: Context, val filterItems: ArrayList<FilterItem
                 }
 
                 root.setOnClickListener {
-                    setCurrentFilter(adapterPosition)
+                    setCurrentFilter(bindingAdapterPosition)
                 }
             }
             return itemView

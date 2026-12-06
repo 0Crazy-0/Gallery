@@ -5,12 +5,16 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
+import android.os.Looper
 import android.provider.MediaStore
 import android.provider.MediaStore.Images
 import android.provider.MediaStore.Video
 import android.view.ViewGroup
 import android.widget.RelativeLayout
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.app.ActivityOptionsCompat
+import androidx.core.content.IntentCompat
 import androidx.recyclerview.widget.RecyclerView
 import org.fossify.commons.dialogs.CreateNewFolderDialog
 import org.fossify.commons.dialogs.FilePickerDialog
@@ -114,7 +118,6 @@ import org.fossify.gallery.extensions.launchSettings
 import org.fossify.gallery.extensions.mediaDB
 import org.fossify.gallery.extensions.movePathsInRecycleBin
 import org.fossify.gallery.extensions.movePinnedDirectoriesToFront
-import org.fossify.gallery.extensions.noAnimationBundle
 import org.fossify.gallery.extensions.openRecycleBin
 import org.fossify.gallery.extensions.putScrollPositionExtra
 import org.fossify.gallery.extensions.removeInvalidDBDirectories
@@ -138,7 +141,6 @@ import org.fossify.gallery.helpers.GROUP_BY_LAST_MODIFIED_MONTHLY
 import org.fossify.gallery.helpers.GROUP_DESCENDING
 import org.fossify.gallery.helpers.LOCATION_INTERNAL
 import org.fossify.gallery.asynctasks.GetMediaAsynctask
-import org.fossify.gallery.helpers.DIRECTORY_PATH
 import org.fossify.gallery.helpers.MAX_COLUMN_COUNT
 import org.fossify.gallery.helpers.MONTH_MILLISECONDS
 import org.fossify.gallery.helpers.MediaFetcher
@@ -179,8 +181,6 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     override var isSearchBarEnabled = true
     
     companion object {
-        private const val PICK_MEDIA = 2
-        private const val PICK_WALLPAPER = 3
         private const val LAST_MEDIA_CHECK_PERIOD = 3000L
         private const val SAVED_CURRENT_PATH_PREFIX = "saved_current_path_prefix"
         private const val SAVED_OPENED_SUBFOLDERS = "saved_opened_subfolders"
@@ -238,8 +238,23 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
     private var mDateFormat = ""
     private var mTimeFormat = ""
-    private var mLastMediaHandler = Handler()
-    private var mTempShowHiddenHandler = Handler()
+    private var mLastMediaHandler = Handler(Looper.getMainLooper())
+    private var mTempShowHiddenHandler = Handler(Looper.getMainLooper())
+    private val pickMediaLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == RESULT_OPEN_SUBFOLDERS && result.data != null) {
+            handleOpenSubfoldersResult(result.data!!)
+        } else if (result.resultCode == RESULT_OK && result.data != null) {
+            handlePickMediaResult(result.data!!)
+        }
+    }
+    private val pickWallpaperLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == RESULT_OPEN_SUBFOLDERS && result.data != null) {
+            handleOpenSubfoldersResult(result.data!!)
+        } else if (result.resultCode == RESULT_OK) {
+            setResult(RESULT_OK)
+            finish()
+        }
+    }
     private var mZoomListener: MyRecyclerView.MyZoomListener? = null
     private var mLastMediaFetcher: MediaFetcher? = null
     private var mSpaceMediaTask: GetMediaAsynctask? = null
@@ -569,80 +584,66 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     }
 
     override fun onBackPressedCompat(): Boolean {
-        return if (mSpacesDrawerHelper?.handleBackPressed() == true) {
-            true
-        } else if (binding.mainMenu.isSearchOpen) {
+        if (mSpacesDrawerHelper?.handleBackPressed() == true) {
+            return true
+        }
+        if (binding.mainMenu.isSearchOpen) {
             binding.mainMenu.closeSearch()
-            true
-        } else if (config.groupDirectSubfolders) {
-            if (mCurrentPathPrefix.isEmpty()) {
-                appLockManager.lock()
-                false
-            } else {
-                mOpenedSubfolders.removeAt(mOpenedSubfolders.lastIndex)
-                mCurrentPathPrefix = mOpenedSubfolders.last()
+            return true
+        }
+        if (config.groupDirectSubfolders && mCurrentPathPrefix.isNotEmpty()) {
+            mOpenedSubfolders.removeAt(mOpenedSubfolders.lastIndex)
+            mCurrentPathPrefix = mOpenedSubfolders.last()
+            mPendingMainScrollRestore = null
+            saveMainActivityBrowsingState()
+            setupAdapter(mDirs)
+            return true
+        }
+        appLockManager.lock()
+        return false
+    }
+
+    private fun handleOpenSubfoldersResult(resultData: Intent) {
+        mShouldRefreshDirsOnStop = false
+        val pathToOpen = resultData.getStringExtra(DIRECTORY_PATH).orEmpty()
+        if (pathToOpen.isNotEmpty() && config.groupDirectSubfolders) {
+            if (!mCurrentPathPrefix.equals(pathToOpen, ignoreCase = true)) {
+                mCurrentPathPrefix = pathToOpen
+                if (!mOpenedSubfolders.lastOrNull().equals(pathToOpen, ignoreCase = true)) {
+                    mOpenedSubfolders.add(pathToOpen)
+                }
                 mPendingMainScrollRestore = null
                 saveMainActivityBrowsingState()
-                setupAdapter(mDirs)
-                true
+                setupAdapter(mDirs, forceRecreate = true)
             }
-        } else {
-            appLockManager.lock()
-            false
         }
     }
 
-    override fun onActivityResult(requestCode: Int, resultCode: Int, resultData: Intent?) {
-        if (resultCode == RESULT_OPEN_SUBFOLDERS && resultData != null) {
-            mShouldRefreshDirsOnStop = false
-            val pathToOpen = resultData.getStringExtra(DIRECTORY_PATH).orEmpty()
-            if (pathToOpen.isNotEmpty() && config.groupDirectSubfolders) {
-                if (!mCurrentPathPrefix.equals(pathToOpen, ignoreCase = true)) {
-                    mCurrentPathPrefix = pathToOpen
-                    if (!mOpenedSubfolders.lastOrNull().equals(pathToOpen, ignoreCase = true)) {
-                        mOpenedSubfolders.add(pathToOpen)
-                    }
-                    mPendingMainScrollRestore = null
-                    saveMainActivityBrowsingState()
-                    setupAdapter(mDirs, forceRecreate = true)
-                }
-            }
-            super.onActivityResult(requestCode, resultCode, resultData)
-            return
-        }
-
-        if (resultCode == RESULT_OK) {
-            if (requestCode == PICK_MEDIA && resultData != null) {
-                val resultIntent = Intent()
-                var resultUri: Uri? = null
-                if (mIsThirdPartyIntent) {
-                    when {
-                        intent.extras?.containsKey(MediaStore.EXTRA_OUTPUT) == true
-                                && intent.flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION != 0 -> {
-                            resultUri = fillExtraOutput(resultData)
-                        }
-
-                        resultData.extras?.containsKey(PICKED_PATHS) == true -> {
-                            fillPickedPaths(resultData, resultIntent)
-                        }
-
-                        else -> fillIntentPath(resultData, resultIntent)
-                    }
+    private fun handlePickMediaResult(resultData: Intent) {
+        val resultIntent = Intent()
+        var resultUri: Uri? = null
+        if (mIsThirdPartyIntent) {
+            when {
+                intent.extras?.containsKey(MediaStore.EXTRA_OUTPUT) == true
+                        && intent.flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION != 0 -> {
+                    resultUri = fillExtraOutput(resultData)
                 }
 
-                if (resultUri != null) {
-                    resultIntent.data = resultUri
-                    resultIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                resultData.extras?.containsKey(PICKED_PATHS) == true -> {
+                    fillPickedPaths(resultData, resultIntent)
                 }
 
-                setResult(RESULT_OK, resultIntent)
-                finish()
-            } else if (requestCode == PICK_WALLPAPER) {
-                setResult(RESULT_OK)
-                finish()
+                else -> fillIntentPath(resultData, resultIntent)
             }
         }
-        super.onActivityResult(requestCode, resultCode, resultData)
+
+        if (resultUri != null) {
+            resultIntent.data = resultUri
+            resultIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+
+        setResult(RESULT_OK, resultIntent)
+        finish()
     }
 
     private fun refreshMenuItems() {
@@ -650,7 +651,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         if (!mIsThirdPartyIntent) {
             binding.mainMenu.requireToolbar().menu.apply {
                 findItem(R.id.column_count).isVisible = config.viewTypeFolders == VIEW_TYPE_GRID
-                findItem(R.id.set_as_default_folder).isVisible = !config.defaultFolder.isEmpty()
+                findItem(R.id.set_as_default_folder).isVisible = config.defaultFolder.isNotEmpty()
                 findItem(R.id.open_recycle_bin).isVisible =
                     config.useRecycleBin && !config.showRecycleBinAtFolders
                 findItem(R.id.more_apps_from_us).isVisible =
@@ -680,7 +681,6 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
 
         binding.mainMenu.requireToolbar().inflateMenu(menuId)
-        binding.mainMenu.toggleHideOnScroll(!config.scrollHorizontally)
         binding.mainMenu.setupMenu()
 
         binding.mainMenu.onSearchOpenListener = {
@@ -797,9 +797,9 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 "/storage/emulated/0/Android/data/com.facebook.orca/files/stickers"
             )
 
-            val OTGPath = config.OTGPath
+            val otgPath = config.OTGPath
             spamFolders.forEach {
-                if (getDoesFilePathExist(it, OTGPath)) {
+                if (getDoesFilePathExist(it, otgPath)) {
                     config.addExcludedFolder(it)
                 }
             }
@@ -1093,15 +1093,15 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         val showHidden = config.shouldShowHidden
         fileDirItems.filter { it.isDirectory }.forEach {
             val files = File(it.path).listFiles()
-            files?.filter {
-                it.absolutePath.isMediaFile()
-                        && (showHidden || !it.name.startsWith('.'))
-                        && ((it.isImageFast() && filter and TYPE_IMAGES != 0)
-                        || (it.isVideoFast() && filter and TYPE_VIDEOS != 0)
-                        || (it.isGif() && filter and TYPE_GIFS != 0)
-                        || (it.isRawFast() && filter and TYPE_RAWS != 0)
-                        || (it.isSvg() && filter and TYPE_SVGS != 0))
-            }?.mapTo(itemsToDelete) { it.toFileDirItem(applicationContext) }
+            files?.filter { file ->
+                file.absolutePath.isMediaFile()
+                        && (showHidden || !file.name.startsWith('.'))
+                        && ((file.isImageFast() && filter and TYPE_IMAGES != 0)
+                        || (file.isVideoFast() && filter and TYPE_VIDEOS != 0)
+                        || (file.isGif() && filter and TYPE_GIFS != 0)
+                        || (file.isRawFast() && filter and TYPE_RAWS != 0)
+                        || (file.isSvg() && filter and TYPE_SVGS != 0))
+            }?.mapTo(itemsToDelete) { file -> file.toFileDirItem(applicationContext) }
         }
 
         val existingPaths = itemsToDelete.mapTo(HashSet()) { it.path }
@@ -1121,14 +1121,14 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 ensureSpaceMediaInDB(spaceMedia)
                 movePathsInRecycleBin(pathsToDelete) {
                     if (it) {
-                        deleteFilteredFileDirItems(itemsToDelete, folders, spaceMedia, originatingSpaceId, useRecycleBin)
+                        deleteFilteredFileDirItems(itemsToDelete, folders, spaceMedia, originatingSpaceId, true)
                     } else {
                         toast(org.fossify.commons.R.string.unknown_error_occurred)
                     }
                 }
             }
         } else {
-            deleteFilteredFileDirItems(itemsToDelete, folders, spaceMedia, originatingSpaceId, useRecycleBin)
+            deleteFilteredFileDirItems(itemsToDelete, folders, spaceMedia, originatingSpaceId, false)
         }
     }
 
@@ -1163,15 +1163,15 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         originatingSpaceId: String? = config.getActiveSpace()?.id,
         useRecycleBin: Boolean = config.useRecycleBin && !config.tempSkipRecycleBin
     ) {
-        val OTGPath = config.OTGPath
+        val otgPath = config.OTGPath
         deleteFiles(fileDirItems) {
             ensureBackgroundThread {
-                folders.filter { !getDoesFilePathExist(it.absolutePath, OTGPath) }.forEach {
+                folders.filter { !getDoesFilePathExist(it.absolutePath, otgPath) }.forEach {
                     directoryDB.deleteDirPath(it.absolutePath)
                 }
 
                 val deletedSpaceMediaPaths = spaceMedia.map { it.path }.filter {
-                    !getDoesFilePathExist(it, OTGPath)
+                    !getDoesFilePathExist(it, otgPath)
                 }
 
                 if (deletedSpaceMediaPaths.isNotEmpty()) {
@@ -1275,14 +1275,14 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     }
 
     private fun createNewFolder() {
-        FilePickerDialog(this, internalStoragePath, false, config.shouldShowHidden, false, true) {
-            CreateNewFolderDialog(this, it) {
-                config.tempFolderPath = it
+        FilePickerDialog(this, internalStoragePath, false, config.shouldShowHidden, false, true) { parentPath ->
+            CreateNewFolderDialog(this, parentPath) { newFolderPath ->
+                config.tempFolderPath = newFolderPath
                 val fetchIdentity = captureDirectoryFetchIdentity()
                 val respectActiveSpace = !mIsThirdPartyIntent
                 val baseDirs = synchronized(mDirsFetchLock) {
                     if (mDirs.isNotEmpty()) {
-                        mDirs.clone() as ArrayList<Directory>
+                        ArrayList(mDirs)
                     } else {
                         getCurrentlyDisplayedDirs()
                     }
@@ -1408,7 +1408,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         var inputStream: InputStream? = null
         var outputStream: OutputStream? = null
         try {
-            val output = intent.extras!!.get(MediaStore.EXTRA_OUTPUT) as Uri
+            val output = IntentCompat.getParcelableExtra(intent, MediaStore.EXTRA_OUTPUT, Uri::class.java)!!
             inputStream = FileInputStream(file)
             outputStream = contentResolver.openOutputStream(output)
             inputStream.copyTo(outputStream!!)
@@ -1464,7 +1464,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
     }
 
-    private fun handleMediaIntent(intent: Intent, options: Bundle? = null) {
+    private fun handleMediaIntent(intent: Intent, options: ActivityOptionsCompat? = null) {
         hideKeyboard()
         intent.apply {
             if (mIsThirdPartyIntent) {
@@ -1474,13 +1474,13 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             }
             if (mIsSetWallpaperIntent) {
                 putExtra(SET_WALLPAPER_INTENT, true)
-                startActivityForResult(this, PICK_WALLPAPER, options)
+                pickWallpaperLauncher.launch(this, options)
             } else {
                 putExtra(GET_IMAGE_INTENT, mIsPickImageIntent || mIsGetImageContentIntent)
                 putExtra(GET_VIDEO_INTENT, mIsPickVideoIntent || mIsGetVideoContentIntent)
                 putExtra(GET_ANY_INTENT, mIsGetAnyContentIntent)
                 putExtra(Intent.EXTRA_ALLOW_MULTIPLE, mAllowPickingMultiple)
-                startActivityForResult(this, PICK_MEDIA, options)
+                pickMediaLauncher.launch(this, options)
             }
         }
     }
@@ -1581,7 +1581,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 return
             }
 
-            mDirs = dirs.clone() as ArrayList<Directory>
+            mDirs = ArrayList(dirs)
         }
         if (hasSpaceFiles) {
             fetchSpaceMedia(fetchIdentity)
@@ -1596,7 +1596,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
             checkPlaceholderVisibility(dirs)
             setupAdapter(
-                dirs = dirs.clone() as ArrayList<Directory>,
+                dirs = ArrayList(dirs),
                 fetchGeneration = fetchIdentity.generation
             )
         }
@@ -1753,11 +1753,11 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 }
 
                 if (!directory.isRecycleBin()) {
-                    getCachedMedia(directory.path, getVideosOnly, getImagesOnly, respectActiveSpace = false) {
+                    getCachedMedia(directory.path, getVideosOnly, getImagesOnly, respectActiveSpace = false) { cachedMedia ->
                         val mediaToDelete = ArrayList<Medium>()
-                        it.forEach {
-                            if (!curMedia.contains(it)) {
-                                val medium = it as? Medium
+                        cachedMedia.forEach { item ->
+                            if (!curMedia.contains(item)) {
+                                val medium = item as? Medium
                                 val path = medium?.path
                                 if (path != null) {
                                     mediaToDelete.add(medium)
@@ -1778,7 +1778,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 dirsToRemove.forEach {
                     directoryDB.deleteDirPath(it.path)
                 }
-                dirs.removeAll(dirsToRemove)
+                dirs.removeAll(dirsToRemove.toSet())
                 setupAdapter(dirs, fetchGeneration = fetchIdentity.generation)
             }
         } catch (ignored: Exception) {
@@ -1908,7 +1908,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             checkLastMediaChanged()
         }
 
-        val validatedDirs = dirs.clone() as ArrayList<Directory>
+        val validatedDirs = ArrayList(dirs)
         runOnUiThread {
             if (!isCurrentDirectoryFetch(fetchIdentity.generation)) {
                 return@runOnUiThread
@@ -1955,7 +1955,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 return
             }
 
-            mDirs = dirs.clone() as ArrayList<Directory>
+            mDirs = ArrayList(dirs)
         }
     }
 
@@ -2187,12 +2187,12 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
         val activeSpace = if (!mIsThirdPartyIntent) config.getActiveSpace() else null
         val sortedDirs = getSortedDirectories(distinctDirs)
-        var dirsToShow = getDirsToShow(
+        var dirsToShow = ArrayList(getDirsToShow(
             dirs = sortedDirs,
             allDirs = mDirs,
             currentPathPrefix = mCurrentPathPrefix,
             activeSpace = activeSpace
-        ).clone() as ArrayList<Directory>
+        ))
         var spaceMediaToShow = getSpaceMediaToShow(activeSpace)
 
         if (currAdapter == null || forceRecreate) {
@@ -2312,9 +2312,9 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         fetchGeneration: Long? = null
     ) {
         val invalidDirs = ArrayList<Directory>()
-        val OTGPath = config.OTGPath
+        val otgPath = config.OTGPath
         dirs.filter { !it.areFavorites() && !it.isRecycleBin() }.forEach {
-            if (!getDoesFilePathExist(it.path, OTGPath)) {
+            if (!getDoesFilePathExist(it.path, otgPath)) {
                 invalidDirs.add(it)
             } else if (it.path != config.tempFolderPath && (!isRPlus() || isExternalStorageManager())) {
                 // avoid calling file.list() or listfiles() on Android 11+, it became way too slow
@@ -2324,11 +2324,11 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                     File(it.path).list()?.asList()
                 }
 
-                val hasMediaFile = children?.any {
-                    it != null && (
-                            it.isMediaFile()
-                                    || (it.startsWith("img_", true)
-                                    && File(it).isDirectory)
+                val hasMediaFile = children?.any { child ->
+                    child != null && (
+                            child.isMediaFile()
+                                    || (child.startsWith("img_", true)
+                                    && File(child).isDirectory)
                             )
                 } == true
 
@@ -2360,7 +2360,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 return
             }
 
-            dirs.removeAll(invalidDirs)
+            dirs.removeAll(invalidDirs.toSet())
             setupAdapter(dirs, fetchGeneration = fetchGeneration)
             invalidDirs.forEach {
                 try {
@@ -2408,7 +2408,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     private fun checkRecycleBinItems() {
         if (config.useRecycleBin && config.lastBinCheck < System.currentTimeMillis() - DAY_SECONDS * 1000) {
             config.lastBinCheck = System.currentTimeMillis()
-            Handler().postDelayed({
+            Handler(Looper.getMainLooper()).postDelayed({
                 ensureBackgroundThread {
                     try {
                         val filesToDelete = mediaDB.getOldRecycleBinItems(
@@ -2438,11 +2438,11 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 val paths = mDirs
                     .map { it.path.removePrefix(internalPath) }
                     .toMutableList() as ArrayList<String>
-                paths.forEach {
-                    val parts = it.split("/")
+                paths.forEach { path ->
+                    val parts = path.split("/")
                     var currentString = ""
-                    for (i in 0 until parts.size) {
-                        currentString += "${parts[i]}/"
+                    for (part in parts) {
+                        currentString += "$part/"
 
                         if (!checkedPaths.contains(currentString)) {
                             val cnt = paths.count { it.startsWith(currentString) }
@@ -2455,16 +2455,15 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                     }
                 }
 
-                val substringToRemove = oftenRepeatedPaths.filter {
-                    val path = it
-                    it == "/" || oftenRepeatedPaths.any { it != path && it.startsWith(path) }
+                val substringToRemove = oftenRepeatedPaths.filter { path ->
+                    path == "/" || oftenRepeatedPaths.any { other -> other != path && other.startsWith(path) }
                 }
 
-                oftenRepeatedPaths.removeAll(substringToRemove)
-                val OTGPath = config.OTGPath
+                oftenRepeatedPaths.removeAll(substringToRemove.toSet())
+                val otgPath = config.OTGPath
                 oftenRepeatedPaths.forEach {
                     val file = File("$internalPath/$it")
-                    if (getDoesFilePathExist(file.absolutePath, OTGPath)) {
+                    if (getDoesFilePathExist(file.absolutePath, otgPath)) {
                         config.addExcludedFolder(file.absolutePath)
                     }
                 }
@@ -2501,9 +2500,9 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     override fun recheckPinnedFolders() {
         val sourceDirs = synchronized(mDirsFetchLock) {
             when {
-                mDirs.isNotEmpty() -> mDirs.clone() as ArrayList<Directory>
-                mDirsIgnoringSearch.isNotEmpty() -> mDirsIgnoringSearch.clone() as ArrayList<Directory>
-                else -> getCurrentlyDisplayedDirs().clone() as ArrayList<Directory>
+                mDirs.isNotEmpty() -> ArrayList(mDirs)
+                mDirsIgnoringSearch.isNotEmpty() -> ArrayList(mDirsIgnoringSearch)
+                else -> ArrayList(getCurrentlyDisplayedDirs())
             }
         }
         val reordered = movePinnedDirectoriesToFront(getSortedDirectories(sourceDirs))
@@ -2658,7 +2657,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             putExtra(ANIMATE_DRAWER_CLOSE_ON_ENTER, true)
             putScrollPositionExtra(scrollPosition)
             addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
-            handleMediaIntent(this, noAnimationBundle())
+            handleMediaIntent(this, ActivityOptionsCompat.makeCustomAnimation(this@MainActivity, 0, 0))
         }
         if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             suppressNextTransition()
@@ -2753,7 +2752,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                         if (!isCurrentDirectoryFetchLocked(fetchIdentity.generation)) {
                             return@runOnUiThread
                         }
-                        mDirs.clone() as ArrayList<Directory>
+                        ArrayList(mDirs)
                     }
                     checkPlaceholderVisibility(dirsSnapshot)
                     setupAdapter(dirsSnapshot, fetchGeneration = fetchIdentity.generation)
@@ -2784,7 +2783,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                         mSpaceMedia = freshItems.filterIsInstance<Medium>().toCollection(ArrayList())
                         mSpaceMediaCacheKey = fetchIdentity.spaceMediaKey()
                         mLoadedSpaceMedia = true
-                        mDirs.clone() as ArrayList<Directory>
+                        ArrayList(mDirs)
                     }
                     checkPlaceholderVisibility(dirsSnapshot)
                     setupAdapter(dirsSnapshot, fetchGeneration = fetchIdentity.generation)

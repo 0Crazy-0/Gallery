@@ -6,6 +6,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.text.TextUtils
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import org.fossify.commons.dialogs.*
@@ -25,14 +26,29 @@ import java.util.Locale
 import kotlin.system.exitProcess
 
 class SettingsActivity : SimpleActivity() {
-    companion object {
-        private const val PICK_IMPORT_SOURCE_INTENT = 1
-        private const val SELECT_EXPORT_FAVORITES_FILE_INTENT = 2
-        private const val SELECT_IMPORT_FAVORITES_FILE_INTENT = 3
-    }
-
     private var mRecycleBinContentSize = 0L
     private val binding by viewBinding(ActivitySettingsBinding::inflate)
+
+    private val pickImportSourceLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == RESULT_OK && result.data?.data != null) {
+            val inputStream = contentResolver.openInputStream(result.data!!.data!!)
+            parseFile(inputStream)
+        }
+    }
+
+    private val selectExportFavoritesLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == RESULT_OK && result.data?.data != null) {
+            val outputStream = contentResolver.openOutputStream(result.data!!.data!!)
+            exportFavoritesTo(outputStream)
+        }
+    }
+
+    private val selectImportFavoritesLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == RESULT_OK && result.data?.data != null) {
+            val inputStream = contentResolver.openInputStream(result.data!!.data!!)
+            importFavorites(inputStream)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -129,20 +145,6 @@ class SettingsActivity : SimpleActivity() {
             binding.settingsMigratingLabel
         ).forEach {
             it.setTextColor(getProperPrimaryColor())
-        }
-    }
-
-    override fun onActivityResult(requestCode: Int, resultCode: Int, resultData: Intent?) {
-        super.onActivityResult(requestCode, resultCode, resultData)
-        if (requestCode == PICK_IMPORT_SOURCE_INTENT && resultCode == Activity.RESULT_OK && resultData != null && resultData.data != null) {
-            val inputStream = contentResolver.openInputStream(resultData.data!!)
-            parseFile(inputStream)
-        } else if (requestCode == SELECT_EXPORT_FAVORITES_FILE_INTENT && resultCode == Activity.RESULT_OK && resultData != null && resultData.data != null) {
-            val outputStream = contentResolver.openOutputStream(resultData.data!!)
-            exportFavoritesTo(outputStream)
-        } else if (requestCode == SELECT_IMPORT_FAVORITES_FILE_INTENT && resultCode == Activity.RESULT_OK && resultData != null && resultData.data != null) {
-            val inputStream = contentResolver.openInputStream(resultData.data!!)
-            importFavorites(inputStream)
         }
     }
 
@@ -817,7 +819,7 @@ class SettingsActivity : SimpleActivity() {
                         addCategory(Intent.CATEGORY_OPENABLE)
 
                         try {
-                            startActivityForResult(this, SELECT_EXPORT_FAVORITES_FILE_INTENT)
+                            selectExportFavoritesLauncher.launch(this)
                         } catch (e: ActivityNotFoundException) {
                             toast(org.fossify.commons.R.string.system_service_disabled, Toast.LENGTH_LONG)
                         } catch (e: Exception) {
@@ -826,12 +828,12 @@ class SettingsActivity : SimpleActivity() {
                     }
                 }
             } else {
-                handlePermission(PERMISSION_WRITE_STORAGE) {
-                    if (it) {
-                        ExportFavoritesDialog(this, getExportFavoritesFilename(), false) { path, filename ->
+                handlePermission(PERMISSION_WRITE_STORAGE) { granted ->
+                    if (granted) {
+                        ExportFavoritesDialog(this, getExportFavoritesFilename(), false) { path, _ ->
                             val file = File(path)
-                            getFileOutputStream(file.toFileDirItem(this), true) {
-                                exportFavoritesTo(it)
+                            getFileOutputStream(file.toFileDirItem(this), true) { stream ->
+                                exportFavoritesTo(stream)
                             }
                         }
                     }
@@ -873,14 +875,14 @@ class SettingsActivity : SimpleActivity() {
                 Intent(Intent.ACTION_GET_CONTENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = "text/plain"
-                    startActivityForResult(this, SELECT_IMPORT_FAVORITES_FILE_INTENT)
+                    selectImportFavoritesLauncher.launch(this)
                 }
             } else {
-                handlePermission(PERMISSION_READ_STORAGE) {
-                    if (it) {
-                        FilePickerDialog(this) {
+                handlePermission(PERMISSION_READ_STORAGE) { granted ->
+                    if (granted) {
+                        FilePickerDialog(this) { path ->
                             ensureBackgroundThread {
-                                importFavorites(File(it).inputStream())
+                                importFavorites(File(path).inputStream())
                             }
                         }
                     }
@@ -1022,14 +1024,14 @@ class SettingsActivity : SimpleActivity() {
                 Intent(Intent.ACTION_GET_CONTENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = "text/plain"
-                    startActivityForResult(this, PICK_IMPORT_SOURCE_INTENT)
+                    pickImportSourceLauncher.launch(this)
                 }
             } else {
-                handlePermission(PERMISSION_READ_STORAGE) {
-                    if (it) {
-                        FilePickerDialog(this) {
+                handlePermission(PERMISSION_READ_STORAGE) { granted ->
+                    if (granted) {
+                        FilePickerDialog(this) { path ->
                             ensureBackgroundThread {
-                                parseFile(File(it).inputStream())
+                                parseFile(File(path).inputStream())
                             }
                         }
                     }
@@ -1180,7 +1182,7 @@ class SettingsActivity : SimpleActivity() {
             importedActiveSpaceId = importedActiveSpaceId
         ) {
             toast(
-                if (configValues.size > 0) {
+                if (configValues.isNotEmpty()) {
                     org.fossify.commons.R.string.settings_imported_successfully
                 } else {
                     org.fossify.commons.R.string.no_entries_for_importing

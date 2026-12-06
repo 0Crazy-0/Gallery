@@ -107,9 +107,11 @@ class MediaAdapter(
 ) : MyRecyclerViewAdapter(activity, recyclerView, itemClick),
     RecyclerViewFastScroller.OnPopupTextUpdate {
 
-    private val ITEM_SECTION = 0
-    private val ITEM_MEDIUM_VIDEO_PORTRAIT = 1
-    private val ITEM_MEDIUM_PHOTO = 2
+    companion object {
+        private const val ITEM_SECTION = 0
+        private const val ITEM_MEDIUM_VIDEO_PORTRAIT = 1
+        private const val ITEM_MEDIUM_PHOTO = 2
+    }
 
     private val config = activity.config
     private val viewType = config.getFolderViewType(if (config.showAll) SHOW_ALL else path)
@@ -155,7 +157,7 @@ class MediaAdapter(
         return createViewHolder(binding.root)
     }
 
-    override fun onBindViewHolder(holder: MyRecyclerViewAdapter.ViewHolder, position: Int) {
+    override fun onBindViewHolder(holder: ViewHolder, position: Int) {
         val tmbItem = media.getOrNull(position) ?: return
         val allowLongPress = (!isAGetIntent || allowMultiplePicks) && tmbItem is Medium
         holder.bindView(tmbItem, tmbItem is Medium, allowLongPress) { itemView, adapterPosition ->
@@ -280,7 +282,7 @@ class MediaAdapter(
         listener?.refreshItems()
     }
 
-    override fun getSelectableItemCount() = media.filter { it is Medium }.size
+    override fun getSelectableItemCount() = media.filterIsInstance<Medium>().size
 
     override fun getIsItemSelectable(position: Int) = !isASectionTitle(position)
 
@@ -521,8 +523,7 @@ class MediaAdapter(
             return
         }
 
-        activity.tryCopyMoveFilesTo(fileDirItems, isCopyOperation) {
-            val destinationPath = it
+        activity.tryCopyMoveFilesTo(fileDirItems, isCopyOperation) { destinationPath ->
             config.tempFolderPath = ""
             activity.applicationContext.rescanFolderMedia(destinationPath)
             activity.applicationContext.rescanFolderMedia(fileDirItems.first().getParentPath())
@@ -543,7 +544,7 @@ class MediaAdapter(
         val manager = activity.getSystemService(ShortcutManager::class.java)
         if (manager.isRequestPinShortcutSupported) {
             val path = getSelectedPaths().first()
-            val drawable = resources.getDrawable(R.drawable.shortcut_image).mutate()
+            val drawable = AppCompatResources.getDrawable(activity, R.drawable.shortcut_image)!!.mutate()
             activity.getShortcutImage(path, drawable) {
                 val intent = Intent(activity, ViewPagerActivity::class.java).apply {
                     putExtra(PATH, path)
@@ -632,15 +633,15 @@ class MediaAdapter(
 
         val selectedItems = getSelectedItems()
         val selectedPaths = selectedItems.map { it.path } as ArrayList<String>
-        val SAFPath = selectedPaths.firstOrNull { activity.needsStupidWritePermissions(it) } ?: getFirstSelectedItemPath() ?: return
-        activity.handleSAFDialog(SAFPath) {
-            if (!it) {
+        val safPath = selectedPaths.firstOrNull { activity.needsStupidWritePermissions(it) } ?: getFirstSelectedItemPath() ?: return
+        activity.handleSAFDialog(safPath) { safGranted ->
+            if (!safGranted) {
                 return@handleSAFDialog
             }
 
             val sdk30SAFPath = selectedPaths.firstOrNull { activity.isAccessibleWithSAFSdk30(it) } ?: getFirstSelectedItemPath() ?: return@handleSAFDialog
-            activity.checkManageMediaOrHandleSAFDialogSdk30(sdk30SAFPath) {
-                if (!it) {
+            activity.checkManageMediaOrHandleSAFDialogSdk30(sdk30SAFPath) { granted ->
+                if (!granted) {
                     return@checkManageMediaOrHandleSAFDialogSdk30
                 }
 
@@ -653,7 +654,7 @@ class MediaAdapter(
                     removeMedia.add(medium)
                 }
 
-                media.removeAll(removeMedia)
+                media.removeAll(removeMedia.toSet())
                 listener?.tryDeleteFiles(fileDirItems, skipRecycleBin)
                 listener?.updateMediaGridDecoration(media)
                 removeSelectedItems(positions)
@@ -671,7 +672,7 @@ class MediaAdapter(
     private fun getItemWithKey(key: Int): Medium? = media.firstOrNull { (it as? Medium)?.path?.hashCode() == key } as? Medium
 
     fun updateMedia(newMedia: ArrayList<ThumbnailItem>) {
-        val thumbnailItems = newMedia.clone() as ArrayList<ThumbnailItem>
+        val thumbnailItems = ArrayList(newMedia)
         if (thumbnailItems.hashCode() != currentMediaHash) {
             currentMediaHash = thumbnailItems.hashCode()
             media = thumbnailItems

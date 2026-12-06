@@ -17,7 +17,7 @@ import java.io.File
 class ChangeViewTypeDialog(val activity: BaseSimpleActivity, val fromFoldersView: Boolean, val path: String = "", val callback: () -> Unit) {
     private val binding = DialogChangeViewTypeBinding.inflate(activity.layoutInflater)
     private var config = activity.config
-    private var pathToUse = if (path.isEmpty()) SHOW_ALL else path
+    private var pathToUse = path.ifEmpty { SHOW_ALL }
     private val isValidFolderPath = path.isNotEmpty() && path != SHOW_ALL && path != FAVORITES && path != RECYCLE_BIN
     private val hasSubdirectories = !fromFoldersView && isValidFolderPath && !activity.isPathOnOTG(path) &&
         (File(path).listFiles()?.any { it.isDirectory && !it.name.startsWith(".") } == true)

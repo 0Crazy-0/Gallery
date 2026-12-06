@@ -14,13 +14,14 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
-import android.util.DisplayMetrics
+import android.os.Looper
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import androidx.core.graphics.drawable.toBitmapOrNull
+import androidx.core.os.BundleCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat.Type
 import androidx.core.view.updateLayoutParams
@@ -82,6 +83,7 @@ import org.fossify.gallery.adapters.PortraitPhotosAdapter
 import org.fossify.gallery.databinding.PagerPhotoItemBinding
 import org.fossify.gallery.extensions.config
 import org.fossify.gallery.extensions.getBottomActionsHeight
+import org.fossify.gallery.extensions.getRealDisplaySize
 import org.fossify.gallery.extensions.sendFakeClick
 import org.fossify.gallery.helpers.ColorModeHelper
 import org.fossify.gallery.helpers.HIGH_TILE_DPI
@@ -100,18 +102,21 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.abs
 import kotlin.math.ceil
 
 class PhotoFragment : ViewPagerFragment() {
-    private val DEFAULT_DOUBLE_TAP_ZOOM = 2f
-    private val ZOOMABLE_VIEW_LOAD_DELAY = 100L
-    private val SAME_ASPECT_RATIO_THRESHOLD = 0.01
+    companion object {
+        private const val DEFAULT_DOUBLE_TAP_ZOOM = 2f
+        private const val ZOOMABLE_VIEW_LOAD_DELAY = 100L
+        private const val SAME_ASPECT_RATIO_THRESHOLD = 0.01
 
-    // devices with good displays, but the rest of the hardware not good enough for them
-    private val WEIRD_DEVICES = arrayListOf(
-        "motorola xt1685",
-        "google nexus 5x"
-    )
+        // devices with good displays, but the rest of the hardware not good enough for them
+        private val weirdDevices = arrayListOf(
+            "motorola xt1685",
+            "google nexus 5x"
+        )
+    }
 
     var mCurrentRotationDegrees = 0
     private var mIsFragmentVisible = false
@@ -123,7 +128,8 @@ class PhotoFragment : ViewPagerFragment() {
     private var mCurrentPortraitPhotoPath = ""
     private var mOriginalPath = ""
     private var mImageOrientation = -1
-    private var mLoadZoomableViewHandler = Handler()
+    private var mIsPreparingFallbackFile = false
+    private var mLoadZoomableViewHandler = Handler(Looper.getMainLooper())
     private var mScreenWidth = 0
     private var mScreenHeight = 0
     private var mCurrentGestureViewZoom = 1f
@@ -152,7 +158,7 @@ class PhotoFragment : ViewPagerFragment() {
             return mView
         }
 
-        mMedium = arguments.getSerializable(MEDIUM) as Medium
+        mMedium = BundleCompat.getSerializable(arguments, MEDIUM, Medium::class.java)!!
         mOriginalPath = mMedium.path
 
         binding.apply {
@@ -217,28 +223,43 @@ class PhotoFragment : ViewPagerFragment() {
             }
 
             if (mMedium.path.isEmpty()) {
-                var out: FileOutputStream? = null
-                try {
-                    var inputStream = requireContext().contentResolver.openInputStream(Uri.parse(mOriginalPath))
-                    val exif = ExifInterface()
-                    exif.readExif(inputStream, ExifInterface.Options.OPTION_ALL)
-                    val tag = exif.getTag(ExifInterface.TAG_ORIENTATION)
-                    val orientation = tag?.getValueAsInt(-1) ?: -1
-                    inputStream = requireContext().contentResolver.openInputStream(Uri.parse(mOriginalPath))
-                    val original = BitmapFactory.decodeStream(inputStream)
-                    val rotated = rotateViaMatrix(original, orientation)
-                    exif.setTagValue(ExifInterface.TAG_ORIENTATION, 1)
-                    exif.removeCompressedThumbnail()
+                mIsPreparingFallbackFile = true
+                val appContext = requireContext().applicationContext
+                val originalPath = mOriginalPath
+                ensureBackgroundThread {
+                    var out: FileOutputStream? = null
+                    try {
+                        var inputStream = appContext.contentResolver.openInputStream(Uri.parse(originalPath))
+                        val exif = ExifInterface()
+                        exif.readExif(inputStream, ExifInterface.Options.OPTION_ALL)
+                        val tag = exif.getTag(ExifInterface.TAG_ORIENTATION)
+                        val orientation = tag?.getValueAsInt(-1) ?: -1
+                        inputStream = appContext.contentResolver.openInputStream(Uri.parse(originalPath))
+                        val original = BitmapFactory.decodeStream(inputStream)
+                        val rotated = rotateViaMatrix(original, orientation)
+                        exif.setTagValue(ExifInterface.TAG_ORIENTATION, 1)
+                        exif.removeCompressedThumbnail()
 
-                    val file = File(requireContext().externalCacheDir, Uri.parse(mOriginalPath).lastPathSegment)
-                    out = FileOutputStream(file)
-                    rotated.compress(Bitmap.CompressFormat.JPEG, 100, out)
-                    mMedium.path = file.absolutePath
-                } catch (e: Exception) {
-                    requireActivity().toast(org.fossify.commons.R.string.unknown_error_occurred)
-                    return mView
-                } finally {
-                    out?.close()
+                        val file = File(appContext.externalCacheDir, requireNotNull(Uri.parse(originalPath).lastPathSegment))
+                        out = FileOutputStream(file)
+                        rotated.compress(Bitmap.CompressFormat.JPEG, 100, out)
+                        activity?.runOnUiThread {
+                            mIsPreparingFallbackFile = false
+                            if (!isAdded) {
+                                return@runOnUiThread
+                            }
+                            mMedium.path = file.absolutePath
+                            loadImage()
+                            initExtendedDetails()
+                        }
+                    } catch (e: Exception) {
+                        activity?.runOnUiThread {
+                            mIsPreparingFallbackFile = false
+                            activity?.toast(org.fossify.commons.R.string.unknown_error_occurred)
+                        }
+                    } finally {
+                        out?.close()
+                    }
                 }
             }
         }
@@ -247,8 +268,10 @@ class PhotoFragment : ViewPagerFragment() {
         if (mIsFullscreen) {
             binding.bottomActionsDummy.beGone()
         }
-        loadImage()
-        initExtendedDetails()
+        if (!mIsPreparingFallbackFile) {
+            loadImage()
+            initExtendedDetails()
+        }
         mWasInit = true
         updateInstantSwitchWidths()
 
@@ -273,7 +296,7 @@ class PhotoFragment : ViewPagerFragment() {
             initExtendedDetails()
         }
 
-        if (mWasInit) {
+        if (mWasInit && !mIsPreparingFallbackFile) {
             if (config.allowZoomingImages != mStoredAllowDeepZoomableImages || config.showHighestQuality != mStoredShowHighestQuality) {
                 mIsSubsamplingVisible = false
                 binding.subsamplingView.beGone()
@@ -333,7 +356,7 @@ class PhotoFragment : ViewPagerFragment() {
             mView.onGlobalLayout {
                 if (activity != null) {
                     measureScreen()
-                    Handler().postDelayed({
+                    Handler(Looper.getMainLooper()).postDelayed({
                         binding.gifViewFrame.controller.resetState()
                         loadGif()
                     }, 50)
@@ -353,7 +376,7 @@ class PhotoFragment : ViewPagerFragment() {
     override fun setMenuVisibility(menuVisible: Boolean) {
         super.setMenuVisibility(menuVisible)
         mIsFragmentVisible = menuVisible
-        if (mWasInit) {
+        if (mWasInit && !mIsPreparingFallbackFile) {
             val isNotAnimatedContent =
                 !mMedium.isGIF() && !mMedium.isApng() && !mMedium.isAvif() && !mMedium.isWebP()
             if (isNotAnimatedContent) {
@@ -379,10 +402,9 @@ class PhotoFragment : ViewPagerFragment() {
     }
 
     private fun measureScreen() {
-        val metrics = DisplayMetrics()
-        activity?.windowManager?.defaultDisplay?.getRealMetrics(metrics)
-        mScreenWidth = metrics.widthPixels
-        mScreenHeight = metrics.heightPixels
+        val size = activity?.getRealDisplaySize() ?: return
+        mScreenWidth = size.x
+        mScreenHeight = size.y
     }
 
     private fun photoFragmentVisibilityChanged(isVisible: Boolean) {
@@ -708,14 +730,14 @@ class PhotoFragment : ViewPagerFragment() {
                 var closestDistance = Integer.MAX_VALUE
                 val center = screenWidth / 2
                 for ((key, value) in adapter.views) {
-                    val distance = Math.abs(value.x.toInt() + itemWidth / 2 - center)
+                    val distance = abs(value.x.toInt() + itemWidth / 2 - center)
                     if (distance < closestDistance) {
                         closestDistance = distance
                         closestIndex = key
                     }
                 }
 
-                Handler().postDelayed({
+                Handler(Looper.getMainLooper()).postDelayed({
                     adapter.performClickOn(closestIndex)
                 }, 100)
             }
@@ -818,7 +840,7 @@ class PhotoFragment : ViewPagerFragment() {
         val averageDpi = (metrics.xdpi + metrics.ydpi) / 2
         val device = "${Build.BRAND} ${Build.MODEL}".lowercase(Locale.getDefault())
         return when {
-            WEIRD_DEVICES.contains(device) -> WEIRD_TILE_DPI
+            weirdDevices.contains(device) -> WEIRD_TILE_DPI
             averageDpi > 400 -> HIGH_TILE_DPI
             averageDpi > 300 -> NORMAL_TILE_DPI
             else -> LOW_TILE_DPI
@@ -886,7 +908,7 @@ class PhotoFragment : ViewPagerFragment() {
         val bitmapAspectRatio = height / width.toFloat()
         val screenAspectRatio = mScreenHeight / mScreenWidth.toFloat()
 
-        return if (context == null || Math.abs(bitmapAspectRatio - screenAspectRatio) < SAME_ASPECT_RATIO_THRESHOLD) {
+        return if (context == null || abs(bitmapAspectRatio - screenAspectRatio) < SAME_ASPECT_RATIO_THRESHOLD) {
             DEFAULT_DOUBLE_TAP_ZOOM
         } else if (requireContext().portrait && bitmapAspectRatio <= screenAspectRatio) {
             mScreenHeight / height.toFloat()

@@ -1,7 +1,8 @@
 package org.fossify.gallery.asynctasks
 
 import android.content.Context
-import android.os.AsyncTask
+import android.os.Handler
+import android.os.Looper
 import org.fossify.commons.extensions.getParentPath
 import org.fossify.commons.helpers.FAVORITES
 import org.fossify.commons.helpers.SORT_BY_DATE_MODIFIED
@@ -14,6 +15,7 @@ import org.fossify.gallery.extensions.isPathInSpace
 import org.fossify.gallery.helpers.*
 import org.fossify.gallery.models.Medium
 import org.fossify.gallery.models.ThumbnailItem
+import java.util.concurrent.Executors
 
 class GetMediaAsynctask(
     val context: Context,
@@ -23,12 +25,36 @@ class GetMediaAsynctask(
     val showAll: Boolean,
     val respectActiveSpace: Boolean = true,
     val callback: (media: ArrayList<ThumbnailItem>) -> Unit
-) :
-    AsyncTask<Void, Void, ArrayList<ThumbnailItem>>() {
+) {
+    companion object {
+        private val executor = Executors.newSingleThreadExecutor()
+        private val mainHandler = Handler(Looper.getMainLooper())
+    }
+
     private val mediaFetcher = MediaFetcher(context)
     private val activeSpace = if (respectActiveSpace) context.config.getActiveSpace() else null
 
-    override fun doInBackground(vararg params: Void): ArrayList<ThumbnailItem> {
+    @Volatile
+    private var isCancelled = false
+
+    fun execute() {
+        executor.execute {
+            if (isCancelled) {
+                return@execute
+            }
+
+            val media = fetchMedia()
+            if (!isCancelled) {
+                mainHandler.post {
+                    if (!isCancelled) {
+                        callback(media)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun fetchMedia(): ArrayList<ThumbnailItem> {
         val pathToUse = if (showAll) SHOW_ALL else mPath
         val folderGrouping = context.config.getFolderGrouping(pathToUse)
         val folderSorting = context.config.getFolderSorting(pathToUse)
@@ -101,10 +127,7 @@ class GetMediaAsynctask(
     }
 
     private fun shouldFilterByActiveSpace(): Boolean {
-        if (activeSpace == null) {
-            return false
-        }
-        return showAll || (mPath != RECYCLE_BIN && mPath != FAVORITES && mPath != SPACE_FILES)
+        return activeSpace != null && (showAll || (mPath != RECYCLE_BIN && mPath != FAVORITES && mPath != SPACE_FILES))
     }
 
     /** Returns true when this request's active Space filter excludes [medium]. */
@@ -126,13 +149,8 @@ class GetMediaAsynctask(
         return media.filterTo(ArrayList(media.size)) { !isExcludedByActiveSpace(it) }
     }
 
-    override fun onPostExecute(media: ArrayList<ThumbnailItem>) {
-        super.onPostExecute(media)
-        callback(media)
-    }
-
     fun stopFetching() {
+        isCancelled = true
         mediaFetcher.shouldStop = true
-        cancel(true)
     }
 }

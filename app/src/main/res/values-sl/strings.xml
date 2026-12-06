@@ -2,7 +2,6 @@
 <resources>
     <string name="app_launcher_name">Galerija</string>
     <string name="edit">Uredi</string>
-    <string name="open_camera">Zaženi fotoaparat</string>
     <string name="hidden">(skrito)</string>
     <string name="excluded">(izključeno)</string>
     <string name="pin_folder">Pripni mapo</string>

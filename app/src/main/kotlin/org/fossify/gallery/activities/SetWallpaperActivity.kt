@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.graphics.scale
 import com.canhub.cropper.CropImageView
 import org.fossify.commons.dialogs.RadioGroupDialog
@@ -22,7 +23,6 @@ class SetWallpaperActivity : BaseCropActivity() {
         private const val RATIO_PORTRAIT = 0
         private const val RATIO_LANDSCAPE = 1
         private const val RATIO_SQUARE = 2
-        private const val PICK_IMAGE = 1
     }
 
     private var aspectRatio = RATIO_PORTRAIT
@@ -32,6 +32,13 @@ class SetWallpaperActivity : BaseCropActivity() {
     lateinit var wallpaperManager: WallpaperManager
 
     private val binding by viewBinding(ActivitySetWallpaperBinding::inflate)
+    private val pickImageLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == RESULT_OK && result.data != null) {
+            handleImage(result.data!!)
+        } else {
+            finish()
+        }
+    }
 
     override val cropImageView: CropImageView
         get() = binding.cropImageView
@@ -53,7 +60,7 @@ class SetWallpaperActivity : BaseCropActivity() {
             val pickIntent = Intent(applicationContext, MainActivity::class.java)
             pickIntent.action = Intent.ACTION_PICK
             pickIntent.type = "image/*"
-            startActivityForResult(pickIntent, PICK_IMAGE)
+            pickImageLauncher.launch(pickIntent)
             return
         }
 
@@ -63,17 +70,6 @@ class SetWallpaperActivity : BaseCropActivity() {
     override fun onResume() {
         super.onResume()
         setupTopAppBar(binding.setWallpaperAppbar, NavigationIcon.Arrow)
-    }
-
-    override fun onActivityResult(requestCode: Int, resultCode: Int, resultData: Intent?) {
-        if (requestCode == PICK_IMAGE) {
-            if (resultCode == RESULT_OK && resultData != null) {
-                handleImage(resultData)
-            } else {
-                finish()
-            }
-        }
-        super.onActivityResult(requestCode, resultCode, resultData)
     }
 
     private fun setupOptionsMenu() {

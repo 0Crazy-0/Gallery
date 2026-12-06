@@ -2,7 +2,6 @@
 <resources>
     <string name="app_launcher_name">Galleri</string>
     <string name="edit">Redigera</string>
-    <string name="open_camera">Öppna kameran</string>
     <string name="hidden">(dold)</string>
     <string name="excluded">(utesluten)</string>
     <string name="pin_folder">Fäst mapp</string>

@@ -2,7 +2,6 @@
 <resources>
     <string name="app_launcher_name">Συλλογή</string>
     <string name="edit">Επεξεργασία</string>
-    <string name="open_camera">Άνοιγμα κάμερας</string>
     <string name="hidden">(κρυφά)</string>
     <string name="excluded">(εξαιρούνται)</string>
     <string name="pin_folder">Καρφίτσωμα φακέλου</string>

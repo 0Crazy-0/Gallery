@@ -3,6 +3,7 @@ package org.fossify.gallery.helpers
 import android.content.Context
 import android.content.res.Configuration
 import android.os.Environment
+import androidx.core.content.edit
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import org.fossify.commons.helpers.BaseConfig
@@ -21,7 +22,6 @@ import org.fossify.gallery.models.AlbumCover
 import org.fossify.gallery.models.ScrollPositionState
 import org.fossify.gallery.models.Space
 import org.fossify.gallery.models.SpaceBrowsingState
-import java.util.Arrays
 import java.util.Locale
 import java.util.UUID
 
@@ -84,10 +84,8 @@ class Config(context: Context) : BaseConfig(context) {
     }
 
     fun getFolderIncludeSubfolders(path: String): Boolean {
-        if (path.isEmpty() || path == SHOW_ALL || path == FAVORITES || path == RECYCLE_BIN) {
-            return false
-        }
-        return prefs.getBoolean(INCLUDE_SUBFOLDERS_PREFIX + path.lowercase(Locale.getDefault()), false)
+        return path.isNotEmpty() && path != SHOW_ALL && path != FAVORITES && path != RECYCLE_BIN &&
+            prefs.getBoolean(INCLUDE_SUBFOLDERS_PREFIX + path.lowercase(Locale.getDefault()), false)
     }
 
     var wasHideFolderTooltipShown: Boolean
@@ -136,7 +134,7 @@ class Config(context: Context) : BaseConfig(context) {
     }
 
     fun addExcludedFolder(path: String) {
-        addExcludedFolders(HashSet<String>(Arrays.asList(path)))
+        addExcludedFolders(setOf(path))
     }
 
     fun addExcludedFolders(paths: Set<String>) {
@@ -626,7 +624,7 @@ class Config(context: Context) : BaseConfig(context) {
     var rememberLastDirectory: Boolean
         get() = prefs.getBoolean(REMEMBER_LAST_DIRECTORY, false)
         set(rememberLastDirectory) {
-            prefs.edit().putBoolean(REMEMBER_LAST_DIRECTORY, rememberLastDirectory).apply()
+            prefs.edit { putBoolean(REMEMBER_LAST_DIRECTORY, rememberLastDirectory) }
             if (!rememberLastDirectory) {
                 clearLastDirectoryState()
             }
@@ -634,11 +632,11 @@ class Config(context: Context) : BaseConfig(context) {
 
     var lastOpenedDirectory: String
         get() = prefs.getString(LAST_OPENED_DIRECTORY, "") ?: ""
-        set(value) = prefs.edit().putString(LAST_OPENED_DIRECTORY, value).apply()
+        set(value) = prefs.edit { putString(LAST_OPENED_DIRECTORY, value) }
 
     var lastOpenedSubfoldersJson: String
         get() = prefs.getString(LAST_OPENED_SUBFOLDERS, "") ?: ""
-        set(value) = prefs.edit().putString(LAST_OPENED_SUBFOLDERS, value).apply()
+        set(value) = prefs.edit { putString(LAST_OPENED_SUBFOLDERS, value) }
 
     fun getLastOpenedSubfolders(): ArrayList<String> {
         if (lastOpenedSubfoldersJson.isEmpty()) {
@@ -671,18 +669,18 @@ class Config(context: Context) : BaseConfig(context) {
         set(value) = saveScrollPositionPref(LAST_DIRECTORY_SCROLL_POSITION, value)
 
     fun clearLastDirectoryState() {
-        prefs.edit()
-            .remove(LAST_OPENED_DIRECTORY)
-            .remove(LAST_OPENED_SUBFOLDERS)
-            .remove(LAST_MAIN_SCROLL_POSITION)
-            .remove(LAST_DIRECTORY_SCROLL_POSITION)
-            .apply()
+        prefs.edit {
+            remove(LAST_OPENED_DIRECTORY)
+                .remove(LAST_OPENED_SUBFOLDERS)
+                .remove(LAST_MAIN_SCROLL_POSITION)
+                .remove(LAST_DIRECTORY_SCROLL_POSITION)
+        }
     }
 
     var rememberSpaceDirectory: Boolean
         get() = prefs.getBoolean(REMEMBER_SPACE_DIRECTORY, false)
         set(rememberSpaceDirectory) {
-            prefs.edit().putBoolean(REMEMBER_SPACE_DIRECTORY, rememberSpaceDirectory).apply()
+            prefs.edit { putBoolean(REMEMBER_SPACE_DIRECTORY, rememberSpaceDirectory) }
             if (!rememberSpaceDirectory) {
                 clearSpaceBrowsingStates()
             }
@@ -690,7 +688,7 @@ class Config(context: Context) : BaseConfig(context) {
 
     var spaceBrowsingStatesJson: String
         get() = prefs.getString(SPACE_BROWSING_STATES, "") ?: ""
-        set(value) = prefs.edit().putString(SPACE_BROWSING_STATES, value).apply()
+        set(value) = prefs.edit { putString(SPACE_BROWSING_STATES, value) }
 
     fun getSpaceBrowsingStates(): HashMap<String, SpaceBrowsingState> {
         if (spaceBrowsingStatesJson.isEmpty()) {
@@ -850,7 +848,7 @@ class Config(context: Context) : BaseConfig(context) {
     }
 
     fun clearSpaceBrowsingStates() {
-        prefs.edit().remove(SPACE_BROWSING_STATES).apply()
+        prefs.edit { remove(SPACE_BROWSING_STATES) }
     }
 
     private fun saveSpaceBrowsingStatesMap(states: Map<String, SpaceBrowsingState>) {
@@ -890,27 +888,27 @@ class Config(context: Context) : BaseConfig(context) {
     private fun saveScrollPositionPref(key: String, state: ScrollPositionState?) {
         val normalized = normalizeScrollPosition(state)
         if (normalized == null) {
-            prefs.edit().remove(key).apply()
+            prefs.edit { remove(key) }
         } else {
-            prefs.edit().putString(key, Gson().toJson(normalized)).apply()
+            prefs.edit { putString(key, Gson().toJson(normalized)) }
         }
     }
 
     var lastExportedFavoritesFolder: String
         get() = prefs.getString(LAST_EXPORTED_FAVORITES_FOLDER, "")!!
-        set(lastExportedFavoritesFolder) = prefs.edit().putString(LAST_EXPORTED_FAVORITES_FOLDER, lastExportedFavoritesFolder).apply()
+        set(lastExportedFavoritesFolder) = prefs.edit { putString(LAST_EXPORTED_FAVORITES_FOLDER, lastExportedFavoritesFolder) }
 
     var showPermissionRationale: Boolean
         get() = prefs.getBoolean(SHOW_PERMISSION_RATIONALE, false)
-        set(showPermissionRationale) = prefs.edit().putBoolean(SHOW_PERMISSION_RATIONALE, showPermissionRationale).apply()
+        set(showPermissionRationale) = prefs.edit { putBoolean(SHOW_PERMISSION_RATIONALE, showPermissionRationale) }
 
     var spacesJson: String
         get() = prefs.getString(SPACES, "") ?: ""
-        set(value) = prefs.edit().putString(SPACES, value).apply()
+        set(value) = prefs.edit { putString(SPACES, value) }
 
     var activeSpaceId: String
         get() = prefs.getString(ACTIVE_SPACE_ID, "") ?: ""
-        set(value) = prefs.edit().putString(ACTIVE_SPACE_ID, value).apply()
+        set(value) = prefs.edit { putString(ACTIVE_SPACE_ID, value) }
 
     fun getSpaces(): ArrayList<Space> {
         if (spacesJson.isEmpty()) {

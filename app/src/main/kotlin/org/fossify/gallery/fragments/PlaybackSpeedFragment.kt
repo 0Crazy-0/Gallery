@@ -17,13 +17,16 @@ import org.fossify.gallery.databinding.FragmentPlaybackSpeedBinding
 import org.fossify.gallery.extensions.config
 import org.fossify.gallery.helpers.Config
 import org.fossify.gallery.interfaces.PlaybackSpeedListener
+import kotlin.math.roundToInt
 
 class PlaybackSpeedFragment : BottomSheetDialogFragment() {
-    private val MIN_PLAYBACK_SPEED = 0.25f
-    private val MAX_PLAYBACK_SPEED = 3f
-    private val MAX_PROGRESS = (MAX_PLAYBACK_SPEED * 100 + MIN_PLAYBACK_SPEED * 100).toInt()
-    private val HALF_PROGRESS = MAX_PROGRESS / 2
-    private val STEP = 0.05f
+    companion object {
+        private const val MIN_PLAYBACK_SPEED = 0.25f
+        private const val MAX_PLAYBACK_SPEED = 3f
+        private const val MAX_PROGRESS = (MAX_PLAYBACK_SPEED * 100 + MIN_PLAYBACK_SPEED * 100).toInt()
+        private const val HALF_PROGRESS = MAX_PROGRESS / 2
+        private const val STEP = 0.05f
+    }
 
     private var seekBar: MySeekBar? = null
     private var listener: PlaybackSpeedListener? = null
@@ -42,7 +45,7 @@ class PlaybackSpeedFragment : BottomSheetDialogFragment() {
 
         binding.apply {
             seekBar = playbackSpeedSeekbar
-            root.setBackgroundDrawable(background)
+            root.background = background
             requireContext().updateTextColors(playbackSpeedHolder)
             playbackSpeedSlow.applyColorFilter(requireContext().getProperTextColor())
             playbackSpeedFast.applyColorFilter(requireContext().getProperTextColor())
@@ -101,9 +104,9 @@ class PlaybackSpeedFragment : BottomSheetDialogFragment() {
 
             else -> 1f
         }
-        playbackSpeed = Math.min(Math.max(playbackSpeed, MIN_PLAYBACK_SPEED), MAX_PLAYBACK_SPEED)
+        playbackSpeed = playbackSpeed.coerceIn(MIN_PLAYBACK_SPEED, MAX_PLAYBACK_SPEED)
         val stepMultiplier = 1 / STEP
-        return Math.round(playbackSpeed * stepMultiplier) / stepMultiplier
+        return (playbackSpeed * stepMultiplier).roundToInt() / stepMultiplier
     }
 
     private fun reduceSpeed() {

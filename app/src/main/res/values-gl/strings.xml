@@ -2,7 +2,6 @@
 <resources>
     <string name="app_launcher_name">Galería</string>
     <string name="edit">Editar</string>
-    <string name="open_camera">Abrir cámara</string>
     <string name="hidden">(oculto)</string>
     <string name="excluded">(excluído)</string>
     <string name="pin_folder">Fixar cartafol</string>

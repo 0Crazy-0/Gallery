@@ -2,7 +2,6 @@
 <resources>
     <string name="app_launcher_name">Galeri</string>
     <string name="edit">Düzenle</string>
-    <string name="open_camera">Kamerayı aç</string>
     <string name="hidden">(gizli)</string>
     <string name="excluded">(hariç)</string>
     <string name="pin_folder">Klasörü sabitle</string>

@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.*
 import android.net.Uri
 import com.davemorrissey.labs.subscaleview.ImageRegionDecoder
+import org.fossify.commons.helpers.isSPlus
 
 class PicassoRegionDecoder(
     val showHighestQuality: Boolean,
@@ -17,16 +18,21 @@ class PicassoRegionDecoder(
     override fun init(context: Context, uri: Uri): Point {
         val newUri = Uri.parse(uri.toString().replace("%", "%25").replace("#", "%23"))
         val inputStream = context.contentResolver.openInputStream(newUri)
-        decoder = BitmapRegionDecoder.newInstance(inputStream!!, false)
+        decoder = if (isSPlus()) {
+            BitmapRegionDecoder.newInstance(inputStream!!)
+        } else {
+            @Suppress("DEPRECATION")
+            BitmapRegionDecoder.newInstance(inputStream!!, false)
+        }
         return Point(decoder!!.width, decoder!!.height)
     }
 
-    override fun decodeRegion(rect: Rect, sampleSize: Int): Bitmap {
+    override fun decodeRegion(sRect: Rect, sampleSize: Int): Bitmap {
         synchronized(decoderLock) {
             var newSampleSize = sampleSize
             if (!showHighestQuality && minTileDpi == LOW_TILE_DPI) {
-                if ((rect.width() > rect.height() && screenWidth > screenHeight) || (rect.height() > rect.width() && screenHeight > screenWidth)) {
-                    if ((rect.width() / sampleSize > screenWidth || rect.height() / sampleSize > screenHeight)) {
+                if ((sRect.width() > sRect.height() && screenWidth > screenHeight) || (sRect.height() > sRect.width() && screenHeight > screenWidth)) {
+                    if ((sRect.width() / sampleSize > screenWidth || sRect.height() / sampleSize > screenHeight)) {
                         newSampleSize *= 2
                     }
                 }
@@ -35,7 +41,7 @@ class PicassoRegionDecoder(
             val options = BitmapFactory.Options()
             options.inSampleSize = newSampleSize
             options.inPreferredConfig = Bitmap.Config.ARGB_8888
-            val bitmap = decoder!!.decodeRegion(rect, options)
+            val bitmap = decoder!!.decodeRegion(sRect, options)
             return bitmap ?: throw RuntimeException("Region decoder returned null bitmap - image format may not be supported")
         }
     }

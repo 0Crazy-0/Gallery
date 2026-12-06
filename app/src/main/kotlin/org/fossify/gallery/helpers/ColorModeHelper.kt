@@ -24,7 +24,7 @@ object ColorModeHelper {
     }
 
     fun setColorMode(activity: Activity, colorMode: Int) {
-        activity.window.setColorMode(colorMode)
+        activity.window.colorMode = colorMode
     }
 
     fun setColorModeForImage(activity: Activity, bitmap: Bitmap?, ultraHdr: Boolean = true) {
@@ -39,6 +39,6 @@ object ColorModeHelper {
     }
 
     fun resetColorMode(activity: Activity?) {
-        activity?.window?.setColorMode(ActivityInfo.COLOR_MODE_DEFAULT)
+        activity?.window?.colorMode = ActivityInfo.COLOR_MODE_DEFAULT
     }
 }

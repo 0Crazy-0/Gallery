@@ -1,7 +1,7 @@
 package org.fossify.gallery.dialogs
 
-import android.graphics.Color
 import androidx.appcompat.app.AlertDialog
+import androidx.core.graphics.toColorInt
 import androidx.core.widget.addTextChangedListener
 import org.fossify.commons.activities.BaseSimpleActivity
 import org.fossify.commons.extensions.adjustAlpha
@@ -31,8 +31,8 @@ class SpaceNameDialog(
     companion object {
         private const val WARNING_REMAINING_THRESHOLD = 5
         private const val COUNTER_MUTED_ALPHA = 0.65f
-        private val WARNING_COLOR = Color.parseColor("#F59E0B")
-        private val ERROR_COLOR = Color.parseColor("#EF4444")
+        private val WARNING_COLOR = "#F59E0B".toColorInt()
+        private val ERROR_COLOR = "#EF4444".toColorInt()
     }
 
     private val binding = DialogSpaceNameBinding.inflate(activity.layoutInflater)
@@ -74,10 +74,14 @@ class SpaceNameDialog(
         val error = validateName(rawName)
         val mutedColor = activity.getProperTextColor().adjustAlpha(COUNTER_MUTED_ALPHA)
 
-        binding.spaceNameCounter.text = "$count / $MAX_SPACE_NAME_LENGTH"
+        binding.spaceNameCounter.text = activity.getString(R.string.space_name_counter, count, MAX_SPACE_NAME_LENGTH)
         binding.spaceNameHint.error = when (error) {
             SpaceNameValidationError.TOO_LONG -> {
-                activity.getString(R.string.space_name_too_long, MAX_SPACE_NAME_LENGTH)
+                activity.resources.getQuantityString(
+                    R.plurals.space_name_too_long,
+                    MAX_SPACE_NAME_LENGTH,
+                    MAX_SPACE_NAME_LENGTH
+                )
             }
             SpaceNameValidationError.RESERVED_HOME -> activity.getString(R.string.space_name_reserved)
             SpaceNameValidationError.DUPLICATE -> activity.getString(R.string.space_name_exists)
@@ -140,7 +144,11 @@ class SpaceNameDialog(
         val message = when (error) {
             SpaceNameValidationError.EMPTY -> activity.getString(R.string.space_name_empty)
             SpaceNameValidationError.TOO_LONG -> {
-                activity.getString(R.string.space_name_too_long, MAX_SPACE_NAME_LENGTH)
+                activity.resources.getQuantityString(
+                    R.plurals.space_name_too_long,
+                    MAX_SPACE_NAME_LENGTH,
+                    MAX_SPACE_NAME_LENGTH
+                )
             }
             SpaceNameValidationError.RESERVED_HOME -> activity.getString(R.string.space_name_reserved)
             SpaceNameValidationError.DUPLICATE -> activity.getString(R.string.space_name_exists)

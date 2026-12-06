@@ -7,6 +7,7 @@ import android.view.ViewGroup
 import android.widget.ImageView
 import androidx.activity.addCallback
 import androidx.appcompat.app.AlertDialog
+import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.bumptech.glide.Glide
@@ -359,8 +360,26 @@ class MultiFolderPickerDialog(
         )
 
         fun submitList(newItems: List<FileDirItem>) {
+            val oldItems = items
+            val diffResult = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
+                override fun getOldListSize(): Int = oldItems.size
+                override fun getNewListSize(): Int = newItems.size
+                override fun areItemsTheSame(oldItemPosition: Int, newItemPosition: Int): Boolean {
+                    return oldItems[oldItemPosition].path == newItems[newItemPosition].path
+                }
+                override fun areContentsTheSame(oldItemPosition: Int, newItemPosition: Int): Boolean {
+                    val oldItem = oldItems[oldItemPosition]
+                    val newItem = newItems[newItemPosition]
+                    return oldItem.path == newItem.path &&
+                        oldItem.name == newItem.name &&
+                        oldItem.isDirectory == newItem.isDirectory &&
+                        oldItem.children == newItem.children &&
+                        oldItem.size == newItem.size &&
+                        oldItem.modified == newItem.modified
+                }
+            })
             items = newItems
-            notifyDataSetChanged()
+            diffResult.dispatchUpdatesTo(this)
         }
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): FolderViewHolder {

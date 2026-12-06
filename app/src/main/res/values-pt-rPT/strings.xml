@@ -37,7 +37,6 @@
     <string name="other_folder">Outra pasta</string>
     <string name="brightness">Brilho</string>
     <string name="unset_as_default_folder">Deixar de utilizar como pasta padrão</string>
-    <string name="open_camera">Abrir câmara</string>
     <string name="show_all">Mostrar conteúdo de todas as pastas</string>
     <string name="no_media_add_included">Não foram encontrados ficheiros multimédia. Pode adicionar manualmente as pastas que contenham esses ficheiros.</string>
     <plurals name="failed_to_resize_images">
