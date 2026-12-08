@@ -382,10 +382,10 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             config.temporarilyShowHidden = false
             config.tempSkipDeleteConfirmation = false
             config.tempSkipRecycleBin = false
-            unregisterFileUpdateListener()
             GalleryDatabase.destroyInstance()
         }
 
+        unregisterFileUpdateListener()
         mTempShowHiddenHandler.removeCallbacksAndMessages(null)
     }
 
@@ -438,9 +438,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             findItem(R.id.restore_all_files).isVisible = mPath == RECYCLE_BIN
 
             findItem(R.id.folder_view).isVisible = mShowAll
-            val isThirdPartyPick =
-                mIsGetImageIntent || mIsGetVideoIntent || mIsGetAnyIntent || isSetWallpaperIntent()
-            findItem(R.id.open_spaces)?.isVisible = mRespectActiveSpace && !isThirdPartyPick
+            findItem(R.id.open_spaces)?.isVisible = mRespectActiveSpace
             findItem(R.id.about).isVisible = mShowAll
             findItem(R.id.create_new_folder).isVisible =
                 !mShowAll && mPath != RECYCLE_BIN && mPath != FAVORITES
@@ -528,18 +526,24 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     }
 
     private fun setupSpacesDrawer() {
-        val isThirdPartyPick = !mRespectActiveSpace ||
-            mIsGetImageIntent || mIsGetVideoIntent || mIsGetAnyIntent || isSetWallpaperIntent()
         mSpacesDrawerHelper = SpacesDrawerHelper(
             activity = this,
             drawerLayout = binding.mediaDrawerLayout,
             drawerBinding = binding.spacesDrawer,
-            isLocked = isThirdPartyPick,
+            isLocked = !mRespectActiveSpace,
             onSwitchToSpace = { spaceId -> switchToSpace(spaceId) }
         )
     }
 
     private fun switchToSpace(spaceId: String): Boolean {
+        if (isThirdPartyPickIntent()) {
+            config.activeSpaceId = spaceId
+            config.showAll = false
+            hideKeyboard()
+            finish()
+            return true
+        }
+
         saveSpaceStateBeforeSwitch(mDisplayedSpaceId, spaceId)
         config.activeSpaceId = spaceId
         config.showAll = false
@@ -918,6 +922,10 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     private fun switchToFolderView() {
         hideKeyboard()
         config.showAll = false
+        if (isThirdPartyPickIntent()) {
+            finish()
+            return
+        }
         config.clearLastDirectoryState()
         if (config.rememberSpaceDirectory) {
             config.clearSpaceOpenedDirectory(mDisplayedSpaceId)
