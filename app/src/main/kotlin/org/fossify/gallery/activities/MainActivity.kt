@@ -2268,7 +2268,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 }
                 val clickedDir = it as Directory
                 val path = clickedDir.path
-                if (config.getFolderIncludeSubfolders(path) || clickedDir.subfoldersCount == 1 || !isGroupDirectSubfolders) {
+                if (config.getFolderIncludeSubfolders(path) || clickedDir.subfoldersCount == 1 || !config.getSpaceGroupDirectSubfolders(config.getActiveSpace())) {
                     if (path != config.tempFolderPath) {
                         itemClicked(path)
                     }
