@@ -46,6 +46,7 @@ class SpacesDrawerHelper(
     private val drawerLayout: SpacesDrawerLayout,
     private val drawerBinding: LayoutSpacesDrawerBinding,
     private val isLocked: Boolean = false,
+    private val onReturnToSpaceRoot: () -> Boolean = { false },
     private val onSwitchToSpace: (spaceId: String) -> Boolean
 ) {
     companion object {
@@ -101,7 +102,7 @@ class SpacesDrawerHelper(
             activeSpaceId = config.getActiveSpace()?.id.orEmpty(),
             onSelectSpace = { space ->
                 if (config.activeSpaceId == space.id) {
-                    closeDrawer()
+                    returnToSpaceRootFromDrawer()
                 } else {
                     switchSpaceFromDrawer(space.id)
                 }
@@ -137,7 +138,7 @@ class SpacesDrawerHelper(
 
         drawerBinding.spacesHomeHolder.setOnClickListener {
             if (config.activeSpaceId.isEmpty()) {
-                closeDrawer()
+                returnToSpaceRootFromDrawer()
             } else {
                 switchSpaceFromDrawer("")
             }
@@ -151,6 +152,16 @@ class SpacesDrawerHelper(
         activity.hideKeyboard()
         refresh()
         drawerLayout.openDrawer()
+    }
+
+    private fun returnToSpaceRootFromDrawer() {
+        if (isEditMode) {
+            isEditMode = false
+            refresh()
+        }
+        if (!onReturnToSpaceRoot()) {
+            closeDrawer()
+        }
     }
 
     private fun switchSpaceFromDrawer(spaceId: String) {

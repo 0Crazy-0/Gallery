@@ -112,6 +112,7 @@ import org.fossify.gallery.helpers.PICKED_PATHS
 import org.fossify.gallery.helpers.RECYCLE_BIN
 import org.fossify.gallery.helpers.RESPECT_ACTIVE_SPACE
 import org.fossify.gallery.helpers.RESULT_OPEN_SUBFOLDERS
+import org.fossify.gallery.helpers.RESULT_RETURN_TO_SPACE_ROOT
 import org.fossify.gallery.helpers.SET_WALLPAPER_INTENT
 import org.fossify.gallery.helpers.SHOW_ALL
 import org.fossify.gallery.helpers.SHOW_FAVORITES
@@ -531,8 +532,47 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             drawerLayout = binding.mediaDrawerLayout,
             drawerBinding = binding.spacesDrawer,
             isLocked = !mRespectActiveSpace,
+            onReturnToSpaceRoot = { returnToSpaceRoot() },
             onSwitchToSpace = { spaceId -> switchToSpace(spaceId) }
         )
+    }
+
+    private fun returnToSpaceRoot(): Boolean {
+        if (!mRespectActiveSpace) {
+            return false
+        }
+        if (isThirdPartyPickIntent()) {
+            config.showAll = false
+            hideKeyboard()
+            setResult(RESULT_RETURN_TO_SPACE_ROOT)
+            finish()
+            return true
+        }
+        val spaceId = config.activeSpaceId
+        config.showAll = false
+        hideKeyboard()
+        val rootSubfolders = arrayListOf("")
+        if (config.rememberSpaceDirectory && isExistingSpaceId(spaceId)) {
+            config.saveSpaceBrowsingState(
+                spaceId = spaceId,
+                openedDirectory = "",
+                openedSubfolders = rootSubfolders,
+                mainScrollPosition = null,
+                directoryScrollPosition = null
+            )
+        }
+        if (config.rememberLastDirectory) {
+            config.lastOpenedDirectory = ""
+            config.saveLastOpenedSubfolders(rootSubfolders)
+            config.lastMainScrollPosition = null
+            config.lastDirectoryScrollPosition = null
+        }
+        launchSpaceDestination(
+            targetDir = "",
+            validSubfolders = rootSubfolders,
+            targetScroll = null
+        )
+        return true
     }
 
     private fun switchToSpace(spaceId: String): Boolean {

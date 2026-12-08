@@ -149,6 +149,7 @@ import org.fossify.gallery.helpers.PICKED_PATHS
 import org.fossify.gallery.helpers.RECYCLE_BIN
 import org.fossify.gallery.helpers.RESPECT_ACTIVE_SPACE
 import org.fossify.gallery.helpers.RESULT_OPEN_SUBFOLDERS
+import org.fossify.gallery.helpers.RESULT_RETURN_TO_SPACE_ROOT
 import org.fossify.gallery.helpers.SET_WALLPAPER_INTENT
 import org.fossify.gallery.helpers.SHOW_ALL
 import org.fossify.gallery.helpers.SHOW_TEMP_HIDDEN_DURATION
@@ -243,6 +244,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     private val pickMediaLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == RESULT_OPEN_SUBFOLDERS && result.data != null) {
             handleOpenSubfoldersResult(result.data!!)
+        } else if (result.resultCode == RESULT_RETURN_TO_SPACE_ROOT) {
+            returnToSpaceRoot()
         } else if (result.resultCode == RESULT_OK && result.data != null) {
             handlePickMediaResult(result.data!!)
         } else if (result.resultCode == RESULT_CANCELED && config.showAll) {
@@ -252,6 +255,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     private val pickWallpaperLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == RESULT_OPEN_SUBFOLDERS && result.data != null) {
             handleOpenSubfoldersResult(result.data!!)
+        } else if (result.resultCode == RESULT_RETURN_TO_SPACE_ROOT) {
+            returnToSpaceRoot()
         } else if (result.resultCode == RESULT_OK) {
             setResult(RESULT_OK)
             finish()
@@ -413,6 +418,22 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        val currentSpaceId = config.getActiveSpace()?.id.orEmpty()
+        if (mDisplayedSpaceId == currentSpaceId) {
+            intent.getStringArrayListExtra(SPACE_PARENT_SUBFOLDERS)?.let { parentSubfolders ->
+                intent.removeExtra(SPACE_PARENT_SUBFOLDERS)
+                val valid = validateSubfoldersForSpace(parentSubfolders, config.getActiveSpace())
+                if (mOpenedSubfolders != valid || mCurrentPathPrefix != valid.last()) {
+                    if (binding.mainMenu.isSearchOpen) {
+                        binding.mainMenu.closeSearch()
+                    }
+                    mOpenedSubfolders = valid
+                    mCurrentPathPrefix = valid.last()
+                    mPendingMainScrollRestore = null
+                    mReloadDirsOnResume = true
+                }
+            }
+        }
     }
 
     override fun onResume() {
@@ -2557,8 +2578,23 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             drawerLayout = binding.mainDrawerLayout,
             drawerBinding = binding.spacesDrawer,
             isLocked = false,
+            onReturnToSpaceRoot = { returnToSpaceRoot() },
             onSwitchToSpace = { spaceId -> switchToSpace(spaceId, savePreviousState = !mIsThirdPartyIntent) }
         )
+    }
+
+    private fun returnToSpaceRoot(): Boolean {
+        if (binding.mainMenu.isSearchOpen) {
+            binding.mainMenu.closeSearch()
+        }
+        if (mCurrentPathPrefix.isNotEmpty() || mOpenedSubfolders.size > 1) {
+            mOpenedSubfolders = arrayListOf("")
+            mCurrentPathPrefix = ""
+            mPendingMainScrollRestore = null
+            setupAdapter(mDirs, forceRecreate = true)
+            saveMainActivityBrowsingState()
+        }
+        return false
     }
 
     private fun switchToSpace(spaceId: String, savePreviousState: Boolean = true): Boolean {
