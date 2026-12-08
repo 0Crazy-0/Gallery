@@ -245,6 +245,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             handleOpenSubfoldersResult(result.data!!)
         } else if (result.resultCode == RESULT_OK && result.data != null) {
             handlePickMediaResult(result.data!!)
+        } else if (result.resultCode == RESULT_CANCELED && config.showAll) {
+            finish()
         }
     }
     private val pickWallpaperLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -252,6 +254,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             handleOpenSubfoldersResult(result.data!!)
         } else if (result.resultCode == RESULT_OK) {
             setResult(RESULT_OK)
+            finish()
+        } else if (result.resultCode == RESULT_CANCELED && config.showAll) {
             finish()
         }
     }
