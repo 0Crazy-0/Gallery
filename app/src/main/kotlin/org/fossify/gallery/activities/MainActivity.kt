@@ -423,10 +423,10 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             intent.getStringArrayListExtra(SPACE_PARENT_SUBFOLDERS)?.let { parentSubfolders ->
                 intent.removeExtra(SPACE_PARENT_SUBFOLDERS)
                 val valid = validateSubfoldersForSpace(parentSubfolders, config.getActiveSpace())
+                if (binding.mainMenu.isSearchOpen) {
+                    binding.mainMenu.closeSearch()
+                }
                 if (mOpenedSubfolders != valid || mCurrentPathPrefix != valid.last()) {
-                    if (binding.mainMenu.isSearchOpen) {
-                        binding.mainMenu.closeSearch()
-                    }
                     mOpenedSubfolders = valid
                     mCurrentPathPrefix = valid.last()
                     mPendingMainScrollRestore = null
