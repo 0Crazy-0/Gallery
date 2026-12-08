@@ -382,10 +382,10 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             config.temporarilyShowHidden = false
             config.tempSkipDeleteConfirmation = false
             config.tempSkipRecycleBin = false
-            unregisterFileUpdateListener()
             GalleryDatabase.destroyInstance()
         }
 
+        unregisterFileUpdateListener()
         mTempShowHiddenHandler.removeCallbacksAndMessages(null)
     }
 
