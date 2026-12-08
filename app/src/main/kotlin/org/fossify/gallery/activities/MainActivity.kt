@@ -231,7 +231,9 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     private var mLatestMediaDateId = 0L
 
     // used at "Group direct subfolders" for navigation
+    @Volatile
     private var mCurrentPathPrefix = ""
+    private val mNavigationGeneration = AtomicLong(0L)
 
     // used at "Group direct subfolders" for navigating Up with the back button
     private var mOpenedSubfolders = arrayListOf("")
@@ -2131,8 +2133,11 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
     }
 
-    private fun getSpaceMediaToShow(activeSpace: Space?): ArrayList<Medium> {
-        return if (activeSpace != null && mCurrentPathPrefix.isEmpty()) {
+    private fun getSpaceMediaToShow(
+        activeSpace: Space?,
+        currentPathPrefix: String = mCurrentPathPrefix
+    ): ArrayList<Medium> {
+        return if (activeSpace != null && currentPathPrefix.isEmpty()) {
             synchronized(mDirsFetchLock) {
                 mSpaceMedia.filterNotTo(ArrayList()) {
                     config.isFolderProtected(it.path.getParentPath())
@@ -2196,12 +2201,24 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         binding.directoriesFastscroller.beVisibleIf(binding.directoriesEmptyPlaceholder.isGone())
     }
 
+    private fun isCurrentAdapterTarget(
+        fetchGeneration: Long?,
+        targetPathPrefix: String,
+        targetNavigationGeneration: Long
+    ): Boolean {
+        return (fetchGeneration == null || isCurrentDirectoryFetch(fetchGeneration)) &&
+            mCurrentPathPrefix == targetPathPrefix &&
+            mNavigationGeneration.get() == targetNavigationGeneration
+    }
+
     private fun setupAdapter(
         dirs: ArrayList<Directory>,
         textToSearch: String = binding.mainMenu.getCurrentQuery(),
         forceRecreate: Boolean = false,
         fetchGeneration: Long? = null
     ) {
+        val targetPathPrefix = mCurrentPathPrefix
+        val targetNavigationGeneration = mNavigationGeneration.get()
         val currAdapter = binding.directoriesGrid.adapter
         val distinctDirs = dirs
             .distinctBy { it.path.getDistinctPath() }
@@ -2212,13 +2229,13 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         var dirsToShow = ArrayList(getDirsToShow(
             dirs = sortedDirs,
             allDirs = mDirs,
-            currentPathPrefix = mCurrentPathPrefix,
+            currentPathPrefix = targetPathPrefix,
             activeSpace = activeSpace
         ))
-        var spaceMediaToShow = getSpaceMediaToShow(activeSpace)
+        var spaceMediaToShow = getSpaceMediaToShow(activeSpace, targetPathPrefix)
 
         if (currAdapter == null || forceRecreate) {
-            if (fetchGeneration != null && !isCurrentDirectoryFetch(fetchGeneration)) {
+            if (!isCurrentAdapterTarget(fetchGeneration, targetPathPrefix, targetNavigationGeneration)) {
                 return
             }
 
@@ -2262,7 +2279,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             }.apply {
                 setupZoomListener(mZoomListener)
                 runOnUiThread {
-                    if (fetchGeneration != null && !isCurrentDirectoryFetch(fetchGeneration)) {
+                    if (!isCurrentAdapterTarget(fetchGeneration, targetPathPrefix, targetNavigationGeneration)) {
                         return@runOnUiThread
                     }
 
@@ -2278,10 +2295,10 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             }
         } else {
             runOnUiThread {
+                if (!isCurrentAdapterTarget(fetchGeneration, targetPathPrefix, targetNavigationGeneration)) {
+                    return@runOnUiThread
+                }
                 if (fetchGeneration != null) {
-                    if (!isCurrentDirectoryFetch(fetchGeneration)) {
-                        return@runOnUiThread
-                    }
                     mDirsIgnoringSearch = dirs
                 }
 
@@ -2590,6 +2607,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         if (mCurrentPathPrefix.isNotEmpty() || mOpenedSubfolders.size > 1) {
             mOpenedSubfolders = arrayListOf("")
             mCurrentPathPrefix = ""
+            mNavigationGeneration.incrementAndGet()
             mPendingMainScrollRestore = null
             setupAdapter(mDirs, forceRecreate = true)
             saveMainActivityBrowsingState()
