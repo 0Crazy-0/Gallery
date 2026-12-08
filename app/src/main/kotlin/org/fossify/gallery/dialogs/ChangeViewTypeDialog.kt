@@ -12,18 +12,27 @@ import org.fossify.gallery.databinding.DialogChangeViewTypeBinding
 import org.fossify.gallery.extensions.config
 import org.fossify.gallery.helpers.RECYCLE_BIN
 import org.fossify.gallery.helpers.SHOW_ALL
+import org.fossify.gallery.helpers.SPACE_FILES
 import java.io.File
 
-class ChangeViewTypeDialog(val activity: BaseSimpleActivity, val fromFoldersView: Boolean, val path: String = "", val callback: () -> Unit) {
+class ChangeViewTypeDialog(
+    val activity: BaseSimpleActivity,
+    val fromFoldersView: Boolean,
+    val path: String = "",
+    val spaceId: String = activity.config.getActiveSpace()?.id.orEmpty(),
+    val callback: () -> Unit
+) {
     private val binding = DialogChangeViewTypeBinding.inflate(activity.layoutInflater)
     private var config = activity.config
     private var pathToUse = path.ifEmpty { SHOW_ALL }
-    private val isValidFolderPath = path.isNotEmpty() && path != SHOW_ALL && path != FAVORITES && path != RECYCLE_BIN
+    private val isValidFolderPath = path.isNotEmpty() && path != SHOW_ALL && path != FAVORITES && path != RECYCLE_BIN && path != SPACE_FILES
+    private val isGroupDirectSubfoldersEnabled = config.getSpaceGroupDirectSubfolders(spaceId)
+    private val canGroupDirectSubfolders = fromFoldersView && path.isEmpty()
     private val hasSubdirectories = !fromFoldersView && isValidFolderPath && !activity.isPathOnOTG(path) &&
         (File(path).listFiles()?.any { it.isDirectory && !it.name.startsWith(".") } == true)
     private val canIncludeSubfolders = isValidFolderPath && (
-        (fromFoldersView && config.groupDirectSubfolders) ||
-            (!fromFoldersView && (config.getFolderIncludeSubfolders(pathToUse) || (config.groupDirectSubfolders && hasSubdirectories)))
+        (fromFoldersView && isGroupDirectSubfoldersEnabled) ||
+            (!fromFoldersView && (config.getFolderIncludeSubfolders(pathToUse) || (isGroupDirectSubfoldersEnabled && hasSubdirectories)))
         )
 
     init {
@@ -44,9 +53,10 @@ class ChangeViewTypeDialog(val activity: BaseSimpleActivity, val fromFoldersView
             }
 
             changeViewTypeDialogRadio.check(viewToCheck)
+            groupDirectSubfoldersDivider.beVisibleIf(canGroupDirectSubfolders || !fromFoldersView || canIncludeSubfolders)
             changeViewTypeDialogGroupDirectSubfolders.apply {
-                beVisibleIf(fromFoldersView)
-                isChecked = config.groupDirectSubfolders
+                beVisibleIf(canGroupDirectSubfolders)
+                isChecked = canGroupDirectSubfolders && isGroupDirectSubfoldersEnabled
             }
 
             changeViewTypeDialogUseForThisFolder.apply {
@@ -77,7 +87,9 @@ class ChangeViewTypeDialog(val activity: BaseSimpleActivity, val fromFoldersView
 
         if (fromFoldersView) {
             config.viewTypeFolders = viewType
-            config.groupDirectSubfolders = binding.changeViewTypeDialogGroupDirectSubfolders.isChecked
+            if (canGroupDirectSubfolders) {
+                config.saveSpaceGroupDirectSubfolders(spaceId, binding.changeViewTypeDialogGroupDirectSubfolders.isChecked)
+            }
         } else {
             if (binding.changeViewTypeDialogUseForThisFolder.isChecked) {
                 config.saveFolderViewType(pathToUse, viewType)

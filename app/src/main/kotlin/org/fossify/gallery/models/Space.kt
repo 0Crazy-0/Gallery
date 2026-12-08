@@ -5,7 +5,8 @@ data class Space(
     val name: String,
     val folders: ArrayList<String> = ArrayList(),
     val excludedFolders: ArrayList<String>? = null,
-    val files: ArrayList<String>? = null
+    val files: ArrayList<String>? = null,
+    val groupDirectSubfolders: Boolean = false
 ) {
     fun hasContent(): Boolean = folders.isNotEmpty() || !files.isNullOrEmpty()
 }

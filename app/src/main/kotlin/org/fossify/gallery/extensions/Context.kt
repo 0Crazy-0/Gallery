@@ -266,7 +266,7 @@ fun Context.getDirsToShow(
     currentPathPrefix: String,
     activeSpace: Space? = null
 ): ArrayList<Directory> {
-    return if (config.groupDirectSubfolders) {
+    return if (config.getSpaceGroupDirectSubfolders(activeSpace)) {
         dirs.forEach {
             it.subfoldersCount = 0
             it.subfoldersMediaCount = it.mediaCnt
@@ -292,7 +292,10 @@ fun Context.getDirsToShow(
 
         getSortedDirectories(parentDirs)
     } else {
-        dirs.forEach { it.subfoldersMediaCount = it.mediaCnt }
+        dirs.forEach {
+            it.subfoldersCount = 0
+            it.subfoldersMediaCount = it.mediaCnt
+        }
         dirs
     }
 }
@@ -1649,7 +1652,7 @@ fun Context.validateSubfoldersForSpace(
     savedSubfolders: List<String>,
     space: Space?
 ): ArrayList<String> {
-    if (!config.groupDirectSubfolders) {
+    if (!config.getSpaceGroupDirectSubfolders(space)) {
         return arrayListOf("")
     }
 

@@ -618,7 +618,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             binding.mainMenu.closeSearch()
             return true
         }
-        if (config.groupDirectSubfolders && mCurrentPathPrefix.isNotEmpty()) {
+        if (config.getSpaceGroupDirectSubfolders() && mCurrentPathPrefix.isNotEmpty()) {
             mOpenedSubfolders.removeAt(mOpenedSubfolders.lastIndex)
             mCurrentPathPrefix = mOpenedSubfolders.last()
             mPendingMainScrollRestore = null
@@ -633,7 +633,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     private fun handleOpenSubfoldersResult(resultData: Intent) {
         mShouldRefreshDirsOnStop = false
         val pathToOpen = resultData.getStringExtra(DIRECTORY_PATH).orEmpty()
-        if (pathToOpen.isNotEmpty() && config.groupDirectSubfolders) {
+        if (pathToOpen.isNotEmpty() && config.getSpaceGroupDirectSubfolders()) {
             if (!mCurrentPathPrefix.equals(pathToOpen, ignoreCase = true)) {
                 mCurrentPathPrefix = pathToOpen
                 if (!mOpenedSubfolders.lastOrNull().equals(pathToOpen, ignoreCase = true)) {
@@ -1009,7 +1009,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
     private fun changeViewType() {
         val currentPath = mCurrentPathPrefix
-        ChangeViewTypeDialog(this, true, currentPath) {
+        val spaceId = config.getActiveSpace()?.id.orEmpty()
+        ChangeViewTypeDialog(this, true, currentPath, spaceId) {
             if (currentPath.isNotEmpty() && config.getFolderIncludeSubfolders(currentPath) && currentPath != config.tempFolderPath) {
                 if (mOpenedSubfolders.size > 1) {
                     mOpenedSubfolders.removeAt(mOpenedSubfolders.lastIndex)
@@ -1021,7 +1022,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 refreshMenuItems()
                 setupLayoutManager()
                 binding.directoriesGrid.adapter = null
-                if (!config.groupDirectSubfolders && mCurrentPathPrefix.isNotEmpty()) {
+                if (!config.getSpaceGroupDirectSubfolders(spaceId) && mCurrentPathPrefix.isNotEmpty()) {
                     mOpenedSubfolders = arrayListOf("")
                     mCurrentPathPrefix = ""
                     mPendingMainScrollRestore = null
@@ -2225,6 +2226,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             .toMutableList() as ArrayList<Directory>
 
         val activeSpace = config.getActiveSpace()
+        val isGroupDirectSubfolders = config.getSpaceGroupDirectSubfolders(activeSpace)
         val sortedDirs = getSortedDirectories(distinctDirs)
         var dirsToShow = ArrayList(getDirsToShow(
             dirs = sortedDirs,
@@ -2247,7 +2249,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 binding.directoriesGrid,
                 isPickIntent(intent) || isGetAnyContentIntent(intent),
                 binding.directoriesRefreshLayout,
-                spaceMediaToShow
+                spaceMediaToShow,
+                isGroupDirectSubfolders
             ) {
                 if (it is Medium) {
                     if (mIsPickImageIntent || mIsGetImageContentIntent || mIsPickVideoIntent || mIsGetVideoContentIntent || isGetAnyContentIntent(intent)) {
@@ -2265,7 +2268,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 }
                 val clickedDir = it as Directory
                 val path = clickedDir.path
-                if (config.getFolderIncludeSubfolders(path) || clickedDir.subfoldersCount == 1 || !config.groupDirectSubfolders) {
+                if (config.getFolderIncludeSubfolders(path) || clickedDir.subfoldersCount == 1 || !isGroupDirectSubfolders) {
                     if (path != config.tempFolderPath) {
                         itemClicked(path)
                     }
@@ -2314,7 +2317,11 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 }
                 checkPlaceholderVisibility(dirsToShow, spaceMediaToShow)
 
-                (binding.directoriesGrid.adapter as? DirectoryAdapter)?.updateData(dirsToShow, spaceMediaToShow)
+                (binding.directoriesGrid.adapter as? DirectoryAdapter)?.updateData(
+                    dirsToShow,
+                    spaceMediaToShow,
+                    isGroupDirectSubfolders
+                )
                 restoreMainScrollIfPending(textToSearch)
             }
         }
