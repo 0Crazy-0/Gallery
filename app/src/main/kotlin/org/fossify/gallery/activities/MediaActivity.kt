@@ -538,11 +538,8 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     private fun switchToSpace(spaceId: String): Boolean {
         if (isThirdPartyPickIntent()) {
             config.activeSpaceId = spaceId
+            config.showAll = false
             hideKeyboard()
-            if (mShowAll) {
-                switchToShowAllSpaceInPlace(spaceId)
-                return false
-            }
             finish()
             return true
         }
@@ -587,48 +584,19 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         return true
     }
 
-    private fun switchToShowAllSpaceInPlace(spaceId: String) {
-        resetMediaViewForSpaceSwitch(
-            spaceId = spaceId,
-            targetDir = "",
-            validSubfolders = arrayListOf(""),
-            showAll = true,
-            targetScroll = null
-        )
-        getMedia()
-    }
-
     private fun switchToDirectoryInPlace(
         spaceId: String,
         targetDir: String,
         validSubfolders: ArrayList<String>,
         targetScroll: ScrollPositionState?
     ) {
-        resetMediaViewForSpaceSwitch(
-            spaceId = spaceId,
-            targetDir = targetDir,
-            validSubfolders = validSubfolders,
-            showAll = false,
-            targetScroll = targetScroll
-        )
-        // Always check the target folder's lock on an in-place switch, even if the launch intent skipped authentication
-        loadDirectoryWithLockCheck(skipAuthentication = false)
-    }
-
-    private fun resetMediaViewForSpaceSwitch(
-        spaceId: String,
-        targetDir: String,
-        validSubfolders: ArrayList<String>,
-        showAll: Boolean,
-        targetScroll: ScrollPositionState?
-    ) {
-        if (mShowAll && !showAll) {
+        if (mShowAll) {
             unregisterFileUpdateListener()
         }
         mDisplayedSpaceId = spaceId
         mParentSubfolders = validSubfolders
         mPath = targetDir
-        mShowAll = showAll
+        mShowAll = false
         mWasFullscreenViewOpen = false
         mLastSearchedText = ""
         mPendingScrollRestore = targetScroll
@@ -650,6 +618,8 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
 
         mSpacesDrawerHelper?.refresh()
         refreshMenuItems()
+        // Always check the target folder's lock on an in-place switch, even if the launch intent skipped authentication
+        loadDirectoryWithLockCheck(skipAuthentication = false)
     }
 
     private fun saveSpaceStateBeforeSwitch(previousSpaceId: String, targetSpaceId: String) {
