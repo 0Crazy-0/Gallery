@@ -149,6 +149,7 @@ import org.fossify.gallery.helpers.PICKED_PATHS
 import org.fossify.gallery.helpers.RECYCLE_BIN
 import org.fossify.gallery.helpers.RESPECT_ACTIVE_SPACE
 import org.fossify.gallery.helpers.RESULT_OPEN_SUBFOLDERS
+import org.fossify.gallery.helpers.RESULT_RETURN_TO_SPACE_ROOT
 import org.fossify.gallery.helpers.SET_WALLPAPER_INTENT
 import org.fossify.gallery.helpers.SHOW_ALL
 import org.fossify.gallery.helpers.SHOW_TEMP_HIDDEN_DURATION
@@ -230,7 +231,9 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     private var mLatestMediaDateId = 0L
 
     // used at "Group direct subfolders" for navigation
+    @Volatile
     private var mCurrentPathPrefix = ""
+    private val mNavigationGeneration = AtomicLong(0L)
 
     // used at "Group direct subfolders" for navigating Up with the back button
     private var mOpenedSubfolders = arrayListOf("")
@@ -243,6 +246,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     private val pickMediaLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == RESULT_OPEN_SUBFOLDERS && result.data != null) {
             handleOpenSubfoldersResult(result.data!!)
+        } else if (result.resultCode == RESULT_RETURN_TO_SPACE_ROOT) {
+            returnToSpaceRoot()
         } else if (result.resultCode == RESULT_OK && result.data != null) {
             handlePickMediaResult(result.data!!)
         } else if (result.resultCode == RESULT_CANCELED && config.showAll) {
@@ -252,6 +257,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     private val pickWallpaperLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == RESULT_OPEN_SUBFOLDERS && result.data != null) {
             handleOpenSubfoldersResult(result.data!!)
+        } else if (result.resultCode == RESULT_RETURN_TO_SPACE_ROOT) {
+            returnToSpaceRoot()
         } else if (result.resultCode == RESULT_OK) {
             setResult(RESULT_OK)
             finish()
@@ -413,6 +420,22 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        val currentSpaceId = config.getActiveSpace()?.id.orEmpty()
+        if (mDisplayedSpaceId == currentSpaceId) {
+            intent.getStringArrayListExtra(SPACE_PARENT_SUBFOLDERS)?.let { parentSubfolders ->
+                intent.removeExtra(SPACE_PARENT_SUBFOLDERS)
+                val valid = validateSubfoldersForSpace(parentSubfolders, config.getActiveSpace())
+                if (binding.mainMenu.isSearchOpen) {
+                    binding.mainMenu.closeSearch()
+                }
+                if (mOpenedSubfolders != valid || mCurrentPathPrefix != valid.last()) {
+                    mOpenedSubfolders = valid
+                    mCurrentPathPrefix = valid.last()
+                    mPendingMainScrollRestore = null
+                    mReloadDirsOnResume = true
+                }
+            }
+        }
     }
 
     override fun onResume() {
@@ -2110,8 +2133,11 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
     }
 
-    private fun getSpaceMediaToShow(activeSpace: Space?): ArrayList<Medium> {
-        return if (activeSpace != null && mCurrentPathPrefix.isEmpty()) {
+    private fun getSpaceMediaToShow(
+        activeSpace: Space?,
+        currentPathPrefix: String = mCurrentPathPrefix
+    ): ArrayList<Medium> {
+        return if (activeSpace != null && currentPathPrefix.isEmpty()) {
             synchronized(mDirsFetchLock) {
                 mSpaceMedia.filterNotTo(ArrayList()) {
                     config.isFolderProtected(it.path.getParentPath())
@@ -2175,12 +2201,24 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         binding.directoriesFastscroller.beVisibleIf(binding.directoriesEmptyPlaceholder.isGone())
     }
 
+    private fun isCurrentAdapterTarget(
+        fetchGeneration: Long?,
+        targetPathPrefix: String,
+        targetNavigationGeneration: Long
+    ): Boolean {
+        return (fetchGeneration == null || isCurrentDirectoryFetch(fetchGeneration)) &&
+            mCurrentPathPrefix == targetPathPrefix &&
+            mNavigationGeneration.get() == targetNavigationGeneration
+    }
+
     private fun setupAdapter(
         dirs: ArrayList<Directory>,
         textToSearch: String = binding.mainMenu.getCurrentQuery(),
         forceRecreate: Boolean = false,
         fetchGeneration: Long? = null
     ) {
+        val targetPathPrefix = mCurrentPathPrefix
+        val targetNavigationGeneration = mNavigationGeneration.get()
         val currAdapter = binding.directoriesGrid.adapter
         val distinctDirs = dirs
             .distinctBy { it.path.getDistinctPath() }
@@ -2191,13 +2229,13 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         var dirsToShow = ArrayList(getDirsToShow(
             dirs = sortedDirs,
             allDirs = mDirs,
-            currentPathPrefix = mCurrentPathPrefix,
+            currentPathPrefix = targetPathPrefix,
             activeSpace = activeSpace
         ))
-        var spaceMediaToShow = getSpaceMediaToShow(activeSpace)
+        var spaceMediaToShow = getSpaceMediaToShow(activeSpace, targetPathPrefix)
 
         if (currAdapter == null || forceRecreate) {
-            if (fetchGeneration != null && !isCurrentDirectoryFetch(fetchGeneration)) {
+            if (!isCurrentAdapterTarget(fetchGeneration, targetPathPrefix, targetNavigationGeneration)) {
                 return
             }
 
@@ -2241,7 +2279,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             }.apply {
                 setupZoomListener(mZoomListener)
                 runOnUiThread {
-                    if (fetchGeneration != null && !isCurrentDirectoryFetch(fetchGeneration)) {
+                    if (!isCurrentAdapterTarget(fetchGeneration, targetPathPrefix, targetNavigationGeneration)) {
                         return@runOnUiThread
                     }
 
@@ -2257,10 +2295,10 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             }
         } else {
             runOnUiThread {
+                if (!isCurrentAdapterTarget(fetchGeneration, targetPathPrefix, targetNavigationGeneration)) {
+                    return@runOnUiThread
+                }
                 if (fetchGeneration != null) {
-                    if (!isCurrentDirectoryFetch(fetchGeneration)) {
-                        return@runOnUiThread
-                    }
                     mDirsIgnoringSearch = dirs
                 }
 
@@ -2557,8 +2595,24 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             drawerLayout = binding.mainDrawerLayout,
             drawerBinding = binding.spacesDrawer,
             isLocked = false,
+            onReturnToSpaceRoot = { returnToSpaceRoot() },
             onSwitchToSpace = { spaceId -> switchToSpace(spaceId, savePreviousState = !mIsThirdPartyIntent) }
         )
+    }
+
+    private fun returnToSpaceRoot(): Boolean {
+        if (binding.mainMenu.isSearchOpen) {
+            binding.mainMenu.closeSearch()
+        }
+        if (mCurrentPathPrefix.isNotEmpty() || mOpenedSubfolders.size > 1) {
+            mOpenedSubfolders = arrayListOf("")
+            mCurrentPathPrefix = ""
+            mNavigationGeneration.incrementAndGet()
+            mPendingMainScrollRestore = null
+            setupAdapter(mDirs, forceRecreate = true)
+            saveMainActivityBrowsingState()
+        }
+        return false
     }
 
     private fun switchToSpace(spaceId: String, savePreviousState: Boolean = true): Boolean {

@@ -180,6 +180,7 @@ const val SPACE_SCROLL_POSITION = "space_scroll_position"
 const val SPACE_SCROLL_OFFSET = "space_scroll_offset"
 const val ANIMATE_DRAWER_CLOSE_ON_ENTER = "animate_drawer_close_on_enter"
 const val RESULT_OPEN_SUBFOLDERS = 1001
+const val RESULT_RETURN_TO_SPACE_ROOT = 1002
 
 // editor
 const val TEMP_FOLDER_NAME = "images"
