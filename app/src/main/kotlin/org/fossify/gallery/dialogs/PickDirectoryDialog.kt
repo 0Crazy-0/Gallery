@@ -91,7 +91,7 @@ class PickDirectoryDialog(
                 alertDialog.onBackPressedDispatcher.addCallback(alertDialog) {
                     if (searchView.isSearchOpen) {
                         searchView.closeSearch()
-                    } else if (activity.config.groupDirectSubfolders) {
+                    } else if (activity.config.getSpaceGroupDirectSubfolders(null)) {
                         if (currentPathPrefix.isEmpty()) {
                             isEnabled = false
                             alertDialog.onBackPressedDispatcher.onBackPressed()
@@ -228,10 +228,18 @@ class PickDirectoryDialog(
         }
 
         shownDirectories = dirs
-        val adapter = DirectoryAdapter(activity, ArrayList(dirs), null, binding.directoriesGrid, true) {
+        val isGroupDirectSubfolders = activity.config.getSpaceGroupDirectSubfolders(null)
+        val adapter = DirectoryAdapter(
+            activity = activity,
+            dirs = ArrayList(dirs),
+            listener = null,
+            recyclerView = binding.directoriesGrid,
+            isPickIntent = true,
+            groupDirectSubfolders = isGroupDirectSubfolders
+        ) {
             val clickedDir = it as Directory
             val path = clickedDir.path
-            if (clickedDir.subfoldersCount == 1 || !activity.config.groupDirectSubfolders) {
+            if (clickedDir.subfoldersCount == 1 || !isGroupDirectSubfolders) {
                 if (isPickingCopyMoveDestination && path.trimEnd('/') == sourcePath) {
                     activity.toast(org.fossify.commons.R.string.source_and_destination_same)
                     return@DirectoryAdapter

@@ -976,11 +976,12 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
 
     private fun changeViewType() {
         val wasIncludeSubfolders = config.getFolderIncludeSubfolders(mPath)
-        ChangeViewTypeDialog(this, false, mPath) {
+        val spaceId = if (mRespectActiveSpace) mDisplayedSpaceId else ""
+        ChangeViewTypeDialog(this, false, mPath, spaceId) {
             val isIncludeSubfolders = config.getFolderIncludeSubfolders(mPath)
             val hasSubdirectories = !mShowAll && !isPathOnOTG(mPath) &&
                 (File(mPath).listFiles()?.any { it.isDirectory && !it.name.startsWith(".") } == true)
-            if (wasIncludeSubfolders && !isIncludeSubfolders && config.groupDirectSubfolders && hasSubdirectories && !isTaskRoot) {
+            if (wasIncludeSubfolders && !isIncludeSubfolders && config.getSpaceGroupDirectSubfolders(spaceId) && hasSubdirectories && !isTaskRoot) {
                 clearLastOpenedDirectoryIfNeeded()
                 setResult(RESULT_OPEN_SUBFOLDERS, Intent().putExtra(DIRECTORY_PATH, mPath))
                 finish()

@@ -129,6 +129,7 @@ class DirectoryAdapter(
     val isPickIntent: Boolean,
     val swipeRefreshLayout: SwipeRefreshLayout? = null,
     var spaceMedia: ArrayList<Medium> = ArrayList(),
+    private var groupDirectSubfolders: Boolean = activity.config.getSpaceGroupDirectSubfolders(),
     itemClick: (Any) -> Unit
 ) :
     MyRecyclerViewAdapter(activity, recyclerView, itemClick), ItemTouchHelperContract,
@@ -146,7 +147,6 @@ class DirectoryAdapter(
     private var scrollHorizontally = config.scrollHorizontally
     private var animateGifs = config.animateGifs
     private var cropThumbnails = config.cropThumbnails
-    private var groupDirectSubfolders = config.groupDirectSubfolders
     private var currentDirectoriesHash = dirs.hashCode()
     private var currentSpaceMediaHash = spaceMedia.hashCode()
     private val hasOTGConnected = activity.hasOTGConnected()
@@ -1060,12 +1060,20 @@ class DirectoryAdapter(
         updateData(newDirs, spaceMedia)
     }
 
-    fun updateData(newDirs: ArrayList<Directory>, newSpaceMedia: ArrayList<Medium>) {
+    fun updateData(
+        newDirs: ArrayList<Directory>,
+        newSpaceMedia: ArrayList<Medium>,
+        groupDirectSubfolders: Boolean = this.groupDirectSubfolders
+    ) {
         val directories = ArrayList(newDirs)
         val media = ArrayList(newSpaceMedia)
-        if (directories.hashCode() != currentDirectoriesHash || media.hashCode() != currentSpaceMediaHash) {
+        if (directories.hashCode() != currentDirectoriesHash ||
+            media.hashCode() != currentSpaceMediaHash ||
+            this.groupDirectSubfolders != groupDirectSubfolders
+        ) {
             currentDirectoriesHash = directories.hashCode()
             currentSpaceMediaHash = media.hashCode()
+            this.groupDirectSubfolders = groupDirectSubfolders
             dirs = directories
             spaceMedia = media
             fillLockedFolders()

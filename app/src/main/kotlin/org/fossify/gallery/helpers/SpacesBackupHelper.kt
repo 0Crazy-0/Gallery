@@ -81,7 +81,8 @@ object SpacesBackupHelper {
         val name: String? = null,
         val folders: List<String?>? = null,
         val excludedFolders: List<String?>? = null,
-        val files: List<String?>? = null
+        val files: List<String?>? = null,
+        val groupDirectSubfolders: Boolean? = null
     )
 
     private fun parseSpaces(spacesJson: String?): List<RawSpace>? {
@@ -122,7 +123,8 @@ object SpacesBackupHelper {
                         name = trimmedName,
                         folders = cleanFolders,
                         excludedFolders = cleanExcluded.ifEmpty { null },
-                        files = cleanFiles.ifEmpty { null }
+                        files = cleanFiles.ifEmpty { null },
+                        groupDirectSubfolders = raw.groupDirectSubfolders ?: false
                     )
                 )
             }

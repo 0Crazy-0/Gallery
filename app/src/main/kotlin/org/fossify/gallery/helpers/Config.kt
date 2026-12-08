@@ -543,6 +543,31 @@ class Config(context: Context) : BaseConfig(context) {
         get() = prefs.getBoolean(GROUP_DIRECT_SUBFOLDERS, false)
         set(groupDirectSubfolders) = prefs.edit().putBoolean(GROUP_DIRECT_SUBFOLDERS, groupDirectSubfolders).apply()
 
+    fun getSpaceGroupDirectSubfolders(space: Space? = getActiveSpace()): Boolean {
+        return space?.groupDirectSubfolders ?: groupDirectSubfolders
+    }
+
+    fun getSpaceGroupDirectSubfolders(spaceId: String): Boolean {
+        if (spaceId.isEmpty()) {
+            return groupDirectSubfolders
+        }
+        return getSpaces().firstOrNull { it.id == spaceId }?.groupDirectSubfolders ?: groupDirectSubfolders
+    }
+
+    fun saveSpaceGroupDirectSubfolders(spaceId: String, group: Boolean) {
+        if (spaceId.isEmpty()) {
+            groupDirectSubfolders = group
+            return
+        }
+
+        val spaces = getSpaces()
+        val index = spaces.indexOfFirst { it.id == spaceId }
+        if (index != -1 && spaces[index].groupDirectSubfolders != group) {
+            spaces[index] = spaces[index].copy(groupDirectSubfolders = group)
+            saveSpaces(spaces)
+        }
+    }
+
     var showWidgetFolderName: Boolean
         get() = prefs.getBoolean(SHOW_WIDGET_FOLDER_NAME, true)
         set(showWidgetFolderName) = prefs.edit().putBoolean(SHOW_WIDGET_FOLDER_NAME, showWidgetFolderName).apply()
