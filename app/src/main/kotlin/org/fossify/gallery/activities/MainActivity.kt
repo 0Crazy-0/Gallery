@@ -912,7 +912,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             fetchGeneration = mSpaceFetchGeneration.incrementAndGet()
         }
 
-        val respectActiveSpace = !mIsThirdPartyIntent
+        val respectActiveSpace = true
         val fetchIdentity = captureDirectoryFetchIdentity(fetchGeneration)
         val getImages = mIsPickImageIntent || mIsGetImageContentIntent
         val getVideos = mIsPickVideoIntent || mIsGetVideoContentIntent
@@ -1279,7 +1279,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             CreateNewFolderDialog(this, parentPath) { newFolderPath ->
                 config.tempFolderPath = newFolderPath
                 val fetchIdentity = captureDirectoryFetchIdentity()
-                val respectActiveSpace = !mIsThirdPartyIntent
+                val respectActiveSpace = true
                 val baseDirs = synchronized(mDirsFetchLock) {
                     if (mDirs.isNotEmpty()) {
                         ArrayList(mDirs)
@@ -1467,11 +1467,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     private fun handleMediaIntent(intent: Intent, options: ActivityOptionsCompat? = null) {
         hideKeyboard()
         intent.apply {
-            if (mIsThirdPartyIntent) {
-                putExtra(RESPECT_ACTIVE_SPACE, false)
-            } else {
-                putStringArrayListExtra(SPACE_PARENT_SUBFOLDERS, ArrayList(mOpenedSubfolders))
-            }
+            putExtra(RESPECT_ACTIVE_SPACE, true)
+            putStringArrayListExtra(SPACE_PARENT_SUBFOLDERS, ArrayList(mOpenedSubfolders))
             if (mIsSetWallpaperIntent) {
                 putExtra(SET_WALLPAPER_INTENT, true)
                 pickWallpaperLauncher.launch(this, options)
@@ -1493,7 +1490,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         if (!matchesSpaceSnapshot(currentSpace, fetchIdentity)) {
             return
         }
-        val respectActiveSpace = !mIsThirdPartyIntent
+        val respectActiveSpace = true
         val activeSpace = if (respectActiveSpace) currentSpace else null
 
         synchronized(mDirsFetchLock) {
@@ -2110,7 +2107,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     }
 
     private fun getSpaceMediaToShow(activeSpace: Space?): ArrayList<Medium> {
-        return if (activeSpace != null && mCurrentPathPrefix.isEmpty() && !mIsThirdPartyIntent) {
+        return if (activeSpace != null && mCurrentPathPrefix.isEmpty()) {
             synchronized(mDirsFetchLock) {
                 mSpaceMedia.filterNotTo(ArrayList()) {
                     config.isFolderProtected(it.path.getParentPath())
@@ -2125,7 +2122,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         dirs: ArrayList<Directory>,
         spaceMediaToShow: List<Medium>? = null
     ) {
-        val activeSpace = if (mIsThirdPartyIntent) null else config.getActiveSpace()
+        val activeSpace = config.getActiveSpace()
         val resolvedSpaceMedia = spaceMediaToShow ?: getSpaceMediaToShow(activeSpace)
         val isEmpty = dirs.isEmpty() && (mCurrentPathPrefix.isNotEmpty() || resolvedSpaceMedia.isEmpty())
         binding.directoriesEmptyPlaceholder.beVisibleIf(isEmpty && mLoadedInitialPhotos)
@@ -2185,7 +2182,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             .distinctBy { it.path.getDistinctPath() }
             .toMutableList() as ArrayList<Directory>
 
-        val activeSpace = if (!mIsThirdPartyIntent) config.getActiveSpace() else null
+        val activeSpace = config.getActiveSpace()
         val sortedDirs = getSortedDirectories(distinctDirs)
         var dirsToShow = ArrayList(getDirsToShow(
             dirs = sortedDirs,
@@ -2212,10 +2209,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             ) {
                 if (it is Medium) {
                     if (mIsPickImageIntent || mIsGetImageContentIntent || mIsPickVideoIntent || mIsGetVideoContentIntent || isGetAnyContentIntent(intent)) {
-                        val result = Intent()
-                        result.data = Uri.fromFile(File(it.path))
-                        setResult(RESULT_OK, result)
-                        finish()
+                        handlePickMediaResult(Intent().apply { data = Uri.fromFile(File(it.path)) })
                     } else {
                         Intent(this, ViewPagerActivity::class.java).apply {
                             putExtra(PATH, it.path)
@@ -2558,8 +2552,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             activity = this,
             drawerLayout = binding.mainDrawerLayout,
             drawerBinding = binding.spacesDrawer,
-            isLocked = mIsThirdPartyIntent,
-            onSwitchToSpace = { spaceId -> switchToSpace(spaceId, savePreviousState = true) }
+            isLocked = false,
+            onSwitchToSpace = { spaceId -> switchToSpace(spaceId, savePreviousState = !mIsThirdPartyIntent) }
         )
     }
 
