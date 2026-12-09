@@ -436,8 +436,10 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             registerFileUpdateListener()
         }
 
-        binding.directoriesSwitchSearching.setOnClickListener {
-            launchSearchActivity()
+        if (!mIsPickDestinationIntent) {
+            binding.directoriesSwitchSearching.setOnClickListener {
+                launchSearchActivity()
+            }
         }
 
         // just request the permission, tryLoadGallery will then trigger in onResume
@@ -570,7 +572,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             saveMainActivityBrowsingState()
         }
 
-        if (config.searchAllFilesByDefault) {
+        if (!mIsPickDestinationIntent && config.searchAllFilesByDefault) {
             binding.mainMenu.updateHintText(getString(org.fossify.commons.R.string.search_files))
         } else {
             binding.mainMenu.updateHintText(getString(org.fossify.commons.R.string.search_folders))
@@ -777,7 +779,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
         binding.mainMenu.onSearchOpenListener = {
             mSpacesDrawerHelper?.setSearchLocked(true)
-            if (config.searchAllFilesByDefault) {
+            if (!mIsPickDestinationIntent && config.searchAllFilesByDefault) {
                 launchSearchActivity()
             }
         }
@@ -790,7 +792,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             setupAdapter(mDirsIgnoringSearch, text)
             binding.directoriesRefreshLayout.isEnabled =
                 text.isEmpty() && config.enablePullToRefresh
-            binding.directoriesSwitchSearching.beVisibleIf(text.isNotEmpty())
+            binding.directoriesSwitchSearching.beVisibleIf(!mIsPickDestinationIntent && text.isNotEmpty())
         }
 
         binding.mainMenu.requireToolbar().setOnMenuItemClickListener { menuItem ->
