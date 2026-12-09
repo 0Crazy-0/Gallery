@@ -3,6 +3,7 @@ package org.fossify.gallery.activities
 import android.content.ClipData
 import android.content.Intent
 import android.content.res.ColorStateList
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -844,8 +845,17 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             val contrastColor = primaryColor.getContrastColor()
             val textColor = getProperTextColor()
             val backgroundColor = getProperBackgroundColor()
+            val bannerSurfaceColor = ColorUtils.blendARGB(backgroundColor, primaryColor, 0.08f)
+            val bannerStrokeColor = ColorUtils.blendARGB(backgroundColor, primaryColor, 0.24f)
             val cancelSurfaceColor = ColorUtils.blendARGB(backgroundColor, textColor, 0.10f)
             val fabStrokeWidth = (1 * resources.displayMetrics.density).toInt().coerceAtLeast(1)
+            binding.destinationHeaderHolder.setCardBackgroundColor(bannerSurfaceColor)
+            binding.destinationHeaderHolder.strokeColor = bannerStrokeColor
+            binding.destinationIcon.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(primaryColor.adjustAlpha(0.16f))
+            }
+            binding.destinationIcon.imageTintList = ColorStateList.valueOf(primaryColor)
             binding.destinationTitle.setTextColor(textColor)
             binding.destinationCurrentPath.setTextColor(textColor)
             binding.destinationCancelFab.backgroundTintList = ColorStateList.valueOf(cancelSurfaceColor)
@@ -2750,7 +2760,16 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             return
         }
 
-        binding.destinationTitle.setText(R.string.select_destination)
+        binding.destinationIcon.setImageResource(
+            if (mIsCopyOperation) {
+                org.fossify.commons.R.drawable.ic_copy_vector
+            } else {
+                org.fossify.commons.R.drawable.ic_move_vector
+            }
+        )
+        binding.destinationTitle.setText(
+            if (mIsCopyOperation) R.string.copy_to_destination else R.string.move_to_destination
+        )
         binding.destinationHeaderHolder.beVisible()
         binding.destinationFabHolder.beVisible()
 
@@ -2793,9 +2812,10 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             return
         }
         val hasCurrentPath = mCurrentPathPrefix.isNotEmpty()
-        binding.destinationCurrentPath.beVisibleIf(hasCurrentPath)
-        if (hasCurrentPath) {
-            binding.destinationCurrentPath.text = humanizePath(mCurrentPathPrefix)
+        binding.destinationCurrentPath.text = if (hasCurrentPath) {
+            humanizePath(mCurrentPathPrefix)
+        } else {
+            getString(R.string.choose_destination_folder)
         }
         binding.destinationConfirmFab.beVisibleIf(hasCurrentPath)
     }
