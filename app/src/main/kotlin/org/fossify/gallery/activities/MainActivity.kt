@@ -2828,11 +2828,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             true
         ) { path ->
             config.lastCopyPath = path
-            handleLockedFolderOpening(path) { success ->
-                if (success) {
-                    finishWithDestination(path)
-                }
-            }
+            confirmDestination(path)
         }
     }
 
