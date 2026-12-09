@@ -935,6 +935,39 @@ class Config(context: Context) : BaseConfig(context) {
         get() = prefs.getString(ACTIVE_SPACE_ID, "") ?: ""
         set(value) = prefs.edit { putString(ACTIVE_SPACE_ID, value) }
 
+    fun savePickDestinationOriginalActiveSpaceId(spaceId: String) {
+        prefs.edit {
+            putString(PICK_DESTINATION_ORIGINAL_ACTIVE_SPACE_ID, spaceId)
+        }
+    }
+
+    fun getPickDestinationOriginalActiveSpaceId(): String? {
+        return if (prefs.contains(PICK_DESTINATION_ORIGINAL_ACTIVE_SPACE_ID)) {
+            prefs.getString(PICK_DESTINATION_ORIGINAL_ACTIVE_SPACE_ID, "") ?: ""
+        } else {
+            null
+        }
+    }
+
+    fun clearPickDestinationOriginalActiveSpaceId() {
+        prefs.edit {
+            remove(PICK_DESTINATION_ORIGINAL_ACTIVE_SPACE_ID)
+        }
+    }
+
+    fun restorePickDestinationOriginalActiveSpaceIfNeeded() {
+        val originalSpaceId = getPickDestinationOriginalActiveSpaceId() ?: return
+        val targetSpaceId = if (originalSpaceId.isEmpty() || getSpaces().any { it.id == originalSpaceId }) {
+            originalSpaceId
+        } else {
+            ""
+        }
+        if (activeSpaceId != targetSpaceId) {
+            activeSpaceId = targetSpaceId
+        }
+        clearPickDestinationOriginalActiveSpaceId()
+    }
+
     fun getSpaces(): ArrayList<Space> {
         if (spacesJson.isEmpty()) {
             return ArrayList()

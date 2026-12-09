@@ -1,26 +1,124 @@
 package org.fossify.gallery.activities
 
+import android.content.Intent
 import android.database.ContentObserver
 import android.net.Uri
+import android.os.Bundle
 import android.provider.MediaStore.Images
 import android.provider.MediaStore.Video
 import android.view.WindowManager
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import org.fossify.commons.activities.BaseSimpleActivity
 import org.fossify.commons.dialogs.FilePickerDialog
 import org.fossify.commons.extensions.*
 import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.commons.helpers.isPiePlus
+import org.fossify.commons.models.FileDirItem
 import org.fossify.gallery.R
 import org.fossify.gallery.dialogs.StoragePermissionRequiredDialog
 import org.fossify.gallery.extensions.addPathToDB
 import org.fossify.gallery.extensions.config
+import org.fossify.gallery.extensions.fixDateTaken
+import org.fossify.gallery.extensions.performCopyMoveTo
+import org.fossify.gallery.extensions.rescanFolderMedia
 import org.fossify.gallery.extensions.updateDirectoryPath
+import org.fossify.gallery.extensions.updateFavoritePaths
+import org.fossify.gallery.helpers.DESTINATION_SOURCE_PATH
+import org.fossify.gallery.helpers.IS_COPY_OPERATION
+import org.fossify.gallery.helpers.IS_PICK_DESTINATION_INTENT
+import org.fossify.gallery.helpers.PICKED_DESTINATION_PATH
 import org.fossify.gallery.helpers.getPermissionsToRequest
 
 open class SimpleActivity : BaseSimpleActivity() {
 
+    companion object {
+        private const val SAVED_PENDING_COPY_MOVE_PATHS = "saved_pending_copy_move_paths"
+        private const val SAVED_PENDING_COPY_MOVE_IS_COPY = "saved_pending_copy_move_is_copy"
+    }
+
     private var dialog: AlertDialog? = null
+    private var pendingCopyMoveDestinationCallback: ((String) -> Unit)? = null
+    private var pendingCopyMovePaths: ArrayList<String>? = null
+    private var pendingCopyMoveIsCopy = false
+    private val copyMoveDestinationLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val callback = pendingCopyMoveDestinationCallback
+        val pendingPaths = pendingCopyMovePaths
+        val isCopyOperation = pendingCopyMoveIsCopy
+        pendingCopyMoveDestinationCallback = null
+        pendingCopyMovePaths = null
+        pendingCopyMoveIsCopy = false
+
+        if (result.resultCode == RESULT_OK) {
+            val destination = result.data?.getStringExtra(PICKED_DESTINATION_PATH).orEmpty()
+            if (destination.isNotEmpty()) {
+                if (callback != null) {
+                    callback.invoke(destination)
+                } else if (!pendingPaths.isNullOrEmpty()) {
+                    val fileDirItems = pendingPaths.mapTo(ArrayList()) {
+                        FileDirItem(it, it.getFilenameFromPath())
+                    }
+                    performCopyMoveTo(fileDirItems, destination, isCopyOperation) { destinationPath ->
+                        onCopyMoveCompleted(fileDirItems, destinationPath, isCopyOperation)
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        pendingCopyMovePaths = savedInstanceState?.getStringArrayList(SAVED_PENDING_COPY_MOVE_PATHS)
+        pendingCopyMoveIsCopy = savedInstanceState?.getBoolean(SAVED_PENDING_COPY_MOVE_IS_COPY, false) ?: false
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        pendingCopyMovePaths?.let { paths ->
+            outState.putStringArrayList(SAVED_PENDING_COPY_MOVE_PATHS, paths)
+            outState.putBoolean(SAVED_PENDING_COPY_MOVE_IS_COPY, pendingCopyMoveIsCopy)
+        }
+    }
+
+    fun pickCopyMoveDestination(
+        fileDirItems: ArrayList<FileDirItem>,
+        isCopyOperation: Boolean,
+        callback: (destinationPath: String) -> Unit
+    ) {
+        val sourcePath = fileDirItems.firstOrNull()?.getParentPath().orEmpty()
+        pendingCopyMoveDestinationCallback = callback
+        pendingCopyMovePaths = fileDirItems.mapTo(ArrayList()) { it.path }
+        pendingCopyMoveIsCopy = isCopyOperation
+        Intent(this, MainActivity::class.java).apply {
+            putExtra(IS_PICK_DESTINATION_INTENT, true)
+            putExtra(DESTINATION_SOURCE_PATH, sourcePath)
+            putExtra(IS_COPY_OPERATION, isCopyOperation)
+            copyMoveDestinationLauncher.launch(this)
+        }
+    }
+
+    protected open fun onCopyMoveCompleted(
+        fileDirItems: ArrayList<FileDirItem>,
+        destinationPath: String,
+        isCopyOperation: Boolean
+    ) {
+        config.tempFolderPath = ""
+        applicationContext.rescanFolderMedia(destinationPath)
+        fileDirItems.firstOrNull()?.getParentPath()?.let { sourcePath ->
+            applicationContext.rescanFolderMedia(sourcePath)
+        }
+
+        val newPaths = fileDirItems.mapTo(ArrayList()) { "$destinationPath/${it.name}" }
+        rescanPaths(newPaths) {
+            fixDateTaken(newPaths, false)
+        }
+
+        if (!isCopyOperation) {
+            updateFavoritePaths(fileDirItems, destinationPath)
+        }
+    }
 
     private val observer = object : ContentObserver(null) {
         override fun onChange(selfChange: Boolean, uri: Uri?) {

@@ -537,6 +537,7 @@ class MediaAdapter(
                 listener?.refreshItems()
                 activity.updateFavoritePaths(fileDirItems, destinationPath)
             }
+            finishActMode()
         }
     }
 

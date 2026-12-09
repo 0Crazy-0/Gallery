@@ -309,6 +309,25 @@ fun BaseSimpleActivity.toggleFileVisibility(oldPath: String, hide: Boolean, call
     }
 }
 
+fun BaseSimpleActivity.performCopyMoveTo(
+    fileDirItems: ArrayList<FileDirItem>,
+    destination: String,
+    isCopyOperation: Boolean,
+    callback: (destinationPath: String) -> Unit
+) {
+    if (fileDirItems.isEmpty()) {
+        toast(org.fossify.commons.R.string.unknown_error_occurred)
+        return
+    }
+
+    val source = fileDirItems[0].getParentPath()
+    handleSAFDialog(source) { granted ->
+        if (granted) {
+            copyMoveFilesTo(fileDirItems, source.trimEnd('/'), destination, isCopyOperation, true, config.shouldShowHidden, callback)
+        }
+    }
+}
+
 fun BaseSimpleActivity.tryCopyMoveFilesTo(fileDirItems: ArrayList<FileDirItem>, isCopyOperation: Boolean, callback: (destinationPath: String) -> Unit) {
     if (fileDirItems.isEmpty()) {
         toast(org.fossify.commons.R.string.unknown_error_occurred)
@@ -316,12 +335,14 @@ fun BaseSimpleActivity.tryCopyMoveFilesTo(fileDirItems: ArrayList<FileDirItem>, 
     }
 
     val source = fileDirItems[0].getParentPath()
-    PickDirectoryDialog(this, source, true, false, true, false) { destination ->
-        handleSAFDialog(source) { granted ->
-            if (granted) {
-                copyMoveFilesTo(fileDirItems, source.trimEnd('/'), destination, isCopyOperation, true, config.shouldShowHidden, callback)
-            }
-        }
+    val handleDestination: (String) -> Unit = { destination ->
+        performCopyMoveTo(fileDirItems, destination, isCopyOperation, callback)
+    }
+
+    if (this is SimpleActivity) {
+        pickCopyMoveDestination(fileDirItems, isCopyOperation, handleDestination)
+    } else {
+        PickDirectoryDialog(this, source, true, false, true, false, handleDestination)
     }
 }
 

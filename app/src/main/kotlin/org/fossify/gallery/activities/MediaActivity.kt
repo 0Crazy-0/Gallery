@@ -1583,7 +1583,19 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     }
 
     override fun refreshItems() {
+        cancelActiveMediaFetch()
         getMedia()
+    }
+
+    override fun onCopyMoveCompleted(
+        fileDirItems: ArrayList<FileDirItem>,
+        destinationPath: String,
+        isCopyOperation: Boolean
+    ) {
+        super.onCopyMoveCompleted(fileDirItems, destinationPath, isCopyOperation)
+        if (!isCopyOperation) {
+            refreshItems()
+        }
     }
 
     override fun selectedPaths(paths: ArrayList<String>) {

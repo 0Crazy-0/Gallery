@@ -252,6 +252,17 @@ class SearchActivity : SimpleActivity(), MediaOperationsListener {
         startAsyncTask(true)
     }
 
+    override fun onCopyMoveCompleted(
+        fileDirItems: ArrayList<FileDirItem>,
+        destinationPath: String,
+        isCopyOperation: Boolean
+    ) {
+        super.onCopyMoveCompleted(fileDirItems, destinationPath, isCopyOperation)
+        if (!isCopyOperation) {
+            refreshItems()
+        }
+    }
+
     override fun tryDeleteFiles(fileDirItems: ArrayList<FileDirItem>, skipRecycleBin: Boolean) {
         val filtered = fileDirItems.filter { File(it.path).isFile && it.path.isMediaFile() } as ArrayList
         if (filtered.isEmpty()) {
