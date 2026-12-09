@@ -341,4 +341,5 @@
     <string name="space_import_replace">Reemplazar</string>
     <string name="move_here">Mover aquí</string>
     <string name="copy_here">Copiar aquí</string>
+    <string name="select_destination">Seleccionar destino</string>
 </resources>

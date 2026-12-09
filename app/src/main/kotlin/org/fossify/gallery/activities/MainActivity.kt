@@ -2714,7 +2714,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             return
         }
 
-        binding.destinationTitle.setText(org.fossify.commons.R.string.select_destination)
+        binding.destinationTitle.setText(R.string.select_destination)
         binding.destinationHeaderHolder.beVisible()
         binding.destinationFabHolder.beVisible()
 
