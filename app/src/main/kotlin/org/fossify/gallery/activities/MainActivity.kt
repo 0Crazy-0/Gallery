@@ -600,6 +600,11 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             setupAdapter(mDirs, forceRecreate = true)
         }
 
+        if (mIsPickDestinationIntent) {
+            mTempShowHiddenHandler.removeCallbacksAndMessages(null)
+            return
+        }
+
         if (config.temporarilyShowHidden || config.tempSkipDeleteConfirmation || config.temporarilyShowExcluded) {
             mTempShowHiddenHandler.postDelayed({
                 config.temporarilyShowHidden = false
@@ -618,6 +623,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             if (mIsPickDestinationIntent) {
                 restoreOriginalActiveSpace()
                 mLastMediaFetcher?.shouldStop = true
+                mTempShowHiddenHandler.removeCallbacksAndMessages(null)
                 return
             }
             config.temporarilyShowHidden = false
