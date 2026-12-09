@@ -2241,6 +2241,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
             if (changed) {
                 mPendingMainScrollRestore = null
+                updateDestinationUi()
                 saveMainActivityBrowsingState()
                 setupAdapter(dirs, fetchGeneration = fetchGeneration)
             }
