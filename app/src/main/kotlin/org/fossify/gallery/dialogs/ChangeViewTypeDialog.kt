@@ -20,6 +20,7 @@ class ChangeViewTypeDialog(
     val fromFoldersView: Boolean,
     val path: String = "",
     val spaceId: String = activity.config.getActiveSpace()?.id.orEmpty(),
+    val allowIncludeSubfolders: Boolean = true,
     val callback: () -> Unit
 ) {
     private val binding = DialogChangeViewTypeBinding.inflate(activity.layoutInflater)
@@ -30,7 +31,7 @@ class ChangeViewTypeDialog(
     private val canGroupDirectSubfolders = fromFoldersView && path.isEmpty()
     private val hasSubdirectories = !fromFoldersView && isValidFolderPath && !activity.isPathOnOTG(path) &&
         (File(path).listFiles()?.any { it.isDirectory && !it.name.startsWith(".") } == true)
-    private val canIncludeSubfolders = isValidFolderPath && (
+    private val canIncludeSubfolders = allowIncludeSubfolders && isValidFolderPath && (
         (fromFoldersView && isGroupDirectSubfoldersEnabled) ||
             (!fromFoldersView && (config.getFolderIncludeSubfolders(pathToUse) || (isGroupDirectSubfoldersEnabled && hasSubdirectories)))
         )

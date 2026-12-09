@@ -1098,8 +1098,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     private fun changeViewType() {
         val currentPath = mCurrentPathPrefix
         val spaceId = config.getActiveSpace()?.id.orEmpty()
-        ChangeViewTypeDialog(this, true, currentPath, spaceId) {
-            if (currentPath.isNotEmpty() && config.getFolderIncludeSubfolders(currentPath) && currentPath != config.tempFolderPath) {
+        ChangeViewTypeDialog(this, true, currentPath, spaceId, allowIncludeSubfolders = !mIsPickDestinationIntent) {
+            if (!mIsPickDestinationIntent && currentPath.isNotEmpty() && config.getFolderIncludeSubfolders(currentPath) && currentPath != config.tempFolderPath) {
                 if (mOpenedSubfolders.size > 1) {
                     mOpenedSubfolders.removeAt(mOpenedSubfolders.lastIndex)
                 }
@@ -1115,8 +1115,10 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                     mCurrentPathPrefix = ""
                     mPendingMainScrollRestore = null
                     saveMainActivityBrowsingState()
+                    updateDestinationUi()
                     setupAdapter(mDirs)
                 } else {
+                    updateDestinationUi()
                     setupAdapter(getRecyclerAdapter()?.dirs ?: mDirs)
                 }
             }
