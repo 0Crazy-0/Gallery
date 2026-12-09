@@ -205,6 +205,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         private const val SAVED_PENDING_MAIN_SCROLL_POSITION = "saved_pending_main_scroll_position"
         private const val SAVED_PENDING_MAIN_SCROLL_OFFSET = "saved_pending_main_scroll_offset"
         private const val SAVED_ORIGINAL_ACTIVE_SPACE_ID = "saved_original_active_space_id"
+        private const val SAVED_OWNS_PICK_DESTINATION_RECOVERY_STATE = "saved_owns_pick_destination_recovery_state"
     }
 
     private data class DirectoryFetchIdentity(
@@ -237,6 +238,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     private var mDestinationSourcePath = ""
     private var mIsCopyOperation = false
     private var mOriginalActiveSpaceId: String? = null
+    private var mOwnsPickDestinationRecoveryState = false
     private var mIsGettingDirs = false
     private var mLoadedInitialPhotos = false
     @Volatile
@@ -321,8 +323,14 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
         if (savedInstanceState == null) {
             if (mIsPickDestinationIntent) {
-                mOriginalActiveSpaceId = config.getPickDestinationOriginalActiveSpaceId()
-                    ?: config.activeSpaceId.also { config.savePickDestinationOriginalActiveSpaceId(it) }
+                val currentActiveSpaceId = config.activeSpaceId
+                mOriginalActiveSpaceId = currentActiveSpaceId
+                if (config.getPickDestinationOriginalActiveSpaceId() == null) {
+                    config.savePickDestinationOriginalActiveSpaceId(currentActiveSpaceId)
+                    mOwnsPickDestinationRecoveryState = true
+                } else {
+                    mOwnsPickDestinationRecoveryState = false
+                }
             } else {
                 config.temporarilyShowHidden = false
                 config.temporarilyShowExcluded = false
@@ -358,9 +366,13 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             mDisplayedSpaceId = savedInstanceState.getString(SAVED_DISPLAYED_SPACE_ID)
                 ?: config.getActiveSpace()?.id.orEmpty()
             mReloadDirsOnResume = savedInstanceState.getBoolean(SAVED_RELOAD_DIRS_ON_RESUME, false)
+            mOwnsPickDestinationRecoveryState = savedInstanceState.getBoolean(
+                SAVED_OWNS_PICK_DESTINATION_RECOVERY_STATE,
+                false
+            )
             if (savedInstanceState.containsKey(SAVED_ORIGINAL_ACTIVE_SPACE_ID)) {
                 mOriginalActiveSpaceId = savedInstanceState.getString(SAVED_ORIGINAL_ACTIVE_SPACE_ID)
-            } else if (mIsPickDestinationIntent) {
+            } else if (mIsPickDestinationIntent && mOwnsPickDestinationRecoveryState) {
                 mOriginalActiveSpaceId = config.getPickDestinationOriginalActiveSpaceId()
             }
             if (savedInstanceState.containsKey(SAVED_PENDING_MAIN_SCROLL_POSITION)) {
@@ -654,6 +666,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         outState.putBoolean(SAVED_WAS_DEFAULT_FOLDER_CHECKED, mWasDefaultFolderChecked)
         outState.putString(SAVED_DISPLAYED_SPACE_ID, mDisplayedSpaceId)
         outState.putBoolean(SAVED_RELOAD_DIRS_ON_RESUME, mReloadDirsOnResume)
+        outState.putBoolean(SAVED_OWNS_PICK_DESTINATION_RECOVERY_STATE, mOwnsPickDestinationRecoveryState)
         mOriginalActiveSpaceId?.let {
             outState.putString(SAVED_ORIGINAL_ACTIVE_SPACE_ID, it)
         }
@@ -2819,7 +2832,9 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     }
 
     private fun restoreOriginalActiveSpace() {
-        val originalSpaceId = mOriginalActiveSpaceId ?: config.getPickDestinationOriginalActiveSpaceId() ?: return
+        val originalSpaceId = mOriginalActiveSpaceId
+            ?: (if (mOwnsPickDestinationRecoveryState) config.getPickDestinationOriginalActiveSpaceId() else null)
+            ?: return
         val targetSpaceId = if (originalSpaceId.isEmpty() || config.getSpaces().any { it.id == originalSpaceId }) {
             originalSpaceId
         } else {
@@ -2829,7 +2844,10 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             config.activeSpaceId = targetSpaceId
         }
         mOriginalActiveSpaceId = null
-        config.clearPickDestinationOriginalActiveSpaceId()
+        if (mOwnsPickDestinationRecoveryState) {
+            config.clearPickDestinationOriginalActiveSpaceId()
+            mOwnsPickDestinationRecoveryState = false
+        }
     }
 
     private fun showOtherFolderPicker() {
