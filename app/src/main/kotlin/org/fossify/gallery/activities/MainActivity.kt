@@ -310,18 +310,20 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(binding.root)
-        appLaunched(BuildConfig.APPLICATION_ID)
-
         mIsPickDestinationIntent = intent.getBooleanExtra(IS_PICK_DESTINATION_INTENT, false)
         mDestinationSourcePath = intent.getStringExtra(DESTINATION_SOURCE_PATH).orEmpty()
         mIsCopyOperation = intent.getBooleanExtra(IS_COPY_OPERATION, false)
-        if (mIsPickDestinationIntent && mOriginalActiveSpaceId == null) {
-            mOriginalActiveSpaceId = config.activeSpaceId
+        if (!mIsPickDestinationIntent && savedInstanceState == null) {
+            config.restorePickDestinationOriginalActiveSpaceIfNeeded()
         }
+        setContentView(binding.root)
+        appLaunched(BuildConfig.APPLICATION_ID)
 
         if (savedInstanceState == null) {
-            if (!mIsPickDestinationIntent) {
+            if (mIsPickDestinationIntent) {
+                mOriginalActiveSpaceId = config.getPickDestinationOriginalActiveSpaceId()
+                    ?: config.activeSpaceId.also { config.savePickDestinationOriginalActiveSpaceId(it) }
+            } else {
                 config.temporarilyShowHidden = false
                 config.temporarilyShowExcluded = false
                 config.tempSkipDeleteConfirmation = false
@@ -358,6 +360,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             mReloadDirsOnResume = savedInstanceState.getBoolean(SAVED_RELOAD_DIRS_ON_RESUME, false)
             if (savedInstanceState.containsKey(SAVED_ORIGINAL_ACTIVE_SPACE_ID)) {
                 mOriginalActiveSpaceId = savedInstanceState.getString(SAVED_ORIGINAL_ACTIVE_SPACE_ID)
+            } else if (mIsPickDestinationIntent) {
+                mOriginalActiveSpaceId = config.getPickDestinationOriginalActiveSpaceId()
             }
             if (savedInstanceState.containsKey(SAVED_PENDING_MAIN_SCROLL_POSITION)) {
                 mPendingMainScrollRestore = ScrollPositionState(
@@ -2811,10 +2815,17 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     }
 
     private fun restoreOriginalActiveSpace() {
-        val originalSpaceId = mOriginalActiveSpaceId ?: return
-        if (config.activeSpaceId != originalSpaceId) {
-            config.activeSpaceId = originalSpaceId
+        val originalSpaceId = mOriginalActiveSpaceId ?: config.getPickDestinationOriginalActiveSpaceId() ?: return
+        val targetSpaceId = if (originalSpaceId.isEmpty() || config.getSpaces().any { it.id == originalSpaceId }) {
+            originalSpaceId
+        } else {
+            ""
         }
+        if (config.activeSpaceId != targetSpaceId) {
+            config.activeSpaceId = targetSpaceId
+        }
+        mOriginalActiveSpaceId = null
+        config.clearPickDestinationOriginalActiveSpaceId()
     }
 
     private fun showOtherFolderPicker() {
