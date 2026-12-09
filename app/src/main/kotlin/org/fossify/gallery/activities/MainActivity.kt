@@ -2635,6 +2635,15 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         getDirectories()
     }
 
+    override fun onCopyMoveCompleted(
+        fileDirItems: ArrayList<FileDirItem>,
+        destinationPath: String,
+        isCopyOperation: Boolean
+    ) {
+        super.onCopyMoveCompleted(fileDirItems, destinationPath, isCopyOperation)
+        refreshItems()
+    }
+
     override fun recheckPinnedFolders() {
         val sourceDirs = synchronized(mDirsFetchLock) {
             when {

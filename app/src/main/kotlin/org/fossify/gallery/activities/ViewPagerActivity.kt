@@ -795,6 +795,17 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
         }
     }
 
+    override fun onCopyMoveCompleted(
+        fileDirItems: ArrayList<FileDirItem>,
+        destinationPath: String,
+        isCopyOperation: Boolean
+    ) {
+        super.onCopyMoveCompleted(fileDirItems, destinationPath, isCopyOperation)
+        if (!isCopyOperation) {
+            refreshViewPager()
+        }
+    }
+
     private fun copyMoveTo(isCopyOperation: Boolean) {
         val currPath = getCurrentPath()
         if (!isCopyOperation && currPath.startsWith(recycleBinPath)) {

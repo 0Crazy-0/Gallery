@@ -1587,6 +1587,17 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         getMedia()
     }
 
+    override fun onCopyMoveCompleted(
+        fileDirItems: ArrayList<FileDirItem>,
+        destinationPath: String,
+        isCopyOperation: Boolean
+    ) {
+        super.onCopyMoveCompleted(fileDirItems, destinationPath, isCopyOperation)
+        if (!isCopyOperation) {
+            refreshItems()
+        }
+    }
+
     override fun selectedPaths(paths: ArrayList<String>) {
         Intent().apply {
             putExtra(PICKED_PATHS, paths)
