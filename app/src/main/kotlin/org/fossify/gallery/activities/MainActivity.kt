@@ -2,6 +2,7 @@ package org.fossify.gallery.activities
 
 import android.content.ClipData
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -15,10 +16,14 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.app.ActivityOptionsCompat
 import androidx.core.content.IntentCompat
+import androidx.core.graphics.ColorUtils
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.recyclerview.widget.RecyclerView
 import org.fossify.commons.dialogs.CreateNewFolderDialog
 import org.fossify.commons.dialogs.FilePickerDialog
 import org.fossify.commons.dialogs.RadioGroupDialog
+import org.fossify.commons.extensions.adjustAlpha
 import org.fossify.commons.extensions.appLaunched
 import org.fossify.commons.extensions.appLockManager
 import org.fossify.commons.extensions.areSystemAnimationsEnabled
@@ -27,6 +32,8 @@ import org.fossify.commons.extensions.beVisible
 import org.fossify.commons.extensions.beVisibleIf
 import org.fossify.commons.extensions.checkWhatsNew
 import org.fossify.commons.extensions.deleteFiles
+import org.fossify.commons.extensions.getContrastColor
+import org.fossify.commons.extensions.getDefaultCopyDestinationPath
 import org.fossify.commons.extensions.getDoesFilePathExist
 import org.fossify.commons.extensions.getFileCount
 import org.fossify.commons.extensions.getFilePublicUri
@@ -47,14 +54,17 @@ import org.fossify.commons.extensions.hasAllPermissions
 import org.fossify.commons.extensions.hasOTGConnected
 import org.fossify.commons.extensions.hasPermission
 import org.fossify.commons.extensions.hideKeyboard
+import org.fossify.commons.extensions.humanizePath
 import org.fossify.commons.extensions.internalStoragePath
 import org.fossify.commons.extensions.isExternalStorageManager
 import org.fossify.commons.extensions.isGif
 import org.fossify.commons.extensions.isGone
 import org.fossify.commons.extensions.isImageFast
+import org.fossify.commons.extensions.isInDownloadDir
 import org.fossify.commons.extensions.isMediaFile
 import org.fossify.commons.extensions.isPathOnOTG
 import org.fossify.commons.extensions.isRawFast
+import org.fossify.commons.extensions.isRestrictedWithSAFSdk30
 import org.fossify.commons.extensions.isSvg
 import org.fossify.commons.extensions.isVideoFast
 import org.fossify.commons.extensions.launchMoreAppsFromUsIntent
@@ -129,6 +139,7 @@ import org.fossify.gallery.extensions.updateDBDirectory
 import org.fossify.gallery.extensions.updateWidgets
 import org.fossify.gallery.extensions.validateSubfoldersForSpace
 import org.fossify.gallery.helpers.ANIMATE_DRAWER_CLOSE_ON_ENTER
+import org.fossify.gallery.helpers.DESTINATION_SOURCE_PATH
 import org.fossify.gallery.helpers.DIRECTORY
 import org.fossify.gallery.helpers.DIRECTORY_PATH
 import org.fossify.gallery.helpers.GET_ANY_INTENT
@@ -139,12 +150,15 @@ import org.fossify.gallery.helpers.GROUP_BY_DATE_TAKEN_MONTHLY
 import org.fossify.gallery.helpers.GROUP_BY_LAST_MODIFIED_DAILY
 import org.fossify.gallery.helpers.GROUP_BY_LAST_MODIFIED_MONTHLY
 import org.fossify.gallery.helpers.GROUP_DESCENDING
+import org.fossify.gallery.helpers.IS_COPY_OPERATION
+import org.fossify.gallery.helpers.IS_PICK_DESTINATION_INTENT
 import org.fossify.gallery.helpers.LOCATION_INTERNAL
 import org.fossify.gallery.asynctasks.GetMediaAsynctask
 import org.fossify.gallery.helpers.MAX_COLUMN_COUNT
 import org.fossify.gallery.helpers.MONTH_MILLISECONDS
 import org.fossify.gallery.helpers.MediaFetcher
 import org.fossify.gallery.helpers.PATH
+import org.fossify.gallery.helpers.PICKED_DESTINATION_PATH
 import org.fossify.gallery.helpers.PICKED_PATHS
 import org.fossify.gallery.helpers.RECYCLE_BIN
 import org.fossify.gallery.helpers.RESPECT_ACTIVE_SPACE
@@ -190,6 +204,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         private const val SAVED_RELOAD_DIRS_ON_RESUME = "saved_reload_dirs_on_resume"
         private const val SAVED_PENDING_MAIN_SCROLL_POSITION = "saved_pending_main_scroll_position"
         private const val SAVED_PENDING_MAIN_SCROLL_OFFSET = "saved_pending_main_scroll_offset"
+        private const val SAVED_ORIGINAL_ACTIVE_SPACE_ID = "saved_original_active_space_id"
     }
 
     private data class DirectoryFetchIdentity(
@@ -218,6 +233,10 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     private var mIsSetWallpaperIntent = false
     private var mAllowPickingMultiple = false
     private var mIsThirdPartyIntent = false
+    private var mIsPickDestinationIntent = false
+    private var mDestinationSourcePath = ""
+    private var mIsCopyOperation = false
+    private var mOriginalActiveSpaceId: String? = null
     private var mIsGettingDirs = false
     private var mLoadedInitialPhotos = false
     @Volatile
@@ -294,24 +313,35 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         setContentView(binding.root)
         appLaunched(BuildConfig.APPLICATION_ID)
 
+        mIsPickDestinationIntent = intent.getBooleanExtra(IS_PICK_DESTINATION_INTENT, false)
+        mDestinationSourcePath = intent.getStringExtra(DESTINATION_SOURCE_PATH).orEmpty()
+        mIsCopyOperation = intent.getBooleanExtra(IS_COPY_OPERATION, false)
+        if (mIsPickDestinationIntent && mOriginalActiveSpaceId == null) {
+            mOriginalActiveSpaceId = config.activeSpaceId
+        }
+
         if (savedInstanceState == null) {
-            config.temporarilyShowHidden = false
-            config.temporarilyShowExcluded = false
-            config.tempSkipDeleteConfirmation = false
-            config.tempSkipRecycleBin = false
-            removeTempFolder()
-            checkRecycleBinItems()
-            startNewPhotoFetcher()
+            if (!mIsPickDestinationIntent) {
+                config.temporarilyShowHidden = false
+                config.temporarilyShowExcluded = false
+                config.tempSkipDeleteConfirmation = false
+                config.tempSkipRecycleBin = false
+                removeTempFolder()
+                checkRecycleBinItems()
+                startNewPhotoFetcher()
+            }
             mDisplayedSpaceId = config.getActiveSpace()?.id.orEmpty()
-            intent.getStringArrayListExtra(SPACE_PARENT_SUBFOLDERS)?.let { parentSubfolders ->
-                val valid = validateSubfoldersForSpace(parentSubfolders, config.getActiveSpace())
-                mOpenedSubfolders = valid
-                mCurrentPathPrefix = valid.last()
-                if (config.rememberSpaceDirectory) {
-                    mPendingMainScrollRestore = if (valid.size < parentSubfolders.size) {
-                        null
-                    } else {
-                        config.getSpaceBrowsingState(mDisplayedSpaceId)?.mainScrollPosition
+            if (!mIsPickDestinationIntent) {
+                intent.getStringArrayListExtra(SPACE_PARENT_SUBFOLDERS)?.let { parentSubfolders ->
+                    val valid = validateSubfoldersForSpace(parentSubfolders, config.getActiveSpace())
+                    mOpenedSubfolders = valid
+                    mCurrentPathPrefix = valid.last()
+                    if (config.rememberSpaceDirectory && !mIsPickDestinationIntent) {
+                        mPendingMainScrollRestore = if (valid.size < parentSubfolders.size) {
+                            null
+                        } else {
+                            config.getSpaceBrowsingState(mDisplayedSpaceId)?.mainScrollPosition
+                        }
                     }
                 }
             }
@@ -326,6 +356,9 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             mDisplayedSpaceId = savedInstanceState.getString(SAVED_DISPLAYED_SPACE_ID)
                 ?: config.getActiveSpace()?.id.orEmpty()
             mReloadDirsOnResume = savedInstanceState.getBoolean(SAVED_RELOAD_DIRS_ON_RESUME, false)
+            if (savedInstanceState.containsKey(SAVED_ORIGINAL_ACTIVE_SPACE_ID)) {
+                mOriginalActiveSpaceId = savedInstanceState.getString(SAVED_ORIGINAL_ACTIVE_SPACE_ID)
+            }
             if (savedInstanceState.containsKey(SAVED_PENDING_MAIN_SCROLL_POSITION)) {
                 mPendingMainScrollRestore = ScrollPositionState(
                     position = savedInstanceState.getInt(SAVED_PENDING_MAIN_SCROLL_POSITION, 0),
@@ -351,6 +384,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         setupOptionsMenu()
         refreshMenuItems()
         setupSpacesDrawer()
+        setupDestinationUi()
 
         setupEdgeToEdge(
             padBottomImeAndSystem = listOf(binding.directoriesGrid)
@@ -365,8 +399,10 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             }
         })
         storeStateVariables()
-        checkWhatsNewDialog()
-        setupLatestMediaId()
+        if (!mIsPickDestinationIntent) {
+            checkWhatsNewDialog()
+            setupLatestMediaId()
+        }
 
         if (!config.wereFavoritesPinned) {
             config.addPinnedFolders(hashSetOf(FAVORITES))
@@ -391,8 +427,10 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             config.sorting = config.sorting or SORT_USE_NUMERIC_VALUE
         }
 
-        updateWidgets()
-        registerFileUpdateListener()
+        if (!mIsPickDestinationIntent) {
+            updateWidgets()
+            registerFileUpdateListener()
+        }
 
         binding.directoriesSwitchSearching.setOnClickListener {
             launchSearchActivity()
@@ -537,7 +575,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
     override fun onPause() {
         super.onPause()
-        if (!mIsThirdPartyIntent && mWasDefaultFolderChecked && !mReloadDirsOnResume) {
+        if (!mIsThirdPartyIntent && !mIsPickDestinationIntent && mWasDefaultFolderChecked && !mReloadDirsOnResume) {
             saveMainActivityScrollState()
         }
         binding.directoriesRefreshLayout.isRefreshing = false
@@ -577,6 +615,11 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     override fun onDestroy() {
         super.onDestroy()
         if (!isChangingConfigurations) {
+            if (mIsPickDestinationIntent) {
+                restoreOriginalActiveSpace()
+                mLastMediaFetcher?.shouldStop = true
+                return
+            }
             config.temporarilyShowHidden = false
             config.temporarilyShowExcluded = false
             config.tempSkipDeleteConfirmation = false
@@ -599,6 +642,9 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         outState.putBoolean(SAVED_WAS_DEFAULT_FOLDER_CHECKED, mWasDefaultFolderChecked)
         outState.putString(SAVED_DISPLAYED_SPACE_ID, mDisplayedSpaceId)
         outState.putBoolean(SAVED_RELOAD_DIRS_ON_RESUME, mReloadDirsOnResume)
+        mOriginalActiveSpaceId?.let {
+            outState.putString(SAVED_ORIGINAL_ACTIVE_SPACE_ID, it)
+        }
         val scrollToSave = mPendingMainScrollRestore ?: if (!mReloadDirsOnResume) {
             binding.directoriesGrid.captureScrollPosition()
         } else {
@@ -618,13 +664,18 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             binding.mainMenu.closeSearch()
             return true
         }
-        if (config.getSpaceGroupDirectSubfolders() && mCurrentPathPrefix.isNotEmpty()) {
+        if (config.getSpaceGroupDirectSubfolders(if (mIsPickDestinationIntent) config.getActiveSpace() else null) && mCurrentPathPrefix.isNotEmpty()) {
             mOpenedSubfolders.removeAt(mOpenedSubfolders.lastIndex)
             mCurrentPathPrefix = mOpenedSubfolders.last()
             mPendingMainScrollRestore = null
+            updateDestinationUi()
             saveMainActivityBrowsingState()
             setupAdapter(mDirs)
             return true
+        }
+        if (mIsPickDestinationIntent) {
+            restoreOriginalActiveSpace()
+            return false
         }
         appLockManager.lock()
         return false
@@ -675,7 +726,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
     private fun refreshMenuItems() {
         val activeSpace = config.getActiveSpace()
-        if (!mIsThirdPartyIntent) {
+        if (!mIsThirdPartyIntent && !mIsPickDestinationIntent) {
             binding.mainMenu.requireToolbar().menu.apply {
                 findItem(R.id.column_count).isVisible = config.viewTypeFolders == VIEW_TYPE_GRID
                 findItem(R.id.set_as_default_folder).isVisible = config.defaultFolder.isNotEmpty()
@@ -691,6 +742,10 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
 
         binding.mainMenu.requireToolbar().menu.apply {
+            if (mIsThirdPartyIntent || mIsPickDestinationIntent) {
+                findItem(R.id.show_all)?.isVisible = mIsThirdPartyIntent
+                findItem(R.id.other_folder)?.isVisible = mIsPickDestinationIntent
+            }
             findItem(R.id.temporarily_show_hidden).isVisible = !config.shouldShowHidden
             findItem(R.id.stop_showing_hidden).isVisible =
                 (!isRPlus() || isExternalStorageManager()) && config.temporarilyShowHidden
@@ -701,7 +756,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     }
 
     private fun setupOptionsMenu() {
-        val menuId = if (mIsThirdPartyIntent) {
+        val menuId = if (mIsThirdPartyIntent || mIsPickDestinationIntent) {
             R.menu.menu_main_intent
         } else {
             R.menu.menu_main
@@ -733,6 +788,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 R.id.sort -> showSortingDialog()
                 R.id.filter -> showFilterMediaDialog()
                 R.id.open_spaces -> mSpacesDrawerHelper?.openDrawer()
+                R.id.other_folder -> showOtherFolderPicker()
                 R.id.add_folder_to_space -> addFolderToActiveSpace()
                 R.id.add_photos_to_space -> addPhotosToActiveSpace()
                 R.id.remove_folder_from_space -> showRemoveFoldersFromSpaceDialog()
@@ -758,6 +814,26 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     private fun updateMenuColors() {
         binding.mainMenu.updateColors()
         mSpacesDrawerHelper?.updateColors()
+        if (mIsPickDestinationIntent) {
+            val primaryColor = getProperPrimaryColor()
+            val contrastColor = primaryColor.getContrastColor()
+            val textColor = getProperTextColor()
+            val backgroundColor = getProperBackgroundColor()
+            val cancelSurfaceColor = ColorUtils.blendARGB(backgroundColor, textColor, 0.10f)
+            val fabStrokeWidth = (1 * resources.displayMetrics.density).toInt().coerceAtLeast(1)
+            binding.destinationTitle.setTextColor(textColor)
+            binding.destinationCurrentPath.setTextColor(textColor)
+            binding.destinationCancelFab.backgroundTintList = ColorStateList.valueOf(cancelSurfaceColor)
+            binding.destinationCancelFab.strokeColor = ColorStateList.valueOf(textColor.adjustAlpha(0.24f))
+            binding.destinationCancelFab.strokeWidth = fabStrokeWidth
+            binding.destinationCancelFab.setTextColor(textColor)
+            binding.destinationCancelFab.iconTint = ColorStateList.valueOf(textColor)
+            binding.destinationConfirmFab.backgroundTintList = ColorStateList.valueOf(primaryColor)
+            binding.destinationConfirmFab.strokeColor = ColorStateList.valueOf(contrastColor.adjustAlpha(0.24f))
+            binding.destinationConfirmFab.strokeWidth = fabStrokeWidth
+            binding.destinationConfirmFab.setTextColor(contrastColor)
+            binding.destinationConfirmFab.iconTint = ColorStateList.valueOf(contrastColor)
+        }
     }
 
     private fun getRecyclerAdapter() = binding.directoriesGrid.adapter as? DirectoryAdapter
@@ -844,7 +920,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             }
 
             if (!mWasDefaultFolderChecked) {
-                if (!mIsThirdPartyIntent) {
+                if (!mIsThirdPartyIntent && !mIsPickDestinationIntent) {
                     if (config.rememberLastDirectory) {
                         restoreSubfolderState()
                         mPendingMainScrollRestore = config.lastMainScrollPosition
@@ -861,7 +937,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             checkOTGPath()
             checkDefaultSpamFolders()
 
-            if (config.showAll) {
+            if (config.showAll && !mIsPickDestinationIntent) {
                 showAllMedia()
             } else {
                 getDirectories()
@@ -2022,7 +2098,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     }
 
     private fun saveMainActivityBrowsingState() {
-        if (mIsThirdPartyIntent) {
+        if (mIsThirdPartyIntent || mIsPickDestinationIntent) {
             return
         }
         val currentScroll = currentMainScrollPosition()
@@ -2043,7 +2119,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     }
 
     private fun saveMainActivityScrollState() {
-        if (mIsThirdPartyIntent || mReloadDirsOnResume) {
+        if (mIsThirdPartyIntent || mIsPickDestinationIntent || mReloadDirsOnResume) {
             return
         }
         val currentScroll = currentMainScrollPosition()
@@ -2222,6 +2298,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         val targetNavigationGeneration = mNavigationGeneration.get()
         val currAdapter = binding.directoriesGrid.adapter
         val distinctDirs = dirs
+            .filter { !mIsPickDestinationIntent || (!it.isRecycleBin() && !it.areFavorites()) }
             .distinctBy { it.path.getDistinctPath() }
             .toMutableList() as ArrayList<Directory>
 
@@ -2234,7 +2311,11 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             currentPathPrefix = targetPathPrefix,
             activeSpace = activeSpace
         ))
-        var spaceMediaToShow = getSpaceMediaToShow(activeSpace, targetPathPrefix)
+        var spaceMediaToShow = if (mIsPickDestinationIntent) {
+            ArrayList()
+        } else {
+            getSpaceMediaToShow(activeSpace, targetPathPrefix)
+        }
 
         if (currAdapter == null || forceRecreate) {
             if (!isCurrentAdapterTarget(fetchGeneration, targetPathPrefix, targetNavigationGeneration)) {
@@ -2247,11 +2328,25 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 dirsToShow,
                 this,
                 binding.directoriesGrid,
-                isPickIntent(intent) || isGetAnyContentIntent(intent),
+                isPickIntent(intent) || isGetAnyContentIntent(intent) || mIsPickDestinationIntent,
                 binding.directoriesRefreshLayout,
                 spaceMediaToShow,
                 isGroupDirectSubfolders
             ) {
+                if (mIsPickDestinationIntent) {
+                    val clickedDir = it as? Directory ?: return@DirectoryAdapter
+                    val path = clickedDir.path
+                    if (clickedDir.subfoldersCount == 1 || !isGroupDirectSubfolders) {
+                        confirmDestination(path)
+                    } else {
+                        mCurrentPathPrefix = path
+                        mOpenedSubfolders.add(path)
+                        mPendingMainScrollRestore = null
+                        updateDestinationUi()
+                        setupAdapter(mDirs, "")
+                    }
+                    return@DirectoryAdapter
+                }
                 if (it is Medium) {
                     if (mIsPickImageIntent || mIsGetImageContentIntent || mIsPickVideoIntent || mIsGetVideoContentIntent || isGetAnyContentIntent(intent)) {
                         handlePickMediaResult(Intent().apply { data = Uri.fromFile(File(it.path)) })
@@ -2603,8 +2698,127 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             drawerBinding = binding.spacesDrawer,
             isLocked = false,
             onReturnToSpaceRoot = { returnToSpaceRoot() },
-            onSwitchToSpace = { spaceId -> switchToSpace(spaceId, savePreviousState = !mIsThirdPartyIntent) }
+            onSwitchToSpace = { spaceId ->
+                switchToSpace(
+                    spaceId = spaceId,
+                    savePreviousState = !(mIsThirdPartyIntent || mIsPickDestinationIntent)
+                )
+            }
         )
+    }
+
+    private fun setupDestinationUi() {
+        if (!mIsPickDestinationIntent) {
+            binding.destinationHeaderHolder.beGone()
+            binding.destinationFabHolder.beGone()
+            return
+        }
+
+        binding.destinationTitle.setText(org.fossify.commons.R.string.select_destination)
+        binding.destinationHeaderHolder.beVisible()
+        binding.destinationFabHolder.beVisible()
+
+        val baseMargin = resources.getDimensionPixelSize(org.fossify.commons.R.dimen.activity_margin)
+        ViewCompat.setOnApplyWindowInsetsListener(binding.destinationFabHolder) { view, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
+            val lp = view.layoutParams as? ViewGroup.MarginLayoutParams
+            if (lp != null) {
+                lp.bottomMargin = baseMargin + bars.bottom
+                lp.marginEnd = baseMargin + bars.right
+                view.layoutParams = lp
+            }
+            insets
+        }
+
+        binding.destinationCancelFab.apply {
+            setText(org.fossify.commons.R.string.cancel)
+            setIconResource(org.fossify.commons.R.drawable.ic_cross_vector)
+            setOnClickListener {
+                cancelDestinationPicking()
+            }
+        }
+
+        binding.destinationConfirmFab.apply {
+            text = getString(
+                if (mIsCopyOperation) R.string.copy_here else R.string.move_here
+            )
+            setOnClickListener {
+                if (mCurrentPathPrefix.isNotEmpty()) {
+                    confirmDestination(mCurrentPathPrefix)
+                }
+            }
+        }
+        updateDestinationUi()
+        updateMenuColors()
+    }
+
+    private fun updateDestinationUi() {
+        if (!mIsPickDestinationIntent) {
+            return
+        }
+        val hasCurrentPath = mCurrentPathPrefix.isNotEmpty()
+        binding.destinationCurrentPath.beVisibleIf(hasCurrentPath)
+        if (hasCurrentPath) {
+            binding.destinationCurrentPath.text = humanizePath(mCurrentPathPrefix)
+        }
+        binding.destinationConfirmFab.beVisibleIf(hasCurrentPath)
+    }
+
+    private fun confirmDestination(path: String) {
+        if (path.trimEnd('/') == mDestinationSourcePath.trimEnd('/')) {
+            toast(org.fossify.commons.R.string.source_and_destination_same)
+            return
+        }
+        if (isRestrictedWithSAFSdk30(path) && !isInDownloadDir(path)) {
+            toast(org.fossify.commons.R.string.system_folder_copy_restriction, Toast.LENGTH_LONG)
+            return
+        }
+        handleLockedFolderOpening(path) { success ->
+            if (success) {
+                finishWithDestination(path)
+            }
+        }
+    }
+
+    private fun cancelDestinationPicking() {
+        restoreOriginalActiveSpace()
+        setResult(RESULT_CANCELED)
+        finish()
+    }
+
+    private fun finishWithDestination(path: String) {
+        restoreOriginalActiveSpace()
+        Intent().apply {
+            putExtra(PICKED_DESTINATION_PATH, path)
+            setResult(RESULT_OK, this)
+        }
+        finish()
+    }
+
+    private fun restoreOriginalActiveSpace() {
+        val originalSpaceId = mOriginalActiveSpaceId ?: return
+        if (config.activeSpaceId != originalSpaceId) {
+            config.activeSpaceId = originalSpaceId
+        }
+    }
+
+    private fun showOtherFolderPicker() {
+        hideKeyboard()
+        FilePickerDialog(
+            this,
+            getDefaultCopyDestinationPath(config.shouldShowHidden, mDestinationSourcePath),
+            false,
+            config.shouldShowHidden,
+            true,
+            true
+        ) { path ->
+            config.lastCopyPath = path
+            handleLockedFolderOpening(path) { success ->
+                if (success) {
+                    finishWithDestination(path)
+                }
+            }
+        }
     }
 
     private fun returnToSpaceRoot(): Boolean {
@@ -2616,6 +2830,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             mCurrentPathPrefix = ""
             mNavigationGeneration.incrementAndGet()
             mPendingMainScrollRestore = null
+            updateDestinationUi()
             setupAdapter(mDirs, forceRecreate = true)
             saveMainActivityBrowsingState()
         }
@@ -2632,7 +2847,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
         var directoryToOpen = ""
         var directoryScrollToOpen: ScrollPositionState? = null
-        if (config.rememberSpaceDirectory) {
+        if (config.rememberSpaceDirectory && !mIsPickDestinationIntent) {
             val targetSpace = config.getActiveSpace()
             val savedState = config.getSpaceBrowsingState(spaceId)
             val savedSubfolders = savedState?.openedSubfolders ?: emptyList()
@@ -2675,7 +2890,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
         invalidateDirectoryFetch()
 
-        if (directoryToOpen.isNotEmpty() && !mIsThirdPartyIntent) {
+        if (directoryToOpen.isNotEmpty() && !mIsThirdPartyIntent && !mIsPickDestinationIntent) {
             mReloadDirsOnResume = true
             mSnapDrawerClosedOnStop = true
             mSpacesDrawerHelper?.refresh()
@@ -2693,6 +2908,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
         mSpacesDrawerHelper?.refresh()
         refreshMenuItems()
+        updateDestinationUi()
         getDirectories()
         return false
     }

@@ -316,12 +316,18 @@ fun BaseSimpleActivity.tryCopyMoveFilesTo(fileDirItems: ArrayList<FileDirItem>, 
     }
 
     val source = fileDirItems[0].getParentPath()
-    PickDirectoryDialog(this, source, true, false, true, false) { destination ->
+    val handleDestination: (String) -> Unit = { destination ->
         handleSAFDialog(source) { granted ->
             if (granted) {
                 copyMoveFilesTo(fileDirItems, source.trimEnd('/'), destination, isCopyOperation, true, config.shouldShowHidden, callback)
             }
         }
+    }
+
+    if (this is SimpleActivity) {
+        pickCopyMoveDestination(source, isCopyOperation, handleDestination)
+    } else {
+        PickDirectoryDialog(this, source, true, false, true, false, handleDestination)
     }
 }
 

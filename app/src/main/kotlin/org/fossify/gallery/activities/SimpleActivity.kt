@@ -1,10 +1,12 @@
 package org.fossify.gallery.activities
 
+import android.content.Intent
 import android.database.ContentObserver
 import android.net.Uri
 import android.provider.MediaStore.Images
 import android.provider.MediaStore.Video
 import android.view.WindowManager
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import org.fossify.commons.activities.BaseSimpleActivity
 import org.fossify.commons.dialogs.FilePickerDialog
@@ -16,11 +18,42 @@ import org.fossify.gallery.dialogs.StoragePermissionRequiredDialog
 import org.fossify.gallery.extensions.addPathToDB
 import org.fossify.gallery.extensions.config
 import org.fossify.gallery.extensions.updateDirectoryPath
+import org.fossify.gallery.helpers.DESTINATION_SOURCE_PATH
+import org.fossify.gallery.helpers.IS_COPY_OPERATION
+import org.fossify.gallery.helpers.IS_PICK_DESTINATION_INTENT
+import org.fossify.gallery.helpers.PICKED_DESTINATION_PATH
 import org.fossify.gallery.helpers.getPermissionsToRequest
 
 open class SimpleActivity : BaseSimpleActivity() {
 
     private var dialog: AlertDialog? = null
+    private var pendingCopyMoveDestinationCallback: ((String) -> Unit)? = null
+    private val copyMoveDestinationLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val callback = pendingCopyMoveDestinationCallback
+        pendingCopyMoveDestinationCallback = null
+        if (result.resultCode == RESULT_OK) {
+            val destination = result.data?.getStringExtra(PICKED_DESTINATION_PATH).orEmpty()
+            if (destination.isNotEmpty()) {
+                callback?.invoke(destination)
+            }
+        }
+    }
+
+    fun pickCopyMoveDestination(
+        sourcePath: String,
+        isCopyOperation: Boolean,
+        callback: (destinationPath: String) -> Unit
+    ) {
+        pendingCopyMoveDestinationCallback = callback
+        Intent(this, MainActivity::class.java).apply {
+            putExtra(IS_PICK_DESTINATION_INTENT, true)
+            putExtra(DESTINATION_SOURCE_PATH, sourcePath)
+            putExtra(IS_COPY_OPERATION, isCopyOperation)
+            copyMoveDestinationLauncher.launch(this)
+        }
+    }
 
     private val observer = object : ContentObserver(null) {
         override fun onChange(selfChange: Boolean, uri: Uri?) {

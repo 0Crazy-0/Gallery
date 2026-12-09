@@ -339,4 +339,6 @@
     <string name="space_import_conflict_message">Ya existe un espacio llamado \"%s\". ¿Quieres omitirlo y mantener el existente, o reemplazarlo con el del respaldo?</string>
     <string name="space_import_skip">Omitir</string>
     <string name="space_import_replace">Reemplazar</string>
+    <string name="move_here">Mover aquí</string>
+    <string name="copy_here">Copiar aquí</string>
 </resources>

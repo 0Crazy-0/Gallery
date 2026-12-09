@@ -362,6 +362,8 @@
     <string name="space_import_conflict_message">A space named \"%s\" already exists. Do you want to skip it and keep the existing space, or replace it with the one from the backup?</string>
     <string name="space_import_skip">Skip</string>
     <string name="space_import_replace">Replace</string>
+    <string name="move_here">Move here</string>
+    <string name="copy_here">Copy here</string>
     <!--
         Haven't found some strings? There's more at
         https://github.com/FossifyOrg/Commons/tree/master/commons/src/main/res

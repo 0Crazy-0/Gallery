@@ -1583,6 +1583,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     }
 
     override fun refreshItems() {
+        cancelActiveMediaFetch()
         getMedia()
     }
 
