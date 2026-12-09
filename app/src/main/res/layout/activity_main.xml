@@ -143,38 +143,62 @@
             </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
         </RelativeLayout>
 
-        <LinearLayout
+        <com.google.android.material.card.MaterialCardView
             android:id="@+id/destination_fab_holder"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="bottom|end"
             android:layout_margin="@dimen/activity_margin"
-            android:clipChildren="false"
-            android:clipToPadding="false"
-            android:gravity="center_vertical|end"
-            android:orientation="horizontal"
-            android:padding="8dp"
-            android:visibility="gone">
+            android:visibility="gone"
+            app:cardCornerRadius="28dp"
+            app:cardElevation="4dp"
+            app:strokeWidth="1dp">
 
-            <com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
-                android:id="@+id/destination_cancel_fab"
+            <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                app:elevation="3dp"
-                app:hoveredFocusedTranslationZ="4dp"
-                app:pressedTranslationZ="5dp" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:padding="6dp">
 
-            <com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
-                android:id="@+id/destination_confirm_fab"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="@dimen/medium_margin"
-                android:visibility="gone"
-                app:elevation="3dp"
-                app:hoveredFocusedTranslationZ="4dp"
-                app:icon="@drawable/ic_check_vector"
-                app:pressedTranslationZ="5dp" />
-        </LinearLayout>
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/destination_cancel_fab"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:minHeight="44dp"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="18dp"
+                    android:stateListAnimator="@null"
+                    android:textAllCaps="false"
+                    app:cornerRadius="22dp"
+                    app:elevation="0dp"
+                    app:iconGravity="textStart"
+                    app:iconPadding="8dp"
+                    app:iconSize="18dp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/destination_confirm_fab"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:minHeight="44dp"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="18dp"
+                    android:stateListAnimator="@null"
+                    android:textAllCaps="false"
+                    android:visibility="gone"
+                    app:cornerRadius="22dp"
+                    app:elevation="0dp"
+                    app:icon="@drawable/ic_check_vector"
+                    app:iconGravity="textStart"
+                    app:iconPadding="8dp"
+                    app:iconSize="18dp" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
     </androidx.coordinatorlayout.widget.CoordinatorLayout>
 
     <include

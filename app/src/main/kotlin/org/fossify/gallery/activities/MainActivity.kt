@@ -847,8 +847,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             val backgroundColor = getProperBackgroundColor()
             val bannerSurfaceColor = ColorUtils.blendARGB(backgroundColor, primaryColor, 0.08f)
             val bannerStrokeColor = ColorUtils.blendARGB(backgroundColor, primaryColor, 0.24f)
-            val cancelSurfaceColor = ColorUtils.blendARGB(backgroundColor, textColor, 0.10f)
-            val fabStrokeWidth = (1 * resources.displayMetrics.density).toInt().coerceAtLeast(1)
+            val dockSurfaceColor = ColorUtils.blendARGB(backgroundColor, textColor, 0.08f)
+            val cancelSurfaceColor = ColorUtils.blendARGB(dockSurfaceColor, textColor, 0.07f)
             binding.destinationHeaderHolder.setCardBackgroundColor(bannerSurfaceColor)
             binding.destinationHeaderHolder.strokeColor = bannerStrokeColor
             binding.destinationIcon.background = GradientDrawable().apply {
@@ -858,16 +858,16 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             binding.destinationIcon.imageTintList = ColorStateList.valueOf(primaryColor)
             binding.destinationTitle.setTextColor(textColor)
             binding.destinationCurrentPath.setTextColor(textColor)
+            binding.destinationFabHolder.setCardBackgroundColor(dockSurfaceColor)
+            binding.destinationFabHolder.strokeColor = textColor.adjustAlpha(0.14f)
             binding.destinationCancelFab.backgroundTintList = ColorStateList.valueOf(cancelSurfaceColor)
-            binding.destinationCancelFab.strokeColor = ColorStateList.valueOf(textColor.adjustAlpha(0.24f))
-            binding.destinationCancelFab.strokeWidth = fabStrokeWidth
             binding.destinationCancelFab.setTextColor(textColor)
             binding.destinationCancelFab.iconTint = ColorStateList.valueOf(textColor)
+            binding.destinationCancelFab.rippleColor = ColorStateList.valueOf(textColor.adjustAlpha(0.16f))
             binding.destinationConfirmFab.backgroundTintList = ColorStateList.valueOf(primaryColor)
-            binding.destinationConfirmFab.strokeColor = ColorStateList.valueOf(contrastColor.adjustAlpha(0.24f))
-            binding.destinationConfirmFab.strokeWidth = fabStrokeWidth
             binding.destinationConfirmFab.setTextColor(contrastColor)
             binding.destinationConfirmFab.iconTint = ColorStateList.valueOf(contrastColor)
+            binding.destinationConfirmFab.rippleColor = ColorStateList.valueOf(contrastColor.adjustAlpha(0.20f))
         }
     }
 
