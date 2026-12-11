@@ -690,7 +690,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             binding.mainMenu.closeSearch()
             return true
         }
-        if (config.getSpaceGroupDirectSubfolders(if (mIsPickDestinationIntent) config.getActiveSpace() else null) && mCurrentPathPrefix.isNotEmpty()) {
+        if (config.getSpaceGroupDirectSubfolders() && mCurrentPathPrefix.isNotEmpty()) {
             mOpenedSubfolders.removeAt(mOpenedSubfolders.lastIndex)
             mCurrentPathPrefix = mOpenedSubfolders.last()
             mPendingMainScrollRestore = null
