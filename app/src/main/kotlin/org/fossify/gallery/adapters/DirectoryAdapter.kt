@@ -845,7 +845,13 @@ class DirectoryAdapter(
             }
 
             if (!isCopyOperation) {
-                activity.updateFavoritePaths(fileDirItems, destinationPath)
+                val movedItems = fileDirItems.filterTo(ArrayList()) {
+                    !activity.getDoesFilePathExist(it.path, config.OTGPath)
+                }
+                if (movedItems.isNotEmpty()) {
+                    // Keep Both renamed destination paths cannot be resolved without changes in org.fossify:commons.
+                    activity.updateFavoritePaths(movedItems, destinationPath)
+                }
                 if (activeSpaceId != null && selectedMedia.isNotEmpty()) {
                     val movedSpaceMediaPaths = selectedMedia.map { it.path }.filter {
                         !activity.getDoesFilePathExist(it, config.OTGPath)
