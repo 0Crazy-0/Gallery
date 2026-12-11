@@ -700,7 +700,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             }
             mPendingMainScrollRestore = null
             updateDestinationUi()
-            saveMainActivityBrowsingState()
+            saveMainActivityBrowsingState(mainScrollPosition = null)
             setupAdapter(mDirs)
             return true
         }
@@ -2139,23 +2139,24 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
     }
 
-    private fun saveMainActivityBrowsingState() {
+    private fun saveMainActivityBrowsingState(
+        mainScrollPosition: ScrollPositionState? = currentMainScrollPosition()
+    ) {
         if (mIsThirdPartyIntent || mIsPickDestinationIntent) {
             return
         }
-        val currentScroll = currentMainScrollPosition()
         if (config.rememberLastDirectory) {
             config.lastOpenedDirectory = ""
             config.lastDirectoryScrollPosition = null
             config.saveLastOpenedSubfolders(mOpenedSubfolders)
-            config.lastMainScrollPosition = currentScroll
+            config.lastMainScrollPosition = mainScrollPosition
         }
         if (config.rememberSpaceDirectory && isExistingSpaceId(mDisplayedSpaceId)) {
             config.saveSpaceBrowsingState(
                 spaceId = mDisplayedSpaceId,
                 openedDirectory = "",
                 openedSubfolders = mOpenedSubfolders,
-                mainScrollPosition = currentScroll
+                mainScrollPosition = mainScrollPosition
             )
         }
     }
