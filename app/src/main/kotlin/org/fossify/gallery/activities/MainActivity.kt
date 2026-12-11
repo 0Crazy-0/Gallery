@@ -125,10 +125,12 @@ import org.fossify.gallery.extensions.isDirectoryValidForSpace
 import org.fossify.gallery.extensions.isExistingSpaceId
 import org.fossify.gallery.extensions.isPathInSpace
 import org.fossify.gallery.extensions.launchAbout
+import org.fossify.gallery.extensions.launchGesturePlayer
 import org.fossify.gallery.extensions.launchSettings
 import org.fossify.gallery.extensions.mediaDB
 import org.fossify.gallery.extensions.movePathsInRecycleBin
 import org.fossify.gallery.extensions.movePinnedDirectoriesToFront
+import org.fossify.gallery.extensions.openPath
 import org.fossify.gallery.extensions.openRecycleBin
 import org.fossify.gallery.extensions.putScrollPositionExtra
 import org.fossify.gallery.extensions.removeInvalidDBDirectories
@@ -177,6 +179,8 @@ import org.fossify.gallery.helpers.TYPE_IMAGES
 import org.fossify.gallery.helpers.TYPE_RAWS
 import org.fossify.gallery.helpers.TYPE_SVGS
 import org.fossify.gallery.helpers.TYPE_VIDEOS
+import org.fossify.gallery.helpers.VIDEO_PLAYER_APP
+import org.fossify.gallery.helpers.VIDEO_PLAYER_SYSTEM
 import org.fossify.gallery.helpers.getDefaultFileFilter
 import org.fossify.gallery.helpers.getPermissionToRequest
 import org.fossify.gallery.helpers.getPermissionsToRequest
@@ -2376,6 +2380,30 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
     }
 
+    private fun openMedium(medium: Medium) {
+        val path = medium.path
+        if (!path.isVideoFast()) {
+            openMediumInViewPager(path)
+            return
+        }
+
+        when (config.videoPlayerType) {
+            VIDEO_PLAYER_SYSTEM -> openPath(path = path, forceChooser = false)
+            VIDEO_PLAYER_APP -> if (config.gestureVideoPlayer) launchGesturePlayer(path) else openMediumInViewPager(path)
+            else -> openMediumInViewPager(path)
+        }
+    }
+
+    private fun openMediumInViewPager(path: String) {
+        Intent(this, ViewPagerActivity::class.java).apply {
+            putExtra(PATH, path)
+            putExtra(DIRECTORY_PATH, mCurrentPathPrefix.ifEmpty { SPACE_FILES })
+            putExtra(SHOW_ALL, false)
+            putExtra(org.fossify.commons.helpers.IS_FROM_GALLERY, true)
+            startActivity(this)
+        }
+    }
+
     private fun checkPlaceholderVisibility(
         dirs: ArrayList<Directory>,
         spaceMediaToShow: List<Medium>? = null
@@ -2513,13 +2541,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                     if (mIsPickImageIntent || mIsGetImageContentIntent || mIsPickVideoIntent || mIsGetVideoContentIntent || isGetAnyContentIntent(intent)) {
                         handlePickMediaResult(Intent().apply { data = Uri.fromFile(File(it.path)) })
                     } else {
-                        Intent(this, ViewPagerActivity::class.java).apply {
-                            putExtra(PATH, it.path)
-                            putExtra(DIRECTORY_PATH, mCurrentPathPrefix.ifEmpty { SPACE_FILES })
-                            putExtra(SHOW_ALL, false)
-                            putExtra(org.fossify.commons.helpers.IS_FROM_GALLERY, true)
-                            startActivity(this)
-                        }
+                        openMedium(it)
                     }
                     return@DirectoryAdapter
                 }
