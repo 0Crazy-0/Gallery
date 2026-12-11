@@ -125,10 +125,12 @@ import org.fossify.gallery.extensions.isDirectoryValidForSpace
 import org.fossify.gallery.extensions.isExistingSpaceId
 import org.fossify.gallery.extensions.isPathInSpace
 import org.fossify.gallery.extensions.launchAbout
+import org.fossify.gallery.extensions.launchGesturePlayer
 import org.fossify.gallery.extensions.launchSettings
 import org.fossify.gallery.extensions.mediaDB
 import org.fossify.gallery.extensions.movePathsInRecycleBin
 import org.fossify.gallery.extensions.movePinnedDirectoriesToFront
+import org.fossify.gallery.extensions.openPath
 import org.fossify.gallery.extensions.openRecycleBin
 import org.fossify.gallery.extensions.putScrollPositionExtra
 import org.fossify.gallery.extensions.removeInvalidDBDirectories
@@ -177,6 +179,8 @@ import org.fossify.gallery.helpers.TYPE_IMAGES
 import org.fossify.gallery.helpers.TYPE_RAWS
 import org.fossify.gallery.helpers.TYPE_SVGS
 import org.fossify.gallery.helpers.TYPE_VIDEOS
+import org.fossify.gallery.helpers.VIDEO_PLAYER_APP
+import org.fossify.gallery.helpers.VIDEO_PLAYER_SYSTEM
 import org.fossify.gallery.helpers.getDefaultFileFilter
 import org.fossify.gallery.helpers.getPermissionToRequest
 import org.fossify.gallery.helpers.getPermissionsToRequest
@@ -191,6 +195,7 @@ import java.io.FileInputStream
 import java.io.FileNotFoundException
 import java.io.InputStream
 import java.io.OutputStream
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
 class MainActivity : SimpleActivity(), DirectoryOperationsListener {
@@ -291,12 +296,25 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     private var mZoomListener: MyRecyclerView.MyZoomListener? = null
     private var mLastMediaFetcher: MediaFetcher? = null
     private var mSpaceMediaTask: GetMediaAsynctask? = null
+    private var mFolderMediaTask: GetMediaAsynctask? = null
     private var mDirs = ArrayList<Directory>()
     private var mDirsIgnoringSearch = ArrayList<Directory>()
     private var mSpaceMedia = ArrayList<Medium>()
 
     // space id and visibility settings for which mSpaceMedia is currently populated, null when not set
     private var mSpaceMediaCacheKey: SpaceMediaCacheKey? = null
+
+    // media placed directly inside the opened album while grouping direct subfolders, shown as loose items
+    // instead of a fake album tile, and the space and album they were loaded for
+    @Volatile
+    private var mFolderMedia = ArrayList<Medium>()
+
+    @Volatile
+    private var mFolderMediaKey = ""
+
+    @Volatile
+    private var mFolderMediaRequestedKey = ""
+    private val mFolderMediaFetchToken = AtomicInteger(0)
 
     private var mStoredAnimateGifs = true
     private var mStoredCropThumbnails = true
@@ -1004,6 +1022,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             mLastMediaFetcher?.shouldStop = true
             mSpaceMediaTask?.stopFetching()
             mSpaceMediaTask = null
+            mFolderMediaTask?.stopFetching()
+            mFolderMediaTask = null
             mIsGettingDirs = false
         }
     }
@@ -1096,6 +1116,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
     private fun showFilterMediaDialog() {
         FilterMediaDialog(this) {
+            clearFolderMedia()
             invalidateDirectoryFetch()
             binding.directoriesRefreshLayout.isRefreshing = true
             binding.directoriesGrid.adapter = null
@@ -1166,6 +1187,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         mLoadedInitialPhotos = false
         mLoadedSpaceMedia = false
         config.temporarilyShowHidden = show
+        clearFolderMedia()
         invalidateDirectoryFetch()
         binding.directoriesGrid.adapter = null
         getDirectories()
@@ -1724,6 +1746,11 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         if (hasSpaceFiles) {
             fetchSpaceMedia(fetchIdentity)
         }
+        runOnUiThread {
+            if (isCurrentDirectoryFetch(fetchIdentity.generation) && shouldShowFolderMediaLoose()) {
+                fetchFolderMedia(mCurrentPathPrefix)
+            }
+        }
 
         var isPlaceholderVisible = dirs.isEmpty()
 
@@ -2248,6 +2275,98 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
     }
 
+    // inside an album that has subalbums, the media placed directly in that album are listed as loose items
+    // next to its subalbums, not as an extra album tile with the same name as the album we are already in
+    private fun shouldShowFolderMediaLoose(
+        pathPrefix: String = mCurrentPathPrefix,
+        activeSpace: Space? = config.getActiveSpace()
+    ): Boolean {
+        // a locked album keeps its tile, so its media are still only reachable after unlocking it;
+        // multi-pick requests also keep the tile to open MediaActivity, since DirectoryAdapter lacks selection confirmation
+        return !mIsPickDestinationIntent &&
+            !mAllowPickingMultiple &&
+            pathPrefix.isNotEmpty() &&
+            config.getSpaceGroupDirectSubfolders(activeSpace) &&
+            !config.getFolderIncludeSubfolders(pathPrefix) &&
+            !config.isFolderProtected(pathPrefix)
+    }
+
+    private fun getFolderMediaKey(path: String, activeSpace: Space?) =
+        "${activeSpace?.id.orEmpty()}|${config.shouldShowHidden}|${config.filterMedia}|$path"
+
+    private fun getFolderMediaToShow(path: String, activeSpace: Space?): ArrayList<Medium> {
+        return if (mFolderMediaKey == getFolderMediaKey(path, activeSpace)) {
+            ArrayList(mFolderMedia)
+        } else {
+            ArrayList()
+        }
+    }
+
+    private fun clearFolderMedia() {
+        mFolderMediaFetchToken.incrementAndGet()
+        mFolderMediaTask?.stopFetching()
+        mFolderMediaTask = null
+        mFolderMedia = ArrayList()
+        mFolderMediaKey = ""
+        mFolderMediaRequestedKey = ""
+    }
+
+    private fun fetchFolderMedia(path: String) {
+        val token = mFolderMediaFetchToken.incrementAndGet()
+        mFolderMediaTask?.stopFetching()
+        mFolderMediaTask = null
+
+        val getImages = mIsPickImageIntent || mIsGetImageContentIntent
+        val getVideos = mIsPickVideoIntent || mIsGetVideoContentIntent
+        val getImagesOnly = getImages && !getVideos
+        val getVideosOnly = getVideos && !getImages
+        val activeSpace = config.getActiveSpace()
+        val requestedKey = getFolderMediaKey(path, activeSpace)
+        mFolderMediaRequestedKey = requestedKey
+
+        fun applyFolderMedia(items: Collection<Any>) {
+            val currentSpace = config.getActiveSpace()
+            if (
+                isDestroyed ||
+                token != mFolderMediaFetchToken.get() ||
+                mCurrentPathPrefix != path ||
+                !shouldShowFolderMediaLoose(path, currentSpace) ||
+                requestedKey != getFolderMediaKey(path, currentSpace)
+            ) {
+                return
+            }
+
+            mFolderMedia = items.filterIsInstance<Medium>().toCollection(ArrayList())
+            mFolderMediaKey = requestedKey
+            setupAdapter(ArrayList(mDirs))
+        }
+
+        getCachedMedia(
+            path = path,
+            getVideosOnly = getVideosOnly,
+            getImagesOnly = getImagesOnly,
+            respectActiveSpace = true
+        ) { cachedItems ->
+            runOnUiThread {
+                if (isDestroyed || token != mFolderMediaFetchToken.get()) {
+                    return@runOnUiThread
+                }
+
+                applyFolderMedia(cachedItems)
+                mFolderMediaTask = GetMediaAsynctask(
+                    context = applicationContext,
+                    mPath = path,
+                    isPickImage = getImagesOnly,
+                    isPickVideo = getVideosOnly,
+                    showAll = false,
+                    respectActiveSpace = true
+                ) { freshItems ->
+                    applyFolderMedia(freshItems)
+                }.also { it.execute() }
+            }
+        }
+    }
+
     private fun getSpaceMediaToShow(
         activeSpace: Space?,
         currentPathPrefix: String = mCurrentPathPrefix
@@ -2263,13 +2382,41 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
     }
 
+    private fun openMedium(medium: Medium) {
+        val path = medium.path
+        if (!path.isVideoFast()) {
+            openMediumInViewPager(path)
+            return
+        }
+
+        when (config.videoPlayerType) {
+            VIDEO_PLAYER_SYSTEM -> openPath(path = path, forceChooser = false)
+            VIDEO_PLAYER_APP -> if (config.gestureVideoPlayer) launchGesturePlayer(path) else openMediumInViewPager(path)
+            else -> openMediumInViewPager(path)
+        }
+    }
+
+    private fun openMediumInViewPager(path: String) {
+        Intent(this, ViewPagerActivity::class.java).apply {
+            putExtra(PATH, path)
+            putExtra(DIRECTORY_PATH, mCurrentPathPrefix.ifEmpty { SPACE_FILES })
+            putExtra(SHOW_ALL, false)
+            putExtra(org.fossify.commons.helpers.IS_FROM_GALLERY, true)
+            startActivity(this)
+        }
+    }
+
     private fun checkPlaceholderVisibility(
         dirs: ArrayList<Directory>,
         spaceMediaToShow: List<Medium>? = null
     ) {
         val activeSpace = config.getActiveSpace()
-        val resolvedSpaceMedia = spaceMediaToShow ?: getSpaceMediaToShow(activeSpace)
-        val isEmpty = dirs.isEmpty() && (mCurrentPathPrefix.isNotEmpty() || resolvedSpaceMedia.isEmpty())
+        val resolvedSpaceMedia = spaceMediaToShow ?: if (shouldShowFolderMediaLoose(mCurrentPathPrefix, activeSpace)) {
+            getFolderMediaToShow(mCurrentPathPrefix, activeSpace)
+        } else {
+            getSpaceMediaToShow(activeSpace)
+        }
+        val isEmpty = dirs.isEmpty() && resolvedSpaceMedia.isEmpty()
         binding.directoriesEmptyPlaceholder.beVisibleIf(isEmpty && mLoadedInitialPhotos)
         binding.directoriesEmptyPlaceholder2.beVisibleIf(isEmpty && mLoadedInitialPhotos)
 
@@ -2343,16 +2490,27 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         val activeSpace = config.getActiveSpace()
         val isGroupDirectSubfolders = config.getSpaceGroupDirectSubfolders(activeSpace)
         val sortedDirs = getSortedDirectories(distinctDirs)
+        val showFolderMedia = shouldShowFolderMediaLoose(targetPathPrefix, activeSpace)
         var dirsToShow = ArrayList(getDirsToShow(
             dirs = sortedDirs,
             allDirs = mDirs,
             currentPathPrefix = targetPathPrefix,
-            activeSpace = activeSpace
+            activeSpace = activeSpace,
+            includeCurrentFolder = !showFolderMedia
         ))
-        var spaceMediaToShow = if (mIsPickDestinationIntent) {
-            ArrayList()
-        } else {
-            getSpaceMediaToShow(activeSpace, targetPathPrefix)
+        var spaceMediaToShow = when {
+            mIsPickDestinationIntent -> ArrayList()
+            showFolderMedia -> getFolderMediaToShow(targetPathPrefix, activeSpace)
+            else -> getSpaceMediaToShow(activeSpace, targetPathPrefix)
+        }
+
+        if (showFolderMedia) {
+            val folderMediaKey = getFolderMediaKey(targetPathPrefix, activeSpace)
+            if (mFolderMediaKey != folderMediaKey && mFolderMediaRequestedKey != folderMediaKey) {
+                fetchFolderMedia(targetPathPrefix)
+            }
+        } else if (mFolderMediaKey.isNotEmpty() || mFolderMediaRequestedKey.isNotEmpty()) {
+            clearFolderMedia()
         }
 
         if (currAdapter == null || forceRecreate) {
@@ -2389,13 +2547,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                     if (mIsPickImageIntent || mIsGetImageContentIntent || mIsPickVideoIntent || mIsGetVideoContentIntent || isGetAnyContentIntent(intent)) {
                         handlePickMediaResult(Intent().apply { data = Uri.fromFile(File(it.path)) })
                     } else {
-                        Intent(this, ViewPagerActivity::class.java).apply {
-                            putExtra(PATH, it.path)
-                            putExtra(DIRECTORY_PATH, SPACE_FILES)
-                            putExtra(SHOW_ALL, false)
-                            putExtra(org.fossify.commons.helpers.IS_FROM_GALLERY, true)
-                            startActivity(this)
-                        }
+                        openMedium(it)
                     }
                     return@DirectoryAdapter
                 }
