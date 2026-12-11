@@ -95,6 +95,7 @@ import org.fossify.gallery.extensions.favoritesDB
 import org.fossify.gallery.extensions.fixDateTaken
 import org.fossify.gallery.extensions.getShortcutImage
 import org.fossify.gallery.extensions.handleMediaManagementPrompt
+import org.fossify.gallery.extensions.isFileInSpace
 import org.fossify.gallery.extensions.isThisOrParentFolderHidden
 import org.fossify.gallery.extensions.loadImage
 import org.fossify.gallery.extensions.mediaDB
@@ -263,8 +264,11 @@ class DirectoryAdapter(
             findItem(R.id.cab_add_to_space)?.isVisible =
                 !isPickIntent && listener != null && config.getSpaces().isNotEmpty() &&
                     ((hasDirs && !hasMedia && getAddableSelectedPaths(selectedPaths).isNotEmpty()) || (!hasDirs && hasMedia))
+            // media listed inside an album are not files of the space, so there is nothing to remove for them
+            val activeSpace = config.getActiveSpace()
             findItem(R.id.cab_remove_from_space)?.isVisible =
-                !config.isHomeSpaceActive() && listener != null
+                !config.isHomeSpaceActive() && listener != null &&
+                    (hasDirs || (activeSpace != null && selectedMedia.any { it.path.isFileInSpace(activeSpace) }))
 
             if (hasMedia) {
                 findItem(R.id.cab_hide).isVisible = false
