@@ -708,12 +708,17 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             binding.mainMenu.closeSearch()
             return true
         }
-        if (config.getSpaceGroupDirectSubfolders(if (mIsPickDestinationIntent) config.getActiveSpace() else null) && mCurrentPathPrefix.isNotEmpty()) {
-            mOpenedSubfolders.removeAt(mOpenedSubfolders.lastIndex)
-            mCurrentPathPrefix = mOpenedSubfolders.last()
+        if (mCurrentPathPrefix.isNotEmpty() || mOpenedSubfolders.size > 1) {
+            if (mOpenedSubfolders.size > 1) {
+                mOpenedSubfolders.removeAt(mOpenedSubfolders.lastIndex)
+                mCurrentPathPrefix = mOpenedSubfolders.last()
+            } else {
+                mOpenedSubfolders = arrayListOf("")
+                mCurrentPathPrefix = ""
+            }
             mPendingMainScrollRestore = null
             updateDestinationUi()
-            saveMainActivityBrowsingState()
+            saveMainActivityBrowsingState(mainScrollPosition = null)
             setupAdapter(mDirs)
             return true
         }
@@ -2161,23 +2166,24 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
     }
 
-    private fun saveMainActivityBrowsingState() {
+    private fun saveMainActivityBrowsingState(
+        mainScrollPosition: ScrollPositionState? = currentMainScrollPosition()
+    ) {
         if (mIsThirdPartyIntent || mIsPickDestinationIntent) {
             return
         }
-        val currentScroll = currentMainScrollPosition()
         if (config.rememberLastDirectory) {
             config.lastOpenedDirectory = ""
             config.lastDirectoryScrollPosition = null
             config.saveLastOpenedSubfolders(mOpenedSubfolders)
-            config.lastMainScrollPosition = currentScroll
+            config.lastMainScrollPosition = mainScrollPosition
         }
         if (config.rememberSpaceDirectory && isExistingSpaceId(mDisplayedSpaceId)) {
             config.saveSpaceBrowsingState(
                 spaceId = mDisplayedSpaceId,
                 openedDirectory = "",
                 openedSubfolders = mOpenedSubfolders,
-                mainScrollPosition = currentScroll
+                mainScrollPosition = mainScrollPosition
             )
         }
     }
