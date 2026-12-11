@@ -2281,8 +2281,10 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         pathPrefix: String = mCurrentPathPrefix,
         activeSpace: Space? = config.getActiveSpace()
     ): Boolean {
-        // a locked album keeps its tile, so its media are still only reachable after unlocking it
+        // a locked album keeps its tile, so its media are still only reachable after unlocking it;
+        // multi-pick requests also keep the tile to open MediaActivity, since DirectoryAdapter lacks selection confirmation
         return !mIsPickDestinationIntent &&
+            !mAllowPickingMultiple &&
             pathPrefix.isNotEmpty() &&
             config.getSpaceGroupDirectSubfolders(activeSpace) &&
             !config.getFolderIncludeSubfolders(pathPrefix) &&
