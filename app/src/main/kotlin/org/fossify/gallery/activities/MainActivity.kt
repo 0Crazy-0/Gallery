@@ -2409,8 +2409,12 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         spaceMediaToShow: List<Medium>? = null
     ) {
         val activeSpace = config.getActiveSpace()
-        val resolvedSpaceMedia = spaceMediaToShow ?: getSpaceMediaToShow(activeSpace)
-        val isEmpty = dirs.isEmpty() && (mCurrentPathPrefix.isNotEmpty() || resolvedSpaceMedia.isEmpty())
+        val resolvedSpaceMedia = spaceMediaToShow ?: if (shouldShowFolderMediaLoose(mCurrentPathPrefix, activeSpace)) {
+            getFolderMediaToShow(mCurrentPathPrefix, activeSpace)
+        } else {
+            getSpaceMediaToShow(activeSpace)
+        }
+        val isEmpty = dirs.isEmpty() && resolvedSpaceMedia.isEmpty()
         binding.directoriesEmptyPlaceholder.beVisibleIf(isEmpty && mLoadedInitialPhotos)
         binding.directoriesEmptyPlaceholder2.beVisibleIf(isEmpty && mLoadedInitialPhotos)
 
