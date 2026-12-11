@@ -329,6 +329,10 @@ fun BaseSimpleActivity.performCopyMoveTo(
         return
     }
 
+    if (this is SimpleActivity) {
+        clearDeferredMovedFilesSpaceCleanup()
+    }
+
     val source = itemsToTransfer[0].getParentPath()
     handleSAFDialog(source) { granted ->
         if (granted) {
@@ -346,11 +350,14 @@ fun BaseSimpleActivity.removeMovedFilesFromSpace(
         return
     }
 
-    val movedSpaceMediaPaths = spaceMediaPaths.filter {
+    val (movedSpaceMediaPaths, remainingSpaceMediaPaths) = spaceMediaPaths.partition {
         !getDoesFilePathExist(it, config.OTGPath)
     }
     if (movedSpaceMediaPaths.isNotEmpty()) {
         config.removeFilesFromSpace(spaceId, movedSpaceMediaPaths)
+    }
+    if (this is SimpleActivity && remainingSpaceMediaPaths.isNotEmpty() && isRPlus()) {
+        deferMovedFilesSpaceCleanup(spaceId, remainingSpaceMediaPaths)
     }
 }
 
