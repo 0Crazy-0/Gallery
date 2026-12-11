@@ -12,6 +12,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.RelativeLayout
+import android.widget.Toast
 import androidx.appcompat.content.res.AppCompatResources
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.RecyclerView
@@ -35,6 +36,7 @@ import org.fossify.commons.extensions.containsNoMedia
 import org.fossify.commons.extensions.convertToBitmap
 import org.fossify.commons.extensions.doesThisOrParentHaveNoMedia
 import org.fossify.commons.extensions.getContrastColor
+import org.fossify.commons.extensions.getDoesFilePathExist
 import org.fossify.commons.extensions.getFilenameFromPath
 import org.fossify.commons.extensions.getFormattedDuration
 import org.fossify.commons.extensions.getOTGPublicPath
@@ -55,6 +57,7 @@ import org.fossify.commons.extensions.isSvg
 import org.fossify.commons.extensions.isVideoFast
 import org.fossify.commons.extensions.isVisible
 import org.fossify.commons.extensions.needsStupidWritePermissions
+import org.fossify.commons.extensions.recycleBinPath
 import org.fossify.commons.extensions.rescanPaths
 import org.fossify.commons.extensions.showErrorToast
 import org.fossify.commons.extensions.toast
@@ -91,12 +94,15 @@ import org.fossify.gallery.extensions.emptyTheRecycleBin
 import org.fossify.gallery.extensions.favoritesDB
 import org.fossify.gallery.extensions.fixDateTaken
 import org.fossify.gallery.extensions.getShortcutImage
+import org.fossify.gallery.extensions.handleMediaManagementPrompt
 import org.fossify.gallery.extensions.isThisOrParentFolderHidden
 import org.fossify.gallery.extensions.loadImage
 import org.fossify.gallery.extensions.mediaDB
 import org.fossify.gallery.extensions.removeNoMedia
+import org.fossify.gallery.extensions.rescanFolderMedia
 import org.fossify.gallery.extensions.showRecycleBinEmptyingDialog
 import org.fossify.gallery.extensions.tryCopyMoveFilesTo
+import org.fossify.gallery.extensions.updateFavoritePaths
 import org.fossify.gallery.helpers.DIRECTORY
 import org.fossify.gallery.helpers.FOLDER_MEDIA_CNT_BRACKETS
 import org.fossify.gallery.helpers.FOLDER_MEDIA_CNT_LINE
@@ -247,9 +253,10 @@ class DirectoryAdapter(
             findItem(R.id.cab_empty_recycle_bin).isVisible = !hasMedia && isOneItemSelected && selectedPaths.first() == RECYCLE_BIN
             findItem(R.id.cab_empty_disable_recycle_bin).isVisible = !hasMedia && isOneItemSelected && selectedPaths.first() == RECYCLE_BIN
 
+            val allMediaInRecycleBin = !hasDirs && selectedMedia.all { it.path.startsWith(activity.recycleBinPath) }
             findItem(R.id.cab_create_shortcut).isVisible = !hasMedia && isOneItemSelected
-            findItem(R.id.cab_copy_to).isVisible = !hasMedia
-            findItem(R.id.cab_move_to).isVisible = !hasMedia
+            findItem(R.id.cab_copy_to).isVisible = true
+            findItem(R.id.cab_move_to).isVisible = !allMediaInRecycleBin
             findItem(R.id.cab_exclude).isVisible = !hasMedia
             findItem(R.id.cab_change_order).isVisible = !hasMedia
 
@@ -765,24 +772,39 @@ class DirectoryAdapter(
     }
 
     private fun copyFilesTo() {
-        handleLockedFolderOpeningForFolders(getSelectedPaths()) {
-            copyMoveTo(it, true)
-        }
+        startCopyMove(isCopyOperation = true)
     }
 
     private fun moveFilesTo() {
         activity.handleDeletePasswordProtection {
-            handleLockedFolderOpeningForFolders(getSelectedPaths()) {
-                copyMoveTo(it, false)
-            }
+            startCopyMove(isCopyOperation = false)
         }
     }
 
-    private fun copyMoveTo(selectedPaths: Collection<String>, isCopyOperation: Boolean) {
-        val paths = ArrayList<String>()
+    private fun startCopyMove(isCopyOperation: Boolean) {
+        val selectedMedia = getSelectedMediaItems()
+        val selectedFolders = getSelectedPaths()
+        val proceed = {
+            handleLockedFolderOpeningForFolders(selectedFolders) { unlockedFolders ->
+                copyMoveTo(unlockedFolders, selectedMedia, isCopyOperation)
+            }
+        }
+        if (selectedMedia.isNotEmpty()) {
+            activity.handleMediaManagementPrompt(proceed)
+        } else {
+            proceed()
+        }
+    }
+
+    private fun copyMoveTo(
+        selectedFolders: Collection<String>,
+        selectedMedia: List<Medium>,
+        isCopyOperation: Boolean
+    ) {
+        val paths = LinkedHashSet<String>()
         val showHidden = config.shouldShowHidden
-        selectedPaths.forEach { folderPath ->
-            val filter = config.filterMedia
+        val filter = config.filterMedia
+        selectedFolders.forEach { folderPath ->
             File(folderPath).listFiles()?.filter { file ->
                 !File(file.absolutePath).isDirectory &&
                     file.absolutePath.isMediaFile() && (showHidden || !file.name.startsWith('.')) &&
@@ -793,15 +815,50 @@ class DirectoryAdapter(
                         (file.isSvg() && filter and TYPE_SVGS != 0))
             }?.mapTo(paths) { file -> file.absolutePath }
         }
+        selectedMedia.mapTo(paths) { it.path }
 
-        val fileDirItems = paths.map { FileDirItem(it, it.getFilenameFromPath()) } as ArrayList<FileDirItem>
-        activity.tryCopyMoveFilesTo(fileDirItems, isCopyOperation) { destinationPath ->
+        val recycleBinPath = activity.recycleBinPath
+        val fileDirItems = paths.asSequence()
+            .filter { isCopyOperation || !it.startsWith(recycleBinPath) }
+            .map { FileDirItem(it, it.getFilenameFromPath()) }
+            .toMutableList() as ArrayList
+
+        if (!isCopyOperation && paths.any { it.startsWith(recycleBinPath) }) {
+            activity.toast(org.fossify.commons.R.string.moving_recycle_bin_items_disabled, Toast.LENGTH_LONG)
+        }
+
+        if (fileDirItems.isEmpty()) {
+            return
+        }
+
+        val activeSpaceId = config.getActiveSpace()?.id
+        activity.tryCopyMoveFilesTo(
+            fileDirItems,
+            isCopyOperation,
+            originatingSpaceId = activeSpaceId,
+            originatingSpaceMediaPaths = selectedMedia.map { it.path }
+        ) { destinationPath ->
+            config.tempFolderPath = ""
+            activity.applicationContext.rescanFolderMedia(destinationPath)
+            fileDirItems.map { it.getParentPath() }.distinct().forEach { sourcePath ->
+                activity.applicationContext.rescanFolderMedia(sourcePath)
+            }
+
             val newPaths = fileDirItems.map { "$destinationPath/${it.name}" }.toMutableList() as ArrayList<String>
             activity.rescanPaths(newPaths) {
                 activity.fixDateTaken(newPaths, false)
             }
 
-            config.tempFolderPath = ""
+            if (!isCopyOperation) {
+                val movedItems = fileDirItems.filterTo(ArrayList()) {
+                    !activity.getDoesFilePathExist(it.path, config.OTGPath)
+                }
+                if (movedItems.isNotEmpty()) {
+                    // Keep Both renamed destination paths cannot be resolved without changes in org.fossify:commons.
+                    activity.updateFavoritePaths(movedItems, destinationPath)
+                }
+            }
+
             listener?.refreshItems()
             finishActMode()
         }

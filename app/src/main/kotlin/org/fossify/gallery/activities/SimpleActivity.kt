@@ -21,6 +21,7 @@ import org.fossify.gallery.extensions.addPathToDB
 import org.fossify.gallery.extensions.config
 import org.fossify.gallery.extensions.fixDateTaken
 import org.fossify.gallery.extensions.performCopyMoveTo
+import org.fossify.gallery.extensions.removeMovedFilesFromSpace
 import org.fossify.gallery.extensions.rescanFolderMedia
 import org.fossify.gallery.extensions.updateDirectoryPath
 import org.fossify.gallery.extensions.updateFavoritePaths
@@ -35,21 +36,36 @@ open class SimpleActivity : BaseSimpleActivity() {
     companion object {
         private const val SAVED_PENDING_COPY_MOVE_PATHS = "saved_pending_copy_move_paths"
         private const val SAVED_PENDING_COPY_MOVE_IS_COPY = "saved_pending_copy_move_is_copy"
+        private const val SAVED_PENDING_COPY_MOVE_ORIGINATING_SPACE_ID = "saved_pending_copy_move_originating_space_id"
+        private const val SAVED_PENDING_COPY_MOVE_ORIGINATING_SPACE_MEDIA_PATHS =
+            "saved_pending_copy_move_originating_space_media_paths"
+        private const val SAVED_PENDING_SPACE_MOVE_CLEANUP_SPACE_ID = "saved_pending_space_move_cleanup_space_id"
+        private const val SAVED_PENDING_SPACE_MOVE_CLEANUP_PATHS = "saved_pending_space_move_cleanup_paths"
+        // Matches BaseSimpleActivity.DELETE_FILE_SDK_30_HANDLER used by deleteSDK30Uris.
+        private const val DELETE_FILE_SDK_30_REQUEST_CODE = 300
     }
 
     private var dialog: AlertDialog? = null
     private var pendingCopyMoveDestinationCallback: ((String) -> Unit)? = null
     private var pendingCopyMovePaths: ArrayList<String>? = null
     private var pendingCopyMoveIsCopy = false
+    private var pendingCopyMoveOriginatingSpaceId: String? = null
+    private var pendingCopyMoveOriginatingSpaceMediaPaths: ArrayList<String>? = null
+    private var pendingSpaceMoveCleanupSpaceId: String? = null
+    private var pendingSpaceMoveCleanupPaths: ArrayList<String>? = null
     private val copyMoveDestinationLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
         val callback = pendingCopyMoveDestinationCallback
         val pendingPaths = pendingCopyMovePaths
         val isCopyOperation = pendingCopyMoveIsCopy
+        val originatingSpaceId = pendingCopyMoveOriginatingSpaceId
+        val originatingSpaceMediaPaths = pendingCopyMoveOriginatingSpaceMediaPaths
         pendingCopyMoveDestinationCallback = null
         pendingCopyMovePaths = null
         pendingCopyMoveIsCopy = false
+        pendingCopyMoveOriginatingSpaceId = null
+        pendingCopyMoveOriginatingSpaceMediaPaths = null
 
         if (result.resultCode == RESULT_OK) {
             val destination = result.data?.getStringExtra(PICKED_DESTINATION_PATH).orEmpty()
@@ -61,6 +77,7 @@ open class SimpleActivity : BaseSimpleActivity() {
                         FileDirItem(it, it.getFilenameFromPath())
                     }
                     performCopyMoveTo(fileDirItems, destination, isCopyOperation) { destinationPath ->
+                        removeMovedFilesFromSpace(originatingSpaceId, originatingSpaceMediaPaths.orEmpty(), isCopyOperation)
                         onCopyMoveCompleted(fileDirItems, destinationPath, isCopyOperation)
                     }
                 }
@@ -72,6 +89,11 @@ open class SimpleActivity : BaseSimpleActivity() {
         super.onCreate(savedInstanceState)
         pendingCopyMovePaths = savedInstanceState?.getStringArrayList(SAVED_PENDING_COPY_MOVE_PATHS)
         pendingCopyMoveIsCopy = savedInstanceState?.getBoolean(SAVED_PENDING_COPY_MOVE_IS_COPY, false) ?: false
+        pendingCopyMoveOriginatingSpaceId = savedInstanceState?.getString(SAVED_PENDING_COPY_MOVE_ORIGINATING_SPACE_ID)
+        pendingCopyMoveOriginatingSpaceMediaPaths =
+            savedInstanceState?.getStringArrayList(SAVED_PENDING_COPY_MOVE_ORIGINATING_SPACE_MEDIA_PATHS)
+        pendingSpaceMoveCleanupSpaceId = savedInstanceState?.getString(SAVED_PENDING_SPACE_MOVE_CLEANUP_SPACE_ID)
+        pendingSpaceMoveCleanupPaths = savedInstanceState?.getStringArrayList(SAVED_PENDING_SPACE_MOVE_CLEANUP_PATHS)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -79,18 +101,61 @@ open class SimpleActivity : BaseSimpleActivity() {
         pendingCopyMovePaths?.let { paths ->
             outState.putStringArrayList(SAVED_PENDING_COPY_MOVE_PATHS, paths)
             outState.putBoolean(SAVED_PENDING_COPY_MOVE_IS_COPY, pendingCopyMoveIsCopy)
+            pendingCopyMoveOriginatingSpaceId?.let {
+                outState.putString(SAVED_PENDING_COPY_MOVE_ORIGINATING_SPACE_ID, it)
+            }
+            pendingCopyMoveOriginatingSpaceMediaPaths?.let {
+                outState.putStringArrayList(SAVED_PENDING_COPY_MOVE_ORIGINATING_SPACE_MEDIA_PATHS, it)
+            }
         }
+        pendingSpaceMoveCleanupSpaceId?.let { spaceId ->
+            pendingSpaceMoveCleanupPaths?.let { paths ->
+                outState.putString(SAVED_PENDING_SPACE_MOVE_CLEANUP_SPACE_ID, spaceId)
+                outState.putStringArrayList(SAVED_PENDING_SPACE_MOVE_CLEANUP_PATHS, paths)
+            }
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, resultData: Intent?) {
+        super.onActivityResult(requestCode, resultCode, resultData)
+        if (requestCode == DELETE_FILE_SDK_30_REQUEST_CODE) {
+            val spaceId = pendingSpaceMoveCleanupSpaceId
+            val pendingPaths = pendingSpaceMoveCleanupPaths
+            clearDeferredMovedFilesSpaceCleanup()
+            if (resultCode == RESULT_OK && !spaceId.isNullOrEmpty() && !pendingPaths.isNullOrEmpty()) {
+                val deletedPaths = pendingPaths.filter {
+                    !getDoesFilePathExist(it, config.OTGPath)
+                }
+                if (deletedPaths.isNotEmpty()) {
+                    config.removeFilesFromSpace(spaceId, deletedPaths)
+                }
+            }
+        }
+    }
+
+    fun deferMovedFilesSpaceCleanup(spaceId: String, spaceMediaPaths: Collection<String>) {
+        pendingSpaceMoveCleanupSpaceId = spaceId
+        pendingSpaceMoveCleanupPaths = ArrayList(spaceMediaPaths)
+    }
+
+    fun clearDeferredMovedFilesSpaceCleanup() {
+        pendingSpaceMoveCleanupSpaceId = null
+        pendingSpaceMoveCleanupPaths = null
     }
 
     fun pickCopyMoveDestination(
         fileDirItems: ArrayList<FileDirItem>,
         isCopyOperation: Boolean,
+        originatingSpaceId: String? = null,
+        originatingSpaceMediaPaths: Collection<String> = emptyList(),
         callback: (destinationPath: String) -> Unit
     ) {
         val sourcePath = fileDirItems.firstOrNull()?.getParentPath().orEmpty()
         pendingCopyMoveDestinationCallback = callback
         pendingCopyMovePaths = fileDirItems.mapTo(ArrayList()) { it.path }
         pendingCopyMoveIsCopy = isCopyOperation
+        pendingCopyMoveOriginatingSpaceId = originatingSpaceId
+        pendingCopyMoveOriginatingSpaceMediaPaths = ArrayList(originatingSpaceMediaPaths)
         Intent(this, MainActivity::class.java).apply {
             putExtra(IS_PICK_DESTINATION_INTENT, true)
             putExtra(DESTINATION_SOURCE_PATH, sourcePath)
