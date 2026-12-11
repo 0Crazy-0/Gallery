@@ -1112,6 +1112,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
     private fun showFilterMediaDialog() {
         FilterMediaDialog(this) {
+            clearFolderMedia()
             invalidateDirectoryFetch()
             binding.directoriesRefreshLayout.isRefreshing = true
             binding.directoriesGrid.adapter = null
@@ -1182,6 +1183,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         mLoadedInitialPhotos = false
         mLoadedSpaceMedia = false
         config.temporarilyShowHidden = show
+        clearFolderMedia()
         invalidateDirectoryFetch()
         binding.directoriesGrid.adapter = null
         getDirectories()
@@ -2283,7 +2285,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             !config.isFolderProtected(pathPrefix)
     }
 
-    private fun getFolderMediaKey(path: String, activeSpace: Space?) = "${activeSpace?.id.orEmpty()}|$path"
+    private fun getFolderMediaKey(path: String, activeSpace: Space?) =
+        "${activeSpace?.id.orEmpty()}|${config.shouldShowHidden}|${config.filterMedia}|$path"
 
     private fun getFolderMediaToShow(path: String, activeSpace: Space?): ArrayList<Medium> {
         return if (mFolderMediaKey == getFolderMediaKey(path, activeSpace)) {
@@ -2312,20 +2315,23 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         val getImagesOnly = getImages && !getVideos
         val getVideosOnly = getVideos && !getImages
         val activeSpace = config.getActiveSpace()
-        mFolderMediaRequestedKey = getFolderMediaKey(path, activeSpace)
+        val requestedKey = getFolderMediaKey(path, activeSpace)
+        mFolderMediaRequestedKey = requestedKey
 
         fun applyFolderMedia(items: Collection<Any>) {
+            val currentSpace = config.getActiveSpace()
             if (
                 isDestroyed ||
                 token != mFolderMediaFetchToken.get() ||
                 mCurrentPathPrefix != path ||
-                !shouldShowFolderMediaLoose(path, activeSpace)
+                !shouldShowFolderMediaLoose(path, currentSpace) ||
+                requestedKey != getFolderMediaKey(path, currentSpace)
             ) {
                 return
             }
 
             mFolderMedia = items.filterIsInstance<Medium>().toCollection(ArrayList())
-            mFolderMediaKey = getFolderMediaKey(path, activeSpace)
+            mFolderMediaKey = requestedKey
             setupAdapter(ArrayList(mDirs))
         }
 
