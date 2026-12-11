@@ -93,12 +93,13 @@ import org.fossify.gallery.extensions.emptyAndDisableTheRecycleBin
 import org.fossify.gallery.extensions.emptyTheRecycleBin
 import org.fossify.gallery.extensions.favoritesDB
 import org.fossify.gallery.extensions.fixDateTaken
+import org.fossify.gallery.extensions.getDistinctPath
 import org.fossify.gallery.extensions.getShortcutImage
 import org.fossify.gallery.extensions.handleMediaManagementPrompt
-import org.fossify.gallery.extensions.isFileInSpace
 import org.fossify.gallery.extensions.isThisOrParentFolderHidden
 import org.fossify.gallery.extensions.loadImage
 import org.fossify.gallery.extensions.mediaDB
+import org.fossify.gallery.extensions.normalizeSpacePath
 import org.fossify.gallery.extensions.removeNoMedia
 import org.fossify.gallery.extensions.rescanFolderMedia
 import org.fossify.gallery.extensions.showRecycleBinEmptyingDialog
@@ -265,10 +266,31 @@ class DirectoryAdapter(
                 !isPickIntent && listener != null && config.getSpaces().isNotEmpty() &&
                     ((hasDirs && !hasMedia && getAddableSelectedPaths(selectedPaths).isNotEmpty()) || (!hasDirs && hasMedia))
             // media listed inside an album are not files of the space, so there is nothing to remove for them
-            val activeSpace = config.getActiveSpace()
+            val isRemoveFromSpaceAllowed = !config.isHomeSpaceActive() && listener != null
+            val hasRemovableSpaceMedia = if (isRemoveFromSpaceAllowed && !hasDirs && hasMedia) {
+                val spaceFiles = config.getActiveSpace()?.files
+                if (spaceFiles.isNullOrEmpty()) {
+                    false
+                } else {
+                    val normalizedSpaceFiles = HashSet<String>(spaceFiles.size)
+                    val distinctSpaceFiles = HashSet<String>(spaceFiles.size)
+                    spaceFiles.forEach { filePath ->
+                        normalizedSpaceFiles.add(filePath.normalizeSpacePath().lowercase())
+                        distinctSpaceFiles.add(filePath.getDistinctPath().normalizeSpacePath().lowercase())
+                    }
+                    selectedMedia.any { medium ->
+                        val path = medium.path
+                        path.isNotEmpty() && (
+                            path.normalizeSpacePath().lowercase() in normalizedSpaceFiles ||
+                                path.getDistinctPath().normalizeSpacePath().lowercase() in distinctSpaceFiles
+                        )
+                    }
+                }
+            } else {
+                false
+            }
             findItem(R.id.cab_remove_from_space)?.isVisible =
-                !config.isHomeSpaceActive() && listener != null &&
-                    (hasDirs || (activeSpace != null && selectedMedia.any { it.path.isFileInSpace(activeSpace) }))
+                isRemoveFromSpaceAllowed && (hasDirs || hasRemovableSpaceMedia)
 
             if (hasMedia) {
                 findItem(R.id.cab_hide).isVisible = false
