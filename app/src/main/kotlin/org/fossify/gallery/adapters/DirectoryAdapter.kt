@@ -832,7 +832,12 @@ class DirectoryAdapter(
         }
 
         val activeSpaceId = config.getActiveSpace()?.id
-        activity.tryCopyMoveFilesTo(fileDirItems, isCopyOperation) { destinationPath ->
+        activity.tryCopyMoveFilesTo(
+            fileDirItems,
+            isCopyOperation,
+            originatingSpaceId = activeSpaceId,
+            originatingSpaceMediaPaths = selectedMedia.map { it.path }
+        ) { destinationPath ->
             config.tempFolderPath = ""
             activity.applicationContext.rescanFolderMedia(destinationPath)
             fileDirItems.map { it.getParentPath() }.distinct().forEach { sourcePath ->
@@ -851,14 +856,6 @@ class DirectoryAdapter(
                 if (movedItems.isNotEmpty()) {
                     // Keep Both renamed destination paths cannot be resolved without changes in org.fossify:commons.
                     activity.updateFavoritePaths(movedItems, destinationPath)
-                }
-                if (activeSpaceId != null && selectedMedia.isNotEmpty()) {
-                    val movedSpaceMediaPaths = selectedMedia.map { it.path }.filter {
-                        !activity.getDoesFilePathExist(it, config.OTGPath)
-                    }
-                    if (movedSpaceMediaPaths.isNotEmpty()) {
-                        config.removeFilesFromSpace(activeSpaceId, movedSpaceMediaPaths)
-                    }
                 }
             }
 

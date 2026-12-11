@@ -328,7 +328,30 @@ fun BaseSimpleActivity.performCopyMoveTo(
     }
 }
 
-fun BaseSimpleActivity.tryCopyMoveFilesTo(fileDirItems: ArrayList<FileDirItem>, isCopyOperation: Boolean, callback: (destinationPath: String) -> Unit) {
+fun BaseSimpleActivity.removeMovedFilesFromSpace(
+    spaceId: String?,
+    spaceMediaPaths: Collection<String>,
+    isCopyOperation: Boolean
+) {
+    if (isCopyOperation || spaceId.isNullOrEmpty() || spaceMediaPaths.isEmpty()) {
+        return
+    }
+
+    val movedSpaceMediaPaths = spaceMediaPaths.filter {
+        !getDoesFilePathExist(it, config.OTGPath)
+    }
+    if (movedSpaceMediaPaths.isNotEmpty()) {
+        config.removeFilesFromSpace(spaceId, movedSpaceMediaPaths)
+    }
+}
+
+fun BaseSimpleActivity.tryCopyMoveFilesTo(
+    fileDirItems: ArrayList<FileDirItem>,
+    isCopyOperation: Boolean,
+    originatingSpaceId: String? = null,
+    originatingSpaceMediaPaths: Collection<String> = emptyList(),
+    callback: (destinationPath: String) -> Unit
+) {
     if (fileDirItems.isEmpty()) {
         toast(org.fossify.commons.R.string.unknown_error_occurred)
         return
@@ -336,11 +359,14 @@ fun BaseSimpleActivity.tryCopyMoveFilesTo(fileDirItems: ArrayList<FileDirItem>, 
 
     val source = fileDirItems[0].getParentPath()
     val handleDestination: (String) -> Unit = { destination ->
-        performCopyMoveTo(fileDirItems, destination, isCopyOperation, callback)
+        performCopyMoveTo(fileDirItems, destination, isCopyOperation) { destinationPath ->
+            removeMovedFilesFromSpace(originatingSpaceId, originatingSpaceMediaPaths, isCopyOperation)
+            callback(destinationPath)
+        }
     }
 
     if (this is SimpleActivity) {
-        pickCopyMoveDestination(fileDirItems, isCopyOperation, handleDestination)
+        pickCopyMoveDestination(fileDirItems, isCopyOperation, originatingSpaceId, originatingSpaceMediaPaths, handleDestination)
     } else {
         PickDirectoryDialog(this, source, true, false, true, false, handleDestination)
     }
