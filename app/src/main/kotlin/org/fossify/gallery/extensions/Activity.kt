@@ -320,10 +320,19 @@ fun BaseSimpleActivity.performCopyMoveTo(
         return
     }
 
-    val source = fileDirItems[0].getParentPath()
+    val normalizedDestination = destination.trimEnd('/')
+    val itemsToTransfer = fileDirItems.filterTo(ArrayList()) {
+        it.getParentPath().trimEnd('/') != normalizedDestination
+    }
+    if (itemsToTransfer.isEmpty()) {
+        toast(org.fossify.commons.R.string.source_and_destination_same)
+        return
+    }
+
+    val source = itemsToTransfer[0].getParentPath()
     handleSAFDialog(source) { granted ->
         if (granted) {
-            copyMoveFilesTo(fileDirItems, source.trimEnd('/'), destination, isCopyOperation, true, config.shouldShowHidden, callback)
+            copyMoveFilesTo(itemsToTransfer, source.trimEnd('/'), destination, isCopyOperation, true, config.shouldShowHidden, callback)
         }
     }
 }
