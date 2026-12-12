@@ -98,8 +98,8 @@ import org.fossify.gallery.extensions.getShortcutImage
 import org.fossify.gallery.extensions.handleMediaManagementPrompt
 import org.fossify.gallery.extensions.isThisOrParentFolderHidden
 import org.fossify.gallery.extensions.loadImage
-import org.fossify.gallery.extensions.mediaDB
 import org.fossify.gallery.extensions.normalizeSpacePath
+import org.fossify.gallery.extensions.mediaDB
 import org.fossify.gallery.extensions.removeNoMedia
 import org.fossify.gallery.extensions.rescanFolderMedia
 import org.fossify.gallery.extensions.showRecycleBinEmptyingDialog
@@ -461,12 +461,27 @@ class DirectoryAdapter(
                             config.renamePathInSpaces(sourcePath, it)
 
                             // keep tracking the folders created from the app after renaming them
-                            val renamedCreatedFolders = config.appCreatedFolders.filter { path ->
-                                path.equals(sourcePath, true)
-                            }
-                            if (renamedCreatedFolders.isNotEmpty()) {
-                                config.removeAppCreatedFolders(renamedCreatedFolders)
-                                config.addAppCreatedFolder(it)
+                            val oldNormalized = sourcePath.normalizeSpacePath()
+                            val newNormalized = it.normalizeSpacePath()
+                            if (oldNormalized.isNotEmpty() && newNormalized.isNotEmpty() && oldNormalized != newNormalized) {
+                                val renamedCreatedFolders = mutableListOf<String>()
+                                val updatedCreatedFolders = mutableListOf<String>()
+                                config.appCreatedFolders.forEach { path ->
+                                    val normalized = path.normalizeSpacePath()
+                                    val rewritten = when {
+                                        normalized.equals(oldNormalized, true) -> newNormalized
+                                        normalized.startsWith("$oldNormalized/", true) -> newNormalized + normalized.substring(oldNormalized.length)
+                                        else -> null
+                                    }
+                                    if (rewritten != null) {
+                                        renamedCreatedFolders.add(path)
+                                        updatedCreatedFolders.add(rewritten)
+                                    }
+                                }
+                                if (renamedCreatedFolders.isNotEmpty()) {
+                                    config.removeAppCreatedFolders(renamedCreatedFolders)
+                                    updatedCreatedFolders.forEach(config::addAppCreatedFolder)
+                                }
                             }
 
                             firstDir.apply {
