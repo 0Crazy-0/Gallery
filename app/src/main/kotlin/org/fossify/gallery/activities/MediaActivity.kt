@@ -796,17 +796,76 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     }
 
     private fun copyMovePickedMedia(paths: ArrayList<String>, isCopyOperation: Boolean) {
-        val fileDirItems = paths.mapTo(ArrayList()) { FileDirItem(it, it.getFilenameFromPath()) }
-        performCopyMoveTo(fileDirItems, mPath, isCopyOperation) { destinationPath ->
-            onCopyMoveCompleted(fileDirItems, destinationPath, isCopyOperation)
+        if (paths.isEmpty()) {
+            toast(org.fossify.commons.R.string.unknown_error_occurred)
+            return
+        }
+
+        val normalizedDestination = mPath.trimEnd('/')
+        val itemsToTransfer = paths
+            .distinct()
+            .map { FileDirItem(it, it.getFilenameFromPath()) }
+            .filter { it.getParentPath().trimEnd('/') != normalizedDestination }
+        if (itemsToTransfer.isEmpty()) {
+            toast(org.fossify.commons.R.string.source_and_destination_same)
+            return
+        }
+
+        val batches = buildPickedMediaTransferBatches(itemsToTransfer)
+        transferPickedMediaBatches(batches, 0, isCopyOperation)
+    }
+
+    private fun buildPickedMediaTransferBatches(
+        items: List<FileDirItem>
+    ): List<ArrayList<FileDirItem>> {
+        val batches = ArrayList<ArrayList<FileDirItem>>()
+        val batchByParent = HashMap<String, ArrayList<FileDirItem>>()
+        val seenNamesByBatch = HashMap<ArrayList<FileDirItem>, HashSet<String>>()
+
+        for (item in items) {
+            val parentPath = item.getParentPath().trimEnd('/')
+            val normalizedName = item.name.lowercase()
+            val existingBatch = batchByParent[parentPath]
+            if (existingBatch != null && seenNamesByBatch[existingBatch]?.add(normalizedName) == true) {
+                existingBatch.add(item)
+            } else {
+                val newBatch = arrayListOf(item)
+                batches.add(newBatch)
+                if (existingBatch == null) {
+                    batchByParent[parentPath] = newBatch
+                    seenNamesByBatch[newBatch] = hashSetOf(normalizedName)
+                }
+            }
+        }
+        return batches
+    }
+
+    private fun transferPickedMediaBatches(
+        batches: List<ArrayList<FileDirItem>>,
+        index: Int,
+        isCopyOperation: Boolean
+    ) {
+        if (index >= batches.size || isFinishing || isDestroyed) {
+            return
+        }
+
+        val batch = batches[index]
+        performCopyMoveTo(batch, mPath, isCopyOperation) { destinationPath ->
+            onCopyMoveCompleted(batch, destinationPath, isCopyOperation)
 
             // refresh again once the new files were scanned, so they show up in this folder for sure
-            val newPaths = fileDirItems.mapTo(ArrayList()) { "${destinationPath.trimEnd('/')}/${it.name}" }
+            val newPaths = batch.mapTo(ArrayList()) { "${destinationPath.trimEnd('/')}/${it.name}" }
             rescanPaths(newPaths) {
                 runOnUiThread {
                     if (!isFinishing && !isDestroyed) {
                         refreshItems()
                     }
+                }
+            }
+
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    transferPickedMediaBatches(batches, index + 1, isCopyOperation)
                 }
             }
         }
