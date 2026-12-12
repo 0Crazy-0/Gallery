@@ -908,7 +908,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
                 }
             }
 
-            runOnUiThread {
+            Handler(Looper.getMainLooper()).post {
                 if (!isFinishing && !isDestroyed) {
                     transferPickedMediaBatches(batches, index + 1, isCopyOperation, sourceSpaceMemberships)
                 }
