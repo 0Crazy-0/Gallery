@@ -26,7 +26,6 @@ import org.fossify.commons.dialogs.ConfirmationDialog
 import org.fossify.commons.dialogs.FolderLockingNoticeDialog
 import org.fossify.commons.dialogs.PropertiesDialog
 import org.fossify.commons.dialogs.RenameItemDialog
-import org.fossify.commons.dialogs.RenameItemsDialog
 import org.fossify.commons.dialogs.SecurityDialog
 import org.fossify.commons.extensions.applyColorFilter
 import org.fossify.commons.extensions.beGone
@@ -248,7 +247,7 @@ class DirectoryAdapter(
             findItem(R.id.cab_move_to_top).isVisible = !hasMedia && isDragAndDropping
             findItem(R.id.cab_move_to_bottom).isVisible = !hasMedia && isDragAndDropping
 
-            findItem(R.id.cab_rename).isVisible = !hasMedia && !selectedPaths.contains(FAVORITES) && !selectedPaths.contains(RECYCLE_BIN)
+            findItem(R.id.cab_rename).isVisible = !hasMedia && isOneItemSelected && !selectedPaths.contains(FAVORITES) && !selectedPaths.contains(RECYCLE_BIN)
             findItem(R.id.cab_change_cover_image).isVisible = !hasMedia && isOneItemSelected
 
             findItem(R.id.cab_lock).isVisible = !hasMedia && selectedPaths.any { !config.isFolderProtected(it) }
@@ -447,67 +446,64 @@ class DirectoryAdapter(
     }
 
     private fun renameDir() {
-        if (selectedKeys.size == 1) {
-            val firstDir = getFirstSelectedItem() ?: return
-            val sourcePath = firstDir.path
-            val dir = File(sourcePath)
-            if (activity.isAStorageRootFolder(dir.absolutePath)) {
-                activity.toast(org.fossify.commons.R.string.rename_folder_root)
-                return
-            }
+        if (selectedKeys.size != 1) {
+            return
+        }
 
-            activity.handleLockedFolderOpening(sourcePath) { success ->
-                if (success) {
-                    RenameItemDialog(activity, dir.absolutePath) {
-                        activity.runOnUiThread {
-                            config.renamePathInSpaces(sourcePath, it)
+        val firstDir = getFirstSelectedItem() ?: return
+        val sourcePath = firstDir.path
+        val dir = File(sourcePath)
+        if (activity.isAStorageRootFolder(dir.absolutePath)) {
+            activity.toast(org.fossify.commons.R.string.rename_folder_root)
+            return
+        }
 
-                            // keep tracking the folders created from the app after renaming them
-                            val oldNormalized = sourcePath.normalizeSpacePath()
-                            val newNormalized = it.normalizeSpacePath()
-                            if (oldNormalized.isNotEmpty() && newNormalized.isNotEmpty() && oldNormalized != newNormalized) {
-                                val renamedCreatedFolders = mutableListOf<String>()
-                                val updatedCreatedFolders = mutableListOf<String>()
-                                config.appCreatedFolders.forEach { path ->
-                                    val normalized = path.normalizeSpacePath()
-                                    val rewritten = when {
-                                        normalized.equals(oldNormalized, true) -> newNormalized
-                                        normalized.startsWith("$oldNormalized/", true) -> newNormalized + normalized.substring(oldNormalized.length)
-                                        else -> null
-                                    }
-                                    if (rewritten != null) {
-                                        renamedCreatedFolders.add(path)
-                                        updatedCreatedFolders.add(rewritten)
-                                    }
+        activity.handleLockedFolderOpening(sourcePath) { success ->
+            if (success) {
+                RenameItemDialog(activity, dir.absolutePath) {
+                    activity.runOnUiThread {
+                        config.renamePathInSpaces(sourcePath, it)
+
+                        // keep tracking the folders created from the app after renaming them
+                        val oldNormalized = sourcePath.normalizeSpacePath()
+                        val newNormalized = it.normalizeSpacePath()
+                        if (oldNormalized.isNotEmpty() && newNormalized.isNotEmpty() && oldNormalized != newNormalized) {
+                            val renamedCreatedFolders = mutableListOf<String>()
+                            val updatedCreatedFolders = mutableListOf<String>()
+                            config.appCreatedFolders.forEach { path ->
+                                val normalized = path.normalizeSpacePath()
+                                val rewritten = when {
+                                    normalized.equals(oldNormalized, true) -> newNormalized
+                                    normalized.startsWith("$oldNormalized/", true) -> newNormalized + normalized.substring(oldNormalized.length)
+                                    else -> null
                                 }
-                                if (renamedCreatedFolders.isNotEmpty()) {
-                                    config.removeAppCreatedFolders(renamedCreatedFolders)
-                                    updatedCreatedFolders.forEach(config::addAppCreatedFolder)
+                                if (rewritten != null) {
+                                    renamedCreatedFolders.add(path)
+                                    updatedCreatedFolders.add(rewritten)
                                 }
                             }
-
-                            firstDir.apply {
-                                path = it
-                                name = it.getFilenameFromPath()
-                                tmb = File(it, tmb.getFilenameFromPath()).absolutePath
+                            if (renamedCreatedFolders.isNotEmpty()) {
+                                config.removeAppCreatedFolders(renamedCreatedFolders)
+                                updatedCreatedFolders.forEach(config::addAppCreatedFolder)
                             }
-                            updateDirs(dirs)
-                            ensureBackgroundThread {
-                                try {
-                                    activity.directoryDB.updateDirectoryAfterRename(firstDir.tmb, firstDir.name, firstDir.path, sourcePath)
-                                    listener?.refreshItems()
-                                } catch (e: Exception) {
-                                    activity.showErrorToast(e)
-                                }
+                        }
+
+                        firstDir.apply {
+                            path = it
+                            name = it.getFilenameFromPath()
+                            tmb = File(it, tmb.getFilenameFromPath()).absolutePath
+                        }
+                        updateDirs(dirs)
+                        ensureBackgroundThread {
+                            try {
+                                activity.directoryDB.updateDirectoryAfterRename(firstDir.tmb, firstDir.name, firstDir.path, sourcePath)
+                                listener?.refreshItems()
+                            } catch (e: Exception) {
+                                activity.showErrorToast(e)
                             }
                         }
                     }
                 }
-            }
-        } else {
-            val paths = getSelectedPaths().filter { !activity.isAStorageRootFolder(it) && !config.isFolderProtected(it) } as ArrayList<String>
-            RenameItemsDialog(activity, paths) {
-                listener?.refreshItems()
             }
         }
     }

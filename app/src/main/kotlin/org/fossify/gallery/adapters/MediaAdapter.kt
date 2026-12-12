@@ -16,7 +16,6 @@ import com.qtalk.recyclerviewfastscroller.RecyclerViewFastScroller
 import org.fossify.commons.activities.BaseSimpleActivity
 import org.fossify.commons.adapters.MyRecyclerViewAdapter
 import org.fossify.commons.dialogs.PropertiesDialog
-import org.fossify.commons.dialogs.RenameDialog
 import org.fossify.commons.dialogs.RenameItemDialog
 import org.fossify.commons.extensions.applyColorFilter
 import org.fossify.commons.extensions.beGone
@@ -195,7 +194,7 @@ class MediaAdapter(
         val isInRecycleBin = selectedItems.firstOrNull()?.getIsInRecycleBin() == true
         val activeSpace = config.getActiveSpace()
         menu.apply {
-            findItem(R.id.cab_rename).isVisible = !isInRecycleBin
+            findItem(R.id.cab_rename).isVisible = isOneItemSelected && !isInRecycleBin
             findItem(R.id.cab_add_to_favorites).isVisible = !isInRecycleBin
             findItem(R.id.cab_fix_date_taken).isVisible = !isInRecycleBin
             findItem(R.id.cab_move_to).isVisible = !isInRecycleBin
@@ -347,6 +346,10 @@ class MediaAdapter(
     }
 
     private fun renameFile() {
+        if (selectedKeys.size != 1) {
+            return
+        }
+
         val firstPath = getFirstSelectedItemPath() ?: return
 
         val isSDOrOtgRootFolder = activity.isAStorageRootFolder(firstPath.getParentPath()) && !firstPath.startsWith(activity.internalStoragePath)
@@ -356,21 +359,14 @@ class MediaAdapter(
             return
         }
 
-        if (selectedKeys.size == 1) {
-            RenameItemDialog(activity, firstPath) {
-                ensureBackgroundThread {
-                    activity.updateDBMediaPath(firstPath, it)
+        RenameItemDialog(activity, firstPath) {
+            ensureBackgroundThread {
+                activity.updateDBMediaPath(firstPath, it)
 
-                    activity.runOnUiThread {
-                        listener?.refreshItems()
-                        finishActMode()
-                    }
+                activity.runOnUiThread {
+                    listener?.refreshItems()
+                    finishActMode()
                 }
-            }
-        } else {
-            RenameDialog(activity, getSelectedPaths(), true) {
-                listener?.refreshItems()
-                finishActMode()
             }
         }
     }
