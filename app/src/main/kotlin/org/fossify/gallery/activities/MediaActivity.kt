@@ -855,20 +855,20 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     ): List<ArrayList<FileDirItem>> {
         val batches = ArrayList<ArrayList<FileDirItem>>()
         val batchByParent = HashMap<String, ArrayList<FileDirItem>>()
-        val seenNamesByBatch = HashMap<ArrayList<FileDirItem>, HashSet<String>>()
+        val seenNamesByParent = HashMap<String, HashSet<String>>()
 
         for (item in items) {
             val parentPath = item.getParentPath().trimEnd('/')
             val normalizedName = item.name.lowercase()
             val existingBatch = batchByParent[parentPath]
-            if (existingBatch != null && seenNamesByBatch[existingBatch]?.add(normalizedName) == true) {
+            if (existingBatch != null && seenNamesByParent[parentPath]?.add(normalizedName) == true) {
                 existingBatch.add(item)
             } else {
                 val newBatch = arrayListOf(item)
                 batches.add(newBatch)
                 if (existingBatch == null) {
                     batchByParent[parentPath] = newBatch
-                    seenNamesByBatch[newBatch] = hashSetOf(normalizedName)
+                    seenNamesByParent[parentPath] = hashSetOf(normalizedName)
                 }
             }
         }
