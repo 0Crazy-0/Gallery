@@ -347,4 +347,11 @@
     <string name="copy_to_destination">Copiar a…</string>
     <string name="move_to_destination">Mover a…</string>
     <string name="choose_destination_folder">Elige una carpeta de destino</string>
+    <string name="pick_source_title">Selecciona los medios</string>
+    <string name="pick_source_add_media">Agregar medios</string>
+    <string name="pick_source_into_folder">Agregar a %1$s</string>
+    <plurals name="pick_source_action_message">
+        <item quantity="one">¿Qué quieres hacer con el elemento seleccionado?</item>
+        <item quantity="other">¿Qué quieres hacer con los %d elementos seleccionados?</item>
+    </plurals>
 </resources>

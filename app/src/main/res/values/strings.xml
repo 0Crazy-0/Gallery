@@ -370,6 +370,13 @@
     <string name="copy_to_destination">Copy to…</string>
     <string name="move_to_destination">Move to…</string>
     <string name="choose_destination_folder">Choose a destination folder</string>
+    <string name="pick_source_title">Select media</string>
+    <string name="pick_source_add_media">Add media</string>
+    <string name="pick_source_into_folder">Add to %1$s</string>
+    <plurals name="pick_source_action_message">
+        <item quantity="one">What do you want to do with the selected item?</item>
+        <item quantity="other">What do you want to do with the %d selected items?</item>
+    </plurals>
     <!--
         Haven't found some strings? There's more at
         https://github.com/FossifyOrg/Commons/tree/master/commons/src/main/res

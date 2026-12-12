@@ -176,6 +176,8 @@ const val IS_PICK_DESTINATION_INTENT = "is_pick_destination_intent"
 const val DESTINATION_SOURCE_PATH = "destination_source_path"
 const val IS_COPY_OPERATION = "is_copy_operation"
 const val PICKED_DESTINATION_PATH = "picked_destination_path"
+const val IS_PICK_SOURCE_INTENT = "is_pick_source_intent"
+const val PICK_SOURCE_TARGET_PATH = "pick_source_target_path"
 const val IS_VIEW_INTENT = "is_view_intent"
 const val PICKED_PATHS = "picked_paths"
 const val SHOULD_INIT_FRAGMENT = "should_init_fragment"
@@ -189,6 +191,7 @@ const val SPACE_SCROLL_OFFSET = "space_scroll_offset"
 const val ANIMATE_DRAWER_CLOSE_ON_ENTER = "animate_drawer_close_on_enter"
 const val RESULT_OPEN_SUBFOLDERS = 1001
 const val RESULT_RETURN_TO_SPACE_ROOT = 1002
+const val RESULT_PICK_SOURCE_CANCELLED = 1003
 
 // editor
 const val TEMP_FOLDER_NAME = "images"

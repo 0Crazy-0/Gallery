@@ -103,6 +103,7 @@ class MediaAdapter(
     val allowMultiplePicks: Boolean,
     val path: String,
     recyclerView: MyRecyclerView,
+    val isPickSourceMode: Boolean = false,
     itemClick: (Any) -> Unit
 ) : MyRecyclerViewAdapter(activity, recyclerView, itemClick),
     RecyclerViewFastScroller.OnPopupTextUpdate {
@@ -130,11 +131,14 @@ class MediaAdapter(
     var dateFormat = config.dateFormat
     var timeFormat = activity.getTimeFormat()
 
+    // called with the amount of selected media every time the selection changes, only used when picking media for an empty folder
+    var pickSelectionListener: ((selectedCount: Int) -> Unit)? = null
+
     init {
         setupDragListener(true)
     }
 
-    override fun getActionMenuId() = R.menu.cab_media
+    override fun getActionMenuId() = if (isPickSourceMode) R.menu.cab_media_pick else R.menu.cab_media
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
         val binding = if (viewType == ITEM_SECTION) {
@@ -182,6 +186,11 @@ class MediaAdapter(
     }
 
     override fun prepareActionMode(menu: Menu) {
+        if (isPickSourceMode) {
+            pickSelectionListener?.invoke(selectedKeys.size)
+            return
+        }
+
         val selectedItems = getSelectedItems()
         if (selectedItems.isEmpty()) {
             return
@@ -292,7 +301,29 @@ class MediaAdapter(
 
     override fun onActionModeCreated() {}
 
-    override fun onActionModeDestroyed() {}
+    override fun onActionModeDestroyed() {
+        if (isPickSourceMode) {
+            pickSelectionListener?.invoke(0)
+        }
+    }
+
+    /**
+     * Picking media for an empty folder has no long press step: the first tap starts the selection
+     * and the following taps toggle the items, like the regular selection does.
+     */
+    fun startPickSelection(path: String) {
+        val position = media.indexOfFirst { (it as? Medium)?.path == path }
+        if (position == -1) {
+            return
+        }
+
+        if (!actModeCallback.isSelectable) {
+            activity.startActionMode(actModeCallback)
+        }
+        toggleItemSelection(true, position, true)
+    }
+
+    fun getPickedPaths() = getSelectedPaths()
 
     override fun onViewRecycled(holder: ViewHolder) {
         super.onViewRecycled(holder)
