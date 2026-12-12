@@ -49,6 +49,7 @@ import org.fossify.commons.extensions.humanizePath
 import org.fossify.commons.extensions.internalStoragePath
 import org.fossify.commons.extensions.isExternalStorageManager
 import org.fossify.commons.extensions.isGif
+import org.fossify.commons.extensions.isMediaFile
 import org.fossify.commons.extensions.isPathOnOTG
 import org.fossify.commons.extensions.isPathOnSD
 import org.fossify.commons.extensions.isPng
@@ -327,7 +328,7 @@ private fun Context.addParentWithoutMediaFiles(into: ArrayList<Directory>, path:
         val directory = Directory(
             id = newDirId + 1,
             path = path,
-            tmb = subDirs.first().tmb,
+            tmb = subDirs.firstOrNull { it.tmb.isNotEmpty() }?.tmb.orEmpty(),
             name = getFolderNameFromPath(path),
             mediaCnt = subDirs.sumOf { it.mediaCnt },
             modified = lastModified,
@@ -665,28 +666,114 @@ fun Context.loadImage(
     }
 }
 
+fun Context.isAppCreatedFolder(path: String): Boolean {
+    return config.appCreatedFolders.any { it.equals(path, true) }
+}
+
+/**
+ * Folders that have to stay in the folder list even though they have no media files at the moment:
+ * the folder created in this session, the folders created from the app which are still empty,
+ * and every folder that was already shown if the user wants to keep empty folders.
+ */
+fun Context.shouldKeepFolderWithoutMedia(path: String): Boolean {
+    if (path == RECYCLE_BIN || path == FAVORITES) {
+        return false
+    }
+
+    return config.keepEmptyFolders || path == config.tempFolderPath || isAppCreatedFolder(path)
+}
+
+/**
+ * Checks if the folder has no media files directly inside it, no matter the currently active media filters.
+ * If the folder cannot be listed (Android 11+ without the all files access), [fallback] is returned.
+ */
+fun Context.isFolderWithoutMediaFiles(path: String, fallback: Boolean): Boolean {
+    val canListFolders = !isRPlus() || isExternalStorageManager()
+    val children = when {
+        isPathOnOTG(path) -> getOTGFolderChildrenNames(path)
+        canListFolders -> File(path).list()?.asList()
+        else -> null
+    } ?: return fallback
+
+    return children.none { child ->
+        child != null && (child.isMediaFile() || (child.startsWith("img_", true) && File(path, child).isDirectory))
+    }
+}
+
 fun Context.addTempFolderIfNeeded(
     dirs: ArrayList<Directory>,
-    respectActiveSpace: Boolean = false
+    respectActiveSpace: Boolean = false,
+    includeCreatedFolders: Boolean = true
 ): ArrayList<Directory> {
     val tempFolderPath = config.tempFolderPath
     val activeSpace = if (respectActiveSpace) config.getActiveSpace() else null
-    return if (tempFolderPath.isNotEmpty() && (activeSpace == null || tempFolderPath.isPathInSpace(activeSpace))) {
+    val emptyFolderPaths = LinkedHashSet<String>()
+    if (tempFolderPath.isNotEmpty()) {
+        emptyFolderPaths.add(tempFolderPath)
+    }
+
+    if (includeCreatedFolders) {
+        val otgPath = config.OTGPath
+        val createdFolders = config.appCreatedFolders
+        val missingFolders = createdFolders.filter { !getDoesFilePathExist(it, otgPath) }
+        if (missingFolders.isNotEmpty()) {
+            config.removeAppCreatedFolders(missingFolders)
+        }
+
+        val existingFolders = createdFolders.filter { !missingFolders.contains(it) }.sorted()
+        if (existingFolders.isNotEmpty()) {
+            val shouldShowHidden = config.shouldShowHidden
+            val excludedPaths = if (config.temporarilyShowExcluded) HashSet() else config.excludedFolders
+            val includedPaths = config.includedFolders
+            val folderNoMediaStatuses = HashMap<String, Boolean>()
+            getNoMediaFoldersSync().forEach { folder ->
+                folderNoMediaStatuses["$folder/$NOMEDIA"] = true
+            }
+
+            existingFolders.forEach { path ->
+                val isVisible = path.shouldFolderBeVisible(
+                    excludedPaths = excludedPaths,
+                    includedPaths = includedPaths,
+                    showHidden = shouldShowHidden,
+                    folderNoMediaStatuses = folderNoMediaStatuses
+                ) { noMediaPath, hasNoMedia ->
+                    folderNoMediaStatuses[noMediaPath] = hasNoMedia
+                }
+
+                if (isVisible) {
+                    emptyFolderPaths.add(path)
+                }
+            }
+        }
+    }
+
+    val newFolders = emptyFolderPaths.filter { path ->
+        (activeSpace == null || path.isPathInSpace(activeSpace)) && dirs.none { it.path.equals(path, true) }
+    }
+
+    return if (newFolders.isNotEmpty()) {
         val directories = ArrayList<Directory>()
-        val newFolder = Directory(
-            id = null,
-            path = tempFolderPath,
-            tmb = "",
-            name = tempFolderPath.getFilenameFromPath(),
-            mediaCnt = 0,
-            modified = 0,
-            taken = 0,
-            size = 0L,
-            location = getPathLocation(tempFolderPath),
-            types = 0,
-            sortValue = ""
-        )
-        directories.add(newFolder)
+        newFolders.mapTo(directories) { path ->
+            val lastModified = try {
+                File(path).lastModified()
+            } catch (ignored: Exception) {
+                0L
+            }
+
+            Directory(
+                id = null,
+                path = path,
+                tmb = "",
+                name = path.getFilenameFromPath(),
+                mediaCnt = 0,
+                modified = lastModified,
+                taken = lastModified,
+                size = 0L,
+                location = getPathLocation(path),
+                types = 0,
+                sortValue = ""
+            )
+        }
         directories.addAll(dirs)
         directories
     } else {
@@ -868,6 +955,7 @@ fun Context.getCachedDirectories(
     forceShowHidden: Boolean = false,
     forceShowExcluded: Boolean = false,
     respectActiveSpace: Boolean = false,
+    includeEmptyFolders: Boolean = false,
     callback: (ArrayList<Directory>) -> Unit,
 ) {
     ensureBackgroundThread {
@@ -923,11 +1011,19 @@ fun Context.getCachedDirectories(
         } as ArrayList<Directory>
 
         val filterMedia = config.filterMedia
+
+        // folders without media files have no media types, show the ones that were emptied, if it is wanted
+        val showEmptyFolders = includeEmptyFolders && config.keepEmptyFolders && filterMedia != 0
         filteredDirectories = (when {
             getVideosOnly -> filteredDirectories.filter { it.types and TYPE_VIDEOS != 0 }
             getImagesOnly -> filteredDirectories.filter { it.types and TYPE_IMAGES != 0 }
             else -> filteredDirectories.filter {
-                (filterMedia and TYPE_IMAGES != 0 && it.types and TYPE_IMAGES != 0)
+                (showEmptyFolders
+                        && it.types == 0
+                        && !it.areFavorites()
+                        && !it.isRecycleBin()
+                        && isFolderWithoutMediaFiles(it.path, fallback = true))
+                        || (filterMedia and TYPE_IMAGES != 0 && it.types and TYPE_IMAGES != 0)
                         || (filterMedia and TYPE_VIDEOS != 0 && it.types and TYPE_VIDEOS != 0)
                         || (filterMedia and TYPE_GIFS != 0 && it.types and TYPE_GIFS != 0)
                         || (filterMedia and TYPE_RAWS != 0 && it.types and TYPE_RAWS != 0)

@@ -347,6 +347,32 @@ class Config(context: Context) : BaseConfig(context) {
         get() = prefs.getBoolean(DELETE_EMPTY_FOLDERS, false)
         set(deleteEmptyFolders) = prefs.edit().putBoolean(DELETE_EMPTY_FOLDERS, deleteEmptyFolders).apply()
 
+    // keep showing the folders that were already shown by the app, even when they run out of media files
+    var keepEmptyFolders: Boolean
+        get() = prefs.getBoolean(KEEP_EMPTY_FOLDERS, true)
+        set(keepEmptyFolders) = prefs.edit().putBoolean(KEEP_EMPTY_FOLDERS, keepEmptyFolders).apply()
+
+    // delete the folders created from the app, if they are still empty when leaving the app
+    var deleteNewEmptyFoldersOnExit: Boolean
+        get() = prefs.getBoolean(DELETE_NEW_EMPTY_FOLDERS_ON_EXIT, false)
+        set(deleteNewEmptyFoldersOnExit) = prefs.edit().putBoolean(DELETE_NEW_EMPTY_FOLDERS_ON_EXIT, deleteNewEmptyFoldersOnExit).apply()
+
+    // folders created from the app which did not receive any media yet, they are always shown
+    var appCreatedFolders: Set<String>
+        get() = prefs.getStringSet(APP_CREATED_FOLDERS, HashSet())!!
+        set(appCreatedFolders) = prefs.edit().putStringSet(APP_CREATED_FOLDERS, appCreatedFolders).apply()
+
+    fun addAppCreatedFolder(path: String) {
+        appCreatedFolders = HashSet(appCreatedFolders).apply { add(path) }
+    }
+
+    fun removeAppCreatedFolders(paths: Collection<String>) {
+        val current = HashSet(appCreatedFolders)
+        if (current.removeAll(paths.toSet())) {
+            appCreatedFolders = current
+        }
+    }
+
     var keepScreenOn: Boolean
         get() = prefs.getBoolean(KEEP_SCREEN_ON, true)
         set(keepScreenOn) = prefs.edit().putBoolean(KEEP_SCREEN_ON, keepScreenOn).apply()

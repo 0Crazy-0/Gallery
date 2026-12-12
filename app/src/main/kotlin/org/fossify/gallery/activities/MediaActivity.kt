@@ -91,6 +91,7 @@ import org.fossify.gallery.extensions.openRecycleBin
 import org.fossify.gallery.extensions.putScrollPositionExtra
 import org.fossify.gallery.extensions.restoreRecycleBinPaths
 import org.fossify.gallery.extensions.restoreScrollPosition
+import org.fossify.gallery.extensions.shouldKeepFolderWithoutMedia
 import org.fossify.gallery.extensions.showRecycleBinEmptyingDialog
 import org.fossify.gallery.extensions.showRestoreConfirmationDialog
 import org.fossify.gallery.extensions.suppressNextTransition
@@ -1137,6 +1138,15 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     }
 
     private fun isDirEmpty(): Boolean {
+        if (mMedia.isEmpty() && config.filterMedia > 0 && shouldKeepFolderWithoutMedia(mPath)) {
+            // this folder has to stay in the list, show it as empty instead of closing and forgetting it
+            binding.mediaEmptyTextPlaceholder.setText(org.fossify.commons.R.string.no_items_found)
+            binding.mediaEmptyTextPlaceholder.beVisible()
+            binding.mediaEmptyTextPlaceholder2.beGone()
+            binding.mediaFastscroller.beGone()
+            return false
+        }
+
         return if (mMedia.isEmpty() && config.filterMedia > 0) {
             if (mPath != FAVORITES && mPath != RECYCLE_BIN) {
                 deleteDirectoryIfEmpty()
@@ -1175,6 +1185,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     private fun createNewFolder() {
         CreateNewFolderDialog(this, mPath) {
             config.tempFolderPath = it
+            config.addAppCreatedFolder(it)
         }
     }
 
@@ -1524,7 +1535,9 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
 
             if (mMedia.isEmpty()) {
                 deleteDirectoryIfEmpty()
-                deleteDBDirectory()
+                if (!shouldKeepFolderWithoutMedia(mPath)) {
+                    deleteDBDirectory()
+                }
                 clearLastOpenedDirectoryIfNeeded()
                 finish()
             }

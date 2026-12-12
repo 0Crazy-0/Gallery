@@ -123,6 +123,7 @@ import org.fossify.gallery.extensions.handleMediaManagementPrompt
 import org.fossify.gallery.extensions.isDownloadsFolder
 import org.fossify.gallery.extensions.isDirectoryValidForSpace
 import org.fossify.gallery.extensions.isExistingSpaceId
+import org.fossify.gallery.extensions.isFolderWithoutMediaFiles
 import org.fossify.gallery.extensions.isPathInSpace
 import org.fossify.gallery.extensions.launchAbout
 import org.fossify.gallery.extensions.launchGesturePlayer
@@ -135,6 +136,7 @@ import org.fossify.gallery.extensions.openRecycleBin
 import org.fossify.gallery.extensions.putScrollPositionExtra
 import org.fossify.gallery.extensions.removeInvalidDBDirectories
 import org.fossify.gallery.extensions.restoreScrollPosition
+import org.fossify.gallery.extensions.shouldKeepFolderWithoutMedia
 import org.fossify.gallery.extensions.storeDirectoryItems
 import org.fossify.gallery.extensions.suppressNextTransition
 import org.fossify.gallery.extensions.tryDeleteFileDirItem
@@ -915,24 +917,38 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     }
 
     private fun removeTempFolder() {
-        if (config.tempFolderPath.isNotEmpty()) {
-            val newFolder = File(config.tempFolderPath)
-            if (getDoesFilePathExist(newFolder.absolutePath) && newFolder.isDirectory) {
-                if (
-                    newFolder.getProperSize(true) == 0L
-                    && newFolder.getFileCount(true) == 0
-                    && newFolder.list()?.isEmpty() == true
-                ) {
-                    toast(
-                        String.format(
-                            getString(org.fossify.commons.R.string.deleting_folder),
-                            config.tempFolderPath
-                        ), Toast.LENGTH_LONG
-                    )
-                    tryDeleteFileDirItem(newFolder.toFileDirItem(applicationContext), true, true)
-                }
+        if (config.deleteNewEmptyFoldersOnExit) {
+            val foldersToCheck = LinkedHashSet<String>()
+            if (config.tempFolderPath.isNotEmpty()) {
+                foldersToCheck.add(config.tempFolderPath)
             }
-            config.tempFolderPath = ""
+            foldersToCheck.addAll(config.appCreatedFolders)
+
+            foldersToCheck.forEach { deleteFolderIfEmpty(it) }
+
+            // the folders that are not empty are regular folders now
+            config.removeAppCreatedFolders(foldersToCheck)
+        }
+
+        config.tempFolderPath = ""
+    }
+
+    private fun deleteFolderIfEmpty(path: String) {
+        val folder = File(path)
+        if (getDoesFilePathExist(folder.absolutePath) && folder.isDirectory) {
+            if (
+                folder.getProperSize(true) == 0L
+                && folder.getFileCount(true) == 0
+                && folder.list()?.isEmpty() == true
+            ) {
+                toast(
+                    String.format(
+                        getString(org.fossify.commons.R.string.deleting_folder),
+                        path
+                    ), Toast.LENGTH_LONG
+                )
+                tryDeleteFileDirItem(folder.toFileDirItem(applicationContext), true, true)
+            }
         }
     }
 
@@ -1080,13 +1096,20 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         val getImages = mIsPickImageIntent || mIsGetImageContentIntent
         val getVideos = mIsPickVideoIntent || mIsGetVideoContentIntent
 
+        // empty folders are of no use when another app is picking media
+        val includeEmptyFolders = !mIsThirdPartyIntent
         getCachedDirectories(
             getVideosOnly = getVideos && !getImages,
             getImagesOnly = getImages && !getVideos,
-            respectActiveSpace = respectActiveSpace
+            respectActiveSpace = respectActiveSpace,
+            includeEmptyFolders = includeEmptyFolders
         ) {
             gotDirectories(
-                addTempFolderIfNeeded(it, respectActiveSpace = respectActiveSpace),
+                addTempFolderIfNeeded(
+                    dirs = it,
+                    respectActiveSpace = respectActiveSpace,
+                    includeCreatedFolders = includeEmptyFolders
+                ),
                 fetchIdentity
             )
         }
@@ -1446,6 +1469,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         FilePickerDialog(this, internalStoragePath, false, config.shouldShowHidden, false, true) { parentPath ->
             CreateNewFolderDialog(this, parentPath) { newFolderPath ->
                 config.tempFolderPath = newFolderPath
+                config.addAppCreatedFolder(newFolderPath)
                 val fetchIdentity = captureDirectoryFetchIdentity()
                 val respectActiveSpace = true
                 val baseDirs = synchronized(mDirsFetchLock) {
@@ -1792,6 +1816,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         val includedFolders = config.includedFolders
         val noMediaFolders = getNoMediaFoldersSync()
         val tempFolderPath = config.tempFolderPath
+        val createdFolders = config.appCreatedFolders
         val getProperFileSize = config.directorySorting and SORT_BY_SIZE != 0
         val dirPathsToRemove = ArrayList<String>()
         val lastModifieds = mediaFetcher.getLastModifieds()
@@ -1876,12 +1901,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 }
 
                 val visibleMedia = filterMediaBySpace(curMedia, activeSpace)
-                val newDir = if (visibleMedia.isEmpty()) {
-                    if (directory.path != tempFolderPath) {
-                        dirPathsToRemove.add(directory.path)
-                    }
-                    directory
-                } else {
+                val newDir = if (visibleMedia.isNotEmpty()) {
                     createDirectoryFromMedia(
                         path = directory.path,
                         curMedia = visibleMedia,
@@ -1891,6 +1911,19 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                         getProperFileSize = getProperFileSize,
                         noMediaFolders = noMediaFolders
                     )
+                } else if (shouldKeepEmptyDirectory(directory, curMedia, tempFolderPath, createdFolders)) {
+                    // the folder has no media files, but it has to stay in the list
+                    directory.copy(
+                        tmb = "",
+                        mediaCnt = 0,
+                        size = 0L,
+                        types = 0,
+                        subfoldersCount = 0,
+                        subfoldersMediaCount = 0
+                    )
+                } else {
+                    dirPathsToRemove.add(directory.path)
+                    directory
                 }
 
                 // we are looping through the already displayed folders looking for changes, do not do anything if nothing changed
@@ -1910,6 +1943,16 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 }
 
                 setupAdapter(dirs, fetchGeneration = fetchIdentity.generation)
+
+                // a folder created from the app is a regular folder once it has media files
+                val createdFolderPaths = createdFolders.filter { it.equals(directory.path, true) }
+                if (visibleMedia.isNotEmpty() && createdFolderPaths.isNotEmpty()) {
+                    config.removeAppCreatedFolders(createdFolderPaths)
+                    try {
+                        directoryDB.insert(directory)
+                    } catch (ignored: Exception) {
+                    }
+                }
 
                 // update directories and media files in the local db, delete invalid items. Intentionally creating a new thread
                 updateDBDirectory(directory)
@@ -2560,9 +2603,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 val clickedDir = it as Directory
                 val path = clickedDir.path
                 if (config.getFolderIncludeSubfolders(path) || clickedDir.subfoldersCount == 1 || !config.getSpaceGroupDirectSubfolders(config.getActiveSpace())) {
-                    if (path != config.tempFolderPath) {
-                        itemClicked(path)
-                    }
+                    itemClicked(path)
                 } else {
                     mCurrentPathPrefix = path
                     mOpenedSubfolders.add(path)
@@ -2641,6 +2682,35 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         binding.directoriesFastscroller.setScrollVertically(!scrollHorizontally)
     }
 
+    private fun shouldKeepEmptyDirectory(
+        directory: Directory,
+        curMedia: List<Medium>,
+        tempFolderPath: String,
+        createdFolders: Set<String>
+    ): Boolean {
+        val path = directory.path
+        if (path == RECYCLE_BIN || path == FAVORITES) {
+            return false
+        }
+
+        if (path == tempFolderPath || createdFolders.any { it.equals(path, true) }) {
+            return true
+        }
+
+        // the files can be missing because of the active space or media filters, that does not make the folder empty
+        if (!config.keepEmptyFolders || curMedia.isNotEmpty() || config.filterMedia == 0) {
+            return false
+        }
+
+        if (!getDoesFilePathExist(path, config.OTGPath)) {
+            return false
+        }
+
+        // if the folder cannot be listed, trust the media types it had the last time
+        val hadMediaOfShownTypes = directory.types == 0 || directory.types and config.filterMedia != 0
+        return isFolderWithoutMediaFiles(path, fallback = hadMediaOfShownTypes)
+    }
+
     private fun checkInvalidDirectories(
         dirs: ArrayList<Directory>,
         fetchGeneration: Long? = null
@@ -2650,7 +2720,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         dirs.filter { !it.areFavorites() && !it.isRecycleBin() }.forEach {
             if (!getDoesFilePathExist(it.path, otgPath)) {
                 invalidDirs.add(it)
-            } else if (it.path != config.tempFolderPath && (!isRPlus() || isExternalStorageManager())) {
+            } else if (!shouldKeepFolderWithoutMedia(it.path) && (!isRPlus() || isExternalStorageManager())) {
                 // avoid calling file.list() or listfiles() on Android 11+, it became way too slow
                 val children = if (isPathOnOTG(it.path)) {
                     getOTGFolderChildrenNames(it.path)

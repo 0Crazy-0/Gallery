@@ -98,6 +98,8 @@ class SettingsActivity : SimpleActivity() {
         setupAppPasswordProtection()
         setupFileDeletionPasswordProtection()
         setupDeleteEmptyFolders()
+        setupKeepEmptyFolders()
+        setupDeleteNewEmptyFoldersOnExit()
         setupKeepScreenOn()
         setupAllowPhotoGestures()
         setupAllowVideoGestures()
@@ -503,6 +505,22 @@ class SettingsActivity : SimpleActivity() {
         binding.settingsDeleteEmptyFoldersHolder.setOnClickListener {
             binding.settingsDeleteEmptyFolders.toggle()
             config.deleteEmptyFolders = binding.settingsDeleteEmptyFolders.isChecked
+        }
+    }
+
+    private fun setupKeepEmptyFolders() {
+        binding.settingsKeepEmptyFolders.isChecked = config.keepEmptyFolders
+        binding.settingsKeepEmptyFoldersHolder.setOnClickListener {
+            binding.settingsKeepEmptyFolders.toggle()
+            config.keepEmptyFolders = binding.settingsKeepEmptyFolders.isChecked
+        }
+    }
+
+    private fun setupDeleteNewEmptyFoldersOnExit() {
+        binding.settingsDeleteNewEmptyFoldersOnExit.isChecked = config.deleteNewEmptyFoldersOnExit
+        binding.settingsDeleteNewEmptyFoldersOnExitHolder.setOnClickListener {
+            binding.settingsDeleteNewEmptyFoldersOnExit.toggle()
+            config.deleteNewEmptyFoldersOnExit = binding.settingsDeleteNewEmptyFoldersOnExit.isChecked
         }
     }
 
@@ -967,6 +985,8 @@ class SettingsActivity : SimpleActivity() {
                 put(HIDE_EXTENDED_DETAILS, config.hideExtendedDetails)
                 put(EXTENDED_DETAILS, config.extendedDetails)
                 put(DELETE_EMPTY_FOLDERS, config.deleteEmptyFolders)
+                put(KEEP_EMPTY_FOLDERS, config.keepEmptyFolders)
+                put(DELETE_NEW_EMPTY_FOLDERS_ON_EXIT, config.deleteNewEmptyFoldersOnExit)
                 put(KEEP_LAST_MODIFIED, config.keepLastModified)
                 put(SKIP_DELETE_CONFIRMATION, config.skipDeleteConfirmation)
                 put(BOTTOM_ACTIONS, config.bottomActions)
@@ -1117,6 +1137,8 @@ class SettingsActivity : SimpleActivity() {
                 HIDE_EXTENDED_DETAILS -> config.hideExtendedDetails = value.toBoolean()
                 EXTENDED_DETAILS -> config.extendedDetails = value.toInt()
                 DELETE_EMPTY_FOLDERS -> config.deleteEmptyFolders = value.toBoolean()
+                KEEP_EMPTY_FOLDERS -> config.keepEmptyFolders = value.toBoolean()
+                DELETE_NEW_EMPTY_FOLDERS_ON_EXIT -> config.deleteNewEmptyFoldersOnExit = value.toBoolean()
                 KEEP_LAST_MODIFIED -> config.keepLastModified = value.toBoolean()
                 SKIP_DELETE_CONFIRMATION -> config.skipDeleteConfirmation = value.toBoolean()
                 BOTTOM_ACTIONS -> config.bottomActions = value.toBoolean()

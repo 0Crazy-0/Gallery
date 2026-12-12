@@ -458,6 +458,15 @@ class DirectoryAdapter(
                 if (success) {
                     RenameItemDialog(activity, dir.absolutePath) {
                         activity.runOnUiThread {
+                            // keep tracking the folders created from the app after renaming them
+                            val renamedCreatedFolders = config.appCreatedFolders.filter { path ->
+                                path.equals(sourcePath, true)
+                            }
+                            if (renamedCreatedFolders.isNotEmpty()) {
+                                config.removeAppCreatedFolders(renamedCreatedFolders)
+                                config.addAppCreatedFolder(it)
+                            }
+
                             firstDir.apply {
                                 path = it
                                 name = it.getFilenameFromPath()
