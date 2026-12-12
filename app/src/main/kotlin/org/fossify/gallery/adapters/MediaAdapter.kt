@@ -103,6 +103,7 @@ class MediaAdapter(
     val allowMultiplePicks: Boolean,
     val path: String,
     recyclerView: MyRecyclerView,
+    val isPickSourceMode: Boolean = false,
     itemClick: (Any) -> Unit
 ) : MyRecyclerViewAdapter(activity, recyclerView, itemClick),
     RecyclerViewFastScroller.OnPopupTextUpdate {
@@ -129,6 +130,8 @@ class MediaAdapter(
     var sorting = config.getFolderSorting(if (config.showAll) SHOW_ALL else path)
     var dateFormat = config.dateFormat
     var timeFormat = activity.getTimeFormat()
+
+    private var pickedSourcePaths: Set<String> = emptySet()
 
     init {
         setupDragListener(true)
@@ -159,7 +162,7 @@ class MediaAdapter(
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
         val tmbItem = media.getOrNull(position) ?: return
-        val allowLongPress = (!isAGetIntent || allowMultiplePicks) && tmbItem is Medium
+        val allowLongPress = (!isAGetIntent || allowMultiplePicks) && !isPickSourceMode && tmbItem is Medium
         holder.bindView(tmbItem, tmbItem is Medium, allowLongPress) { itemView, adapterPosition ->
             if (tmbItem is Medium) {
                 setupThumbnail(itemView, tmbItem)
@@ -293,6 +296,11 @@ class MediaAdapter(
     override fun onActionModeCreated() {}
 
     override fun onActionModeDestroyed() {}
+
+    fun updatePickedSourcePaths(paths: Set<String>) {
+        pickedSourcePaths = HashSet(paths)
+        notifyDataSetChanged()
+    }
 
     override fun onViewRecycled(holder: ViewHolder) {
         super.onViewRecycled(holder)
@@ -703,7 +711,11 @@ class MediaAdapter(
     }
 
     private fun setupThumbnail(view: View, medium: Medium) {
-        val isSelected = selectedKeys.contains(medium.path.hashCode())
+        val isSelected = if (isPickSourceMode) {
+            pickedSourcePaths.contains(medium.path)
+        } else {
+            selectedKeys.contains(medium.path.hashCode())
+        }
         bindItem(view, medium).apply {
             val padding = if (config.thumbnailSpacing <= 1) {
                 config.thumbnailSpacing

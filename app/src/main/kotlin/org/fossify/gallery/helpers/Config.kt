@@ -347,6 +347,32 @@ class Config(context: Context) : BaseConfig(context) {
         get() = prefs.getBoolean(DELETE_EMPTY_FOLDERS, false)
         set(deleteEmptyFolders) = prefs.edit().putBoolean(DELETE_EMPTY_FOLDERS, deleteEmptyFolders).apply()
 
+    // keep showing the folders that were already shown by the app, even when they run out of media files
+    var keepEmptyFolders: Boolean
+        get() = prefs.getBoolean(KEEP_EMPTY_FOLDERS, true)
+        set(keepEmptyFolders) = prefs.edit().putBoolean(KEEP_EMPTY_FOLDERS, keepEmptyFolders).apply()
+
+    // delete the folders created from the app, if they are still empty when leaving the app
+    var deleteNewEmptyFoldersOnExit: Boolean
+        get() = prefs.getBoolean(DELETE_NEW_EMPTY_FOLDERS_ON_EXIT, false)
+        set(deleteNewEmptyFoldersOnExit) = prefs.edit().putBoolean(DELETE_NEW_EMPTY_FOLDERS_ON_EXIT, deleteNewEmptyFoldersOnExit).apply()
+
+    // folders created from the app which did not receive any media yet, they are always shown
+    var appCreatedFolders: Set<String>
+        get() = prefs.getStringSet(APP_CREATED_FOLDERS, HashSet())!!
+        set(appCreatedFolders) = prefs.edit().putStringSet(APP_CREATED_FOLDERS, appCreatedFolders).apply()
+
+    fun addAppCreatedFolder(path: String) {
+        appCreatedFolders = HashSet(appCreatedFolders).apply { add(path) }
+    }
+
+    fun removeAppCreatedFolders(paths: Collection<String>) {
+        val current = HashSet(appCreatedFolders)
+        if (current.removeAll(paths.toSet())) {
+            appCreatedFolders = current
+        }
+    }
+
     var keepScreenOn: Boolean
         get() = prefs.getBoolean(KEEP_SCREEN_ON, true)
         set(keepScreenOn) = prefs.edit().putBoolean(KEEP_SCREEN_ON, keepScreenOn).apply()
@@ -1113,6 +1139,41 @@ class Config(context: Context) : BaseConfig(context) {
         )
         saveSpaces(spaces)
         return addedOrRestored
+    }
+
+    // keep the folders, excluded folders and files of every space pointing to the right place after renaming a folder
+    fun renamePathInSpaces(oldPath: String, newPath: String) {
+        val oldNormalized = oldPath.normalizeSpacePath()
+        val newNormalized = newPath.normalizeSpacePath()
+        if (oldNormalized.isEmpty() || newNormalized.isEmpty() || oldNormalized == newNormalized) {
+            return
+        }
+
+        val rewrite: (String) -> String = { path ->
+            val normalized = path.normalizeSpacePath()
+            when {
+                normalized.equals(oldNormalized, true) -> newNormalized
+                normalized.startsWith("$oldNormalized/", true) -> newNormalized + normalized.substring(oldNormalized.length)
+                else -> path
+            }
+        }
+
+        var changed = false
+        val spaces = getSpaces().map { space ->
+            val folders = ArrayList(space.folders.map(rewrite))
+            val excludedFolders = space.excludedFolders?.let { ArrayList(it.map(rewrite)) }
+            val files = space.files?.let { ArrayList(it.map(rewrite)) }
+            if (folders != space.folders || excludedFolders != space.excludedFolders || files != space.files) {
+                changed = true
+                space.copy(folders = folders, excludedFolders = excludedFolders, files = files)
+            } else {
+                space
+            }
+        }
+
+        if (changed) {
+            saveSpaces(spaces)
+        }
     }
 
     fun removeFoldersFromSpace(spaceId: String, folderPaths: Collection<String>) {

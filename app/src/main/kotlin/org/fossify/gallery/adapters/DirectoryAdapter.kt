@@ -98,8 +98,8 @@ import org.fossify.gallery.extensions.getShortcutImage
 import org.fossify.gallery.extensions.handleMediaManagementPrompt
 import org.fossify.gallery.extensions.isThisOrParentFolderHidden
 import org.fossify.gallery.extensions.loadImage
-import org.fossify.gallery.extensions.mediaDB
 import org.fossify.gallery.extensions.normalizeSpacePath
+import org.fossify.gallery.extensions.mediaDB
 import org.fossify.gallery.extensions.removeNoMedia
 import org.fossify.gallery.extensions.rescanFolderMedia
 import org.fossify.gallery.extensions.showRecycleBinEmptyingDialog
@@ -161,6 +161,8 @@ class DirectoryAdapter(
     private var lockedFolderPaths = ArrayList<String>()
     private var isDragAndDropping = false
     private var startReorderDragListener: StartReorderDragListener? = null
+    var isPickSourceMode = false
+    private var pickedSourcePaths: Set<String> = emptySet()
 
     private var showMediaCount = config.showFolderMediaCount
     private var folderStyle = config.folderStyle
@@ -458,6 +460,32 @@ class DirectoryAdapter(
                 if (success) {
                     RenameItemDialog(activity, dir.absolutePath) {
                         activity.runOnUiThread {
+                            config.renamePathInSpaces(sourcePath, it)
+
+                            // keep tracking the folders created from the app after renaming them
+                            val oldNormalized = sourcePath.normalizeSpacePath()
+                            val newNormalized = it.normalizeSpacePath()
+                            if (oldNormalized.isNotEmpty() && newNormalized.isNotEmpty() && oldNormalized != newNormalized) {
+                                val renamedCreatedFolders = mutableListOf<String>()
+                                val updatedCreatedFolders = mutableListOf<String>()
+                                config.appCreatedFolders.forEach { path ->
+                                    val normalized = path.normalizeSpacePath()
+                                    val rewritten = when {
+                                        normalized.equals(oldNormalized, true) -> newNormalized
+                                        normalized.startsWith("$oldNormalized/", true) -> newNormalized + normalized.substring(oldNormalized.length)
+                                        else -> null
+                                    }
+                                    if (rewritten != null) {
+                                        renamedCreatedFolders.add(path)
+                                        updatedCreatedFolders.add(rewritten)
+                                    }
+                                }
+                                if (renamedCreatedFolders.isNotEmpty()) {
+                                    config.removeAppCreatedFolders(renamedCreatedFolders)
+                                    updatedCreatedFolders.forEach(config::addAppCreatedFolder)
+                                }
+                            }
+
                             firstDir.apply {
                                 path = it
                                 name = it.getFilenameFromPath()
@@ -1143,6 +1171,13 @@ class DirectoryAdapter(
         updateData(newDirs, spaceMedia)
     }
 
+    fun updatePickedSourcePaths(paths: Set<String>) {
+        pickedSourcePaths = HashSet(paths)
+        if (spaceMedia.isNotEmpty()) {
+            notifyItemRangeChanged(dirs.size, spaceMedia.size)
+        }
+    }
+
     fun updateData(
         newDirs: ArrayList<Directory>,
         newSpaceMedia: ArrayList<Medium>,
@@ -1235,20 +1270,27 @@ class DirectoryAdapter(
                     }
                 )
 
-                activity.loadImage(
-                    type = thumbnailType,
-                    path = directory.tmb,
-                    target = dirThumbnail,
-                    horizontalScroll = scrollHorizontally,
-                    animateGifs = animateGifs,
-                    cropThumbnails = cropThumbnails,
-                    roundCorners = roundedCorners,
-                    signature = directory.getKey(),
-                    onError = {
-                        dirThumbnail.scaleType = ImageView.ScaleType.CENTER
-                        dirThumbnail.setImageDrawable(AppCompatResources.getDrawable(activity, R.drawable.ic_vector_warning_colored))
-                    }
-                )
+                if (directory.tmb.isEmpty()) {
+                    Glide.with(activity).clear(dirThumbnail)
+                    dirThumbnail.scaleType = ImageView.ScaleType.CENTER
+                    dirThumbnail.setImageDrawable(AppCompatResources.getDrawable(activity, R.drawable.ic_empty_folder_vector))
+                } else {
+                    dirThumbnail.scaleType = ImageView.ScaleType.FIT_CENTER
+                    activity.loadImage(
+                        type = thumbnailType,
+                        path = directory.tmb,
+                        target = dirThumbnail,
+                        horizontalScroll = scrollHorizontally,
+                        animateGifs = animateGifs,
+                        cropThumbnails = cropThumbnails,
+                        roundCorners = roundedCorners,
+                        signature = directory.getKey(),
+                        onError = {
+                            dirThumbnail.scaleType = ImageView.ScaleType.CENTER
+                            dirThumbnail.setImageDrawable(AppCompatResources.getDrawable(activity, R.drawable.ic_vector_warning_colored))
+                        }
+                    )
+                }
             }
 
             dirPin.beVisibleIf(pinnedFolders.contains(directory.path))
@@ -1339,7 +1381,11 @@ class DirectoryAdapter(
     }
 
     private fun setupSpaceMedium(view: View, medium: Medium) {
-        val isSelected = selectedKeys.contains(medium.path.hashCode())
+        val isSelected = if (isPickSourceMode) {
+            pickedSourcePaths.contains(medium.path)
+        } else {
+            selectedKeys.contains(medium.path.hashCode())
+        }
         bindMediaItem(view, medium).apply {
             val padding = if (config.thumbnailSpacing <= 1) {
                 config.thumbnailSpacing
