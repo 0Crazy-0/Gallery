@@ -695,8 +695,12 @@ fun Context.isFolderWithoutMediaFiles(path: String, fallback: Boolean): Boolean 
         else -> null
     } ?: return fallback
 
+    val showHidden = config.shouldShowHidden
     return children.none { child ->
-        child != null && (child.isMediaFile() || (child.startsWith("img_", true) && File(path, child).isDirectory))
+        child != null &&
+            !child.startsWith(".trashed-", ignoreCase = true) &&
+            (showHidden || !child.startsWith('.')) &&
+            (child.isMediaFile() || (child.startsWith("img_", true) && File(path, child).isDirectory))
     }
 }
 
@@ -708,7 +712,7 @@ fun Context.addTempFolderIfNeeded(
     val tempFolderPath = config.tempFolderPath
     val activeSpace = if (respectActiveSpace) config.getActiveSpace() else null
     val emptyFolderPaths = LinkedHashSet<String>()
-    if (tempFolderPath.isNotEmpty()) {
+    if (tempFolderPath.isNotEmpty() && isFolderWithoutMediaFiles(tempFolderPath, fallback = true)) {
         emptyFolderPaths.add(tempFolderPath)
     }
 
@@ -730,19 +734,31 @@ fun Context.addTempFolderIfNeeded(
                 folderNoMediaStatuses["$folder/$NOMEDIA"] = true
             }
 
+            val nonEmptyFolders = ArrayList<String>()
             existingFolders.forEach { path ->
-                val isVisible = path.shouldFolderBeVisible(
-                    excludedPaths = excludedPaths,
-                    includedPaths = includedPaths,
-                    showHidden = shouldShowHidden,
-                    folderNoMediaStatuses = folderNoMediaStatuses
-                ) { noMediaPath, hasNoMedia ->
-                    folderNoMediaStatuses[noMediaPath] = hasNoMedia
-                }
+                val isEmpty = isFolderWithoutMediaFiles(
+                    path = path,
+                    fallback = dirs.none { it.path.equals(path, true) && it.mediaCnt > 0 }
+                )
+                if (!isEmpty) {
+                    nonEmptyFolders.add(path)
+                } else {
+                    val isVisible = path.shouldFolderBeVisible(
+                        excludedPaths = excludedPaths,
+                        includedPaths = includedPaths,
+                        showHidden = shouldShowHidden,
+                        folderNoMediaStatuses = folderNoMediaStatuses
+                    ) { noMediaPath, hasNoMedia ->
+                        folderNoMediaStatuses[noMediaPath] = hasNoMedia
+                    }
 
-                if (isVisible) {
-                    emptyFolderPaths.add(path)
+                    if (isVisible) {
+                        emptyFolderPaths.add(path)
+                    }
                 }
+            }
+            if (nonEmptyFolders.isNotEmpty()) {
+                config.removeAppCreatedFolders(nonEmptyFolders)
             }
         }
     }
