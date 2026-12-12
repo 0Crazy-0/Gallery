@@ -1141,6 +1141,41 @@ class Config(context: Context) : BaseConfig(context) {
         return addedOrRestored
     }
 
+    // keep the folders, excluded folders and files of every space pointing to the right place after renaming a folder
+    fun renamePathInSpaces(oldPath: String, newPath: String) {
+        val oldNormalized = oldPath.normalizeSpacePath()
+        val newNormalized = newPath.normalizeSpacePath()
+        if (oldNormalized.isEmpty() || newNormalized.isEmpty() || oldNormalized == newNormalized) {
+            return
+        }
+
+        val rewrite: (String) -> String = { path ->
+            val normalized = path.normalizeSpacePath()
+            when {
+                normalized.equals(oldNormalized, true) -> newNormalized
+                normalized.startsWith("$oldNormalized/", true) -> newNormalized + normalized.substring(oldNormalized.length)
+                else -> path
+            }
+        }
+
+        var changed = false
+        val spaces = getSpaces().map { space ->
+            val folders = ArrayList(space.folders.map(rewrite))
+            val excludedFolders = space.excludedFolders?.let { ArrayList(it.map(rewrite)) }
+            val files = space.files?.let { ArrayList(it.map(rewrite)) }
+            if (folders != space.folders || excludedFolders != space.excludedFolders || files != space.files) {
+                changed = true
+                space.copy(folders = folders, excludedFolders = excludedFolders, files = files)
+            } else {
+                space
+            }
+        }
+
+        if (changed) {
+            saveSpaces(spaces)
+        }
+    }
+
     fun removeFoldersFromSpace(spaceId: String, folderPaths: Collection<String>) {
         val targets = folderPaths.map { it.normalizeSpacePath() }.filter { it.isNotEmpty() }
         val spaces = getSpaces()
