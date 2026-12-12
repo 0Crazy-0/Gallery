@@ -202,6 +202,11 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     private val pickSourceLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
+        mMedia.clear()
+        mLoadedInitialPhotos = false
+        binding.mediaGrid.adapter = null
+        getMedia()
+
         if (result.resultCode == RESULT_OK) {
             val paths = result.data?.getStringArrayListExtra(PICKED_PATHS).orEmpty()
             if (paths.isNotEmpty()) {
