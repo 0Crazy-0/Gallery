@@ -131,14 +131,13 @@ class MediaAdapter(
     var dateFormat = config.dateFormat
     var timeFormat = activity.getTimeFormat()
 
-    // called with the amount of selected media every time the selection changes, only used when picking media for an empty folder
-    var pickSelectionListener: ((selectedCount: Int) -> Unit)? = null
+    private var pickedSourcePaths: Set<String> = emptySet()
 
     init {
         setupDragListener(true)
     }
 
-    override fun getActionMenuId() = if (isPickSourceMode) R.menu.cab_media_pick else R.menu.cab_media
+    override fun getActionMenuId() = R.menu.cab_media
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
         val binding = if (viewType == ITEM_SECTION) {
@@ -163,7 +162,7 @@ class MediaAdapter(
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
         val tmbItem = media.getOrNull(position) ?: return
-        val allowLongPress = (!isAGetIntent || allowMultiplePicks) && tmbItem is Medium
+        val allowLongPress = (!isAGetIntent || allowMultiplePicks) && !isPickSourceMode && tmbItem is Medium
         holder.bindView(tmbItem, tmbItem is Medium, allowLongPress) { itemView, adapterPosition ->
             if (tmbItem is Medium) {
                 setupThumbnail(itemView, tmbItem)
@@ -186,11 +185,6 @@ class MediaAdapter(
     }
 
     override fun prepareActionMode(menu: Menu) {
-        if (isPickSourceMode) {
-            pickSelectionListener?.invoke(selectedKeys.size)
-            return
-        }
-
         val selectedItems = getSelectedItems()
         if (selectedItems.isEmpty()) {
             return
@@ -301,29 +295,12 @@ class MediaAdapter(
 
     override fun onActionModeCreated() {}
 
-    override fun onActionModeDestroyed() {
-        if (isPickSourceMode) {
-            pickSelectionListener?.invoke(0)
-        }
+    override fun onActionModeDestroyed() {}
+
+    fun updatePickedSourcePaths(paths: Set<String>) {
+        pickedSourcePaths = HashSet(paths)
+        notifyDataSetChanged()
     }
-
-    /**
-     * Picking media for an empty folder has no long press step: the first tap starts the selection
-     * and the following taps toggle the items, like the regular selection does.
-     */
-    fun startPickSelection(path: String) {
-        val position = media.indexOfFirst { (it as? Medium)?.path == path }
-        if (position == -1) {
-            return
-        }
-
-        if (!actModeCallback.isSelectable) {
-            activity.startActionMode(actModeCallback)
-        }
-        toggleItemSelection(true, position, true)
-    }
-
-    fun getPickedPaths() = getSelectedPaths()
 
     override fun onViewRecycled(holder: ViewHolder) {
         super.onViewRecycled(holder)
@@ -734,7 +711,11 @@ class MediaAdapter(
     }
 
     private fun setupThumbnail(view: View, medium: Medium) {
-        val isSelected = selectedKeys.contains(medium.path.hashCode())
+        val isSelected = if (isPickSourceMode) {
+            pickedSourcePaths.contains(medium.path)
+        } else {
+            selectedKeys.contains(medium.path.hashCode())
+        }
         bindItem(view, medium).apply {
             val padding = if (config.thumbnailSpacing <= 1) {
                 config.thumbnailSpacing

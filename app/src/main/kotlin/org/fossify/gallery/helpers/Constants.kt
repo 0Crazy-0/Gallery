@@ -192,6 +192,8 @@ const val ANIMATE_DRAWER_CLOSE_ON_ENTER = "animate_drawer_close_on_enter"
 const val RESULT_OPEN_SUBFOLDERS = 1001
 const val RESULT_RETURN_TO_SPACE_ROOT = 1002
 const val RESULT_PICK_SOURCE_CANCELLED = 1003
+const val RESULT_PICK_SOURCE_NAVIGATE_BACK = 1004
+const val SAVED_PICKED_SOURCE_PATHS = "saved_picked_source_paths"
 
 // editor
 const val TEMP_FOLDER_NAME = "images"

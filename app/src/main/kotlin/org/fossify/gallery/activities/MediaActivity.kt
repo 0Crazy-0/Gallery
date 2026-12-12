@@ -133,6 +133,8 @@ import org.fossify.gallery.helpers.SET_WALLPAPER_INTENT
 import org.fossify.gallery.helpers.SHOW_ALL
 import org.fossify.gallery.helpers.SHOW_FAVORITES
 import org.fossify.gallery.helpers.RESULT_PICK_SOURCE_CANCELLED
+import org.fossify.gallery.helpers.RESULT_PICK_SOURCE_NAVIGATE_BACK
+import org.fossify.gallery.helpers.SAVED_PICKED_SOURCE_PATHS
 import org.fossify.gallery.helpers.SHOW_RECYCLE_BIN
 import org.fossify.gallery.helpers.SHOW_TEMP_HIDDEN_DURATION
 import org.fossify.gallery.helpers.SKIP_AUTHENTICATION
@@ -182,6 +184,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     private var mPendingScrollRestore: ScrollPositionState? = null
     private var mIsInitialMediaFetchComplete = false
     private var mSpacesDrawerHelper: SpacesDrawerHelper? = null
+    private val mPickedSourcePaths = LinkedHashSet<String>()
 
     private var mStoredAnimateGifs = true
     private var mStoredCropThumbnails = true
@@ -250,6 +253,14 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             mAllowPickingMultiple = getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false)
             mIsPickSourceMode = getBooleanExtra(IS_PICK_SOURCE_INTENT, false)
             mPickSourceTargetPath = getStringExtra(PICK_SOURCE_TARGET_PATH).orEmpty()
+            if (mIsPickSourceMode) {
+                val initialPicked = savedInstanceState?.getStringArrayList(SAVED_PICKED_SOURCE_PATHS)
+                    ?: getStringArrayListExtra(PICKED_PATHS)
+                mPickedSourcePaths.clear()
+                if (initialPicked != null) {
+                    mPickedSourcePaths.addAll(initialPicked)
+                }
+            }
             mRespectActiveSpace = getBooleanExtra(
                 RESPECT_ACTIVE_SPACE,
                 !(mIsGetImageIntent || mIsGetVideoIntent || mIsGetAnyIntent || isSetWallpaperIntent())
@@ -430,6 +441,9 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         outState.putString(SAVED_PATH, mPath)
         outState.putString(SAVED_DISPLAYED_SPACE_ID, mDisplayedSpaceId)
         outState.putStringArrayList(SAVED_PARENT_SUBFOLDERS, mParentSubfolders)
+        if (mIsPickSourceMode) {
+            outState.putStringArrayList(SAVED_PICKED_SOURCE_PATHS, ArrayList(mPickedSourcePaths))
+        }
         currentMediaScrollPosition()?.let { scroll ->
             outState.putInt(SAVED_PENDING_SCROLL_POSITION, scroll.position)
             outState.putInt(SAVED_PENDING_SCROLL_OFFSET, scroll.offset)
@@ -443,6 +457,10 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         if (binding.mediaMenu.isSearchOpen) {
             binding.mediaMenu.closeSearch()
             return true
+        }
+        if (mIsPickSourceMode) {
+            setPickSourceNavigationResult()
+            return false
         }
         if (config.showAll) {
             appLockManager.lock()
@@ -473,11 +491,12 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             findItem(R.id.empty_disable_recycle_bin).isVisible = mPath == RECYCLE_BIN
             findItem(R.id.restore_all_files).isVisible = mPath == RECYCLE_BIN
 
+            findItem(R.id.select_all)?.isVisible = mIsPickSourceMode
             findItem(R.id.folder_view).isVisible = mShowAll
             findItem(R.id.open_spaces)?.isVisible = mRespectActiveSpace
             findItem(R.id.about).isVisible = mShowAll
             findItem(R.id.create_new_folder).isVisible =
-                !mShowAll && mPath != RECYCLE_BIN && mPath != FAVORITES
+                !mShowAll && !mIsPickSourceMode && mPath != RECYCLE_BIN && mPath != FAVORITES
             findItem(R.id.open_recycle_bin).isVisible = config.useRecycleBin && mPath != RECYCLE_BIN
 
             findItem(R.id.temporarily_show_hidden).isVisible = !config.shouldShowHidden
@@ -513,6 +532,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
 
         binding.mediaMenu.requireToolbar().setOnMenuItemClickListener { menuItem ->
             when (menuItem.itemId) {
+                R.id.select_all -> toggleSelectAllForPickSource()
                 R.id.sort -> showSortingDialog()
                 R.id.filter -> showFilterMediaDialog()
                 R.id.empty_recycle_bin -> emptyRecycleBin()
@@ -592,10 +612,11 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             binding.pickSourceHeaderHolder.beVisible()
             binding.pickSourceFabHolder.beVisible()
             showPickSourceConfirmAsOk()
-            updatePickSourceConfirm(0)
+            updatePickSourceConfirm(mPickedSourcePaths.size)
         } else {
             binding.pickSourceHeaderHolder.beGone()
             binding.pickSourceFabHolder.beGone()
+            binding.pickSourceCancelFab.beGone()
         }
         updatePickSourceColors()
     }
@@ -632,7 +653,14 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     }
 
     private fun showPickSourceConfirmAsAdd() {
+        binding.pickSourceCancelFab.beGone()
         binding.pickSourceConfirmFab.apply {
+            (layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
+                lp.marginStart = 0
+                layoutParams = lp
+            }
+            val pad = resources.getDimensionPixelSize(org.fossify.commons.R.dimen.normal_margin)
+            setPaddingRelative(pad, paddingTop, pad, paddingBottom)
             text = ""
             iconPadding = 0
             setIconResource(R.drawable.ic_plus_vector)
@@ -643,7 +671,12 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     }
 
     private fun showPickSourceConfirmAsOk() {
+        binding.pickSourceCancelFab.beVisible()
         binding.pickSourceConfirmFab.apply {
+            (layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
+                lp.marginStart = resources.getDimensionPixelSize(org.fossify.commons.R.dimen.small_margin)
+                layoutParams = lp
+            }
             setText(org.fossify.commons.R.string.ok)
             iconPadding = resources.getDimensionPixelSize(org.fossify.commons.R.dimen.small_margin)
             setIconResource(R.drawable.ic_check_vector)
@@ -657,6 +690,11 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             return
         }
         binding.pickSourceConfirmFab.apply {
+            text = if (selectedCount > 0) {
+                "${getString(org.fossify.commons.R.string.ok)} ($selectedCount)"
+            } else {
+                getString(org.fossify.commons.R.string.ok)
+            }
             isEnabled = selectedCount > 0
             alpha = if (isEnabled) 1f else 0.5f
         }
@@ -680,6 +718,9 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             showPickSourceConfirmAsAdd()
         }
         binding.pickSourceFabHolder.beVisibleIf(shouldShow)
+        if (shouldShow) {
+            ViewCompat.requestApplyInsets(binding.pickSourceFabHolder)
+        }
     }
 
     private fun onPickSourceCancelClicked() {
@@ -695,12 +736,44 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
 
     private fun onPickSourceConfirmClicked() {
         if (mIsPickSourceMode) {
-            val paths = getMediaAdapter()?.getPickedPaths().orEmpty()
-            if (paths.isNotEmpty()) {
-                selectedPaths(ArrayList(paths))
+            if (mPickedSourcePaths.isNotEmpty()) {
+                selectedPaths(ArrayList(mPickedSourcePaths))
             }
         } else {
             launchPickSource()
+        }
+    }
+
+    private fun togglePickedSourcePath(path: String) {
+        if (!mPickedSourcePaths.remove(path)) {
+            mPickedSourcePaths.add(path)
+        }
+        getMediaAdapter()?.updatePickedSourcePaths(mPickedSourcePaths)
+        updatePickSourceConfirm(mPickedSourcePaths.size)
+    }
+
+    private fun toggleSelectAllForPickSource() {
+        if (!mIsPickSourceMode) {
+            return
+        }
+        val mediaPaths = mMedia.filterIsInstance<Medium>().map { it.path }
+        if (mediaPaths.isEmpty()) {
+            return
+        }
+        val allSelected = mediaPaths.all { mPickedSourcePaths.contains(it) }
+        if (allSelected) {
+            mPickedSourcePaths.removeAll(mediaPaths.toSet())
+        } else {
+            mPickedSourcePaths.addAll(mediaPaths)
+        }
+        getMediaAdapter()?.updatePickedSourcePaths(mPickedSourcePaths)
+        updatePickSourceConfirm(mPickedSourcePaths.size)
+    }
+
+    private fun setPickSourceNavigationResult(resultCode: Int = RESULT_PICK_SOURCE_NAVIGATE_BACK) {
+        Intent().apply {
+            putStringArrayListExtra(PICKED_PATHS, ArrayList(mPickedSourcePaths))
+            setResult(resultCode, this)
         }
     }
 
@@ -757,7 +830,11 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         if (isPickMediaMode()) {
             config.showAll = false
             hideKeyboard()
-            setResult(RESULT_RETURN_TO_SPACE_ROOT)
+            if (mIsPickSourceMode) {
+                setPickSourceNavigationResult(RESULT_RETURN_TO_SPACE_ROOT)
+            } else {
+                setResult(RESULT_RETURN_TO_SPACE_ROOT)
+            }
             finish()
             return true
         }
@@ -793,6 +870,9 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             config.activeSpaceId = spaceId
             config.showAll = false
             hideKeyboard()
+            if (mIsPickSourceMode) {
+                setPickSourceNavigationResult()
+            }
             finish()
             return true
         }
@@ -1056,15 +1136,15 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             ) {
                 if (it is Medium && !isFinishing) {
                     if (mIsPickSourceMode) {
-                        getMediaAdapter()?.startPickSelection(it.path)
+                        togglePickedSourcePath(it.path)
                     } else {
                         itemClicked(it.path)
                     }
                 }
             }.apply {
                 if (mIsPickSourceMode) {
-                    pickSelectionListener = { selectedCount -> updatePickSourceConfirm(selectedCount) }
-                    updatePickSourceConfirm(0)
+                    updatePickedSourcePaths(mPickedSourcePaths)
+                    updatePickSourceConfirm(mPickedSourcePaths.size)
                 }
                 setupZoomListener(mZoomListener)
                 binding.mediaGrid.adapter = this
@@ -1078,7 +1158,12 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             setupLayoutManager()
             handleGridSpacing()
         } else if (mLastSearchedText.isEmpty()) {
-            (currAdapter as MediaAdapter).updateMedia(mMedia)
+            (currAdapter as MediaAdapter).apply {
+                updateMedia(mMedia)
+                if (mIsPickSourceMode) {
+                    updatePickedSourcePaths(mPickedSourcePaths)
+                }
+            }
             handleGridSpacing()
         } else {
             searchQueryChanged(mLastSearchedText)
@@ -1185,6 +1270,9 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         hideKeyboard()
         config.showAll = false
         if (isPickMediaMode()) {
+            if (mIsPickSourceMode) {
+                setPickSourceNavigationResult()
+            }
             finish()
             return
         }

@@ -170,8 +170,10 @@ import org.fossify.gallery.helpers.PICK_SOURCE_TARGET_PATH
 import org.fossify.gallery.helpers.RECYCLE_BIN
 import org.fossify.gallery.helpers.RESPECT_ACTIVE_SPACE
 import org.fossify.gallery.helpers.RESULT_PICK_SOURCE_CANCELLED
+import org.fossify.gallery.helpers.RESULT_PICK_SOURCE_NAVIGATE_BACK
 import org.fossify.gallery.helpers.RESULT_OPEN_SUBFOLDERS
 import org.fossify.gallery.helpers.RESULT_RETURN_TO_SPACE_ROOT
+import org.fossify.gallery.helpers.SAVED_PICKED_SOURCE_PATHS
 import org.fossify.gallery.helpers.SET_WALLPAPER_INTENT
 import org.fossify.gallery.helpers.SHOW_ALL
 import org.fossify.gallery.helpers.SHOW_TEMP_HIDDEN_DURATION
@@ -248,6 +250,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     private var mIsPickDestinationIntent = false
     private var mIsPickSourceIntent = false
     private var mPickSourceTargetPath = ""
+    private val mPickedSourcePaths = LinkedHashSet<String>()
     private var mDestinationSourcePath = ""
     private var mIsCopyOperation = false
     private var mOriginalActiveSpaceId: String? = null
@@ -286,9 +289,16 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         if (result.resultCode == RESULT_OPEN_SUBFOLDERS && result.data != null) {
             handleOpenSubfoldersResult(result.data!!)
         } else if (result.resultCode == RESULT_RETURN_TO_SPACE_ROOT) {
+            if (mIsPickSourceIntent && result.data != null) {
+                updatePickedSourcePathsFromIntent(result.data!!)
+            }
             returnToSpaceRoot()
         } else if (result.resultCode == RESULT_PICK_SOURCE_CANCELLED) {
             cancelDestinationPicking()
+        } else if (result.resultCode == RESULT_PICK_SOURCE_NAVIGATE_BACK) {
+            if (mIsPickSourceIntent && result.data != null) {
+                updatePickedSourcePathsFromIntent(result.data!!)
+            }
         } else if (result.resultCode == RESULT_OK && result.data != null) {
             handlePickMediaResult(result.data!!)
         } else if (result.resultCode == RESULT_CANCELED && config.showAll) {
@@ -401,6 +411,12 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             mDisplayedSpaceId = savedInstanceState.getString(SAVED_DISPLAYED_SPACE_ID)
                 ?: config.getActiveSpace()?.id.orEmpty()
             mReloadDirsOnResume = savedInstanceState.getBoolean(SAVED_RELOAD_DIRS_ON_RESUME, false)
+            if (mIsPickSourceIntent) {
+                savedInstanceState.getStringArrayList(SAVED_PICKED_SOURCE_PATHS)?.let { paths ->
+                    mPickedSourcePaths.clear()
+                    mPickedSourcePaths.addAll(paths)
+                }
+            }
             mOwnsPickDestinationRecoveryState = savedInstanceState.getBoolean(
                 SAVED_OWNS_PICK_DESTINATION_RECOVERY_STATE,
                 false
@@ -702,6 +718,9 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         outState.putString(SAVED_DISPLAYED_SPACE_ID, mDisplayedSpaceId)
         outState.putBoolean(SAVED_RELOAD_DIRS_ON_RESUME, mReloadDirsOnResume)
         outState.putBoolean(SAVED_OWNS_PICK_DESTINATION_RECOVERY_STATE, mOwnsPickDestinationRecoveryState)
+        if (mIsPickSourceIntent) {
+            outState.putStringArrayList(SAVED_PICKED_SOURCE_PATHS, ArrayList(mPickedSourcePaths))
+        }
         mOriginalActiveSpaceId?.let {
             outState.putString(SAVED_ORIGINAL_ACTIVE_SPACE_ID, it)
         }
@@ -1683,6 +1702,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             if (mIsPickSourceIntent) {
                 putExtra(IS_PICK_SOURCE_INTENT, true)
                 putExtra(PICK_SOURCE_TARGET_PATH, mPickSourceTargetPath)
+                putStringArrayListExtra(PICKED_PATHS, ArrayList(mPickedSourcePaths))
             }
             if (mIsSetWallpaperIntent) {
                 putExtra(SET_WALLPAPER_INTENT, true)
@@ -2571,7 +2591,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             includeCurrentFolder = !showFolderMedia
         ))
         var spaceMediaToShow = when {
-            mIsInPickMode -> ArrayList()
+            mIsPickDestinationIntent -> ArrayList()
             showFolderMedia -> getFolderMediaToShow(targetPathPrefix, activeSpace)
             else -> getSpaceMediaToShow(activeSpace, targetPathPrefix)
         }
@@ -2616,7 +2636,9 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                     return@DirectoryAdapter
                 }
                 if (it is Medium) {
-                    if (mIsPickImageIntent || mIsGetImageContentIntent || mIsPickVideoIntent || mIsGetVideoContentIntent || isGetAnyContentIntent(intent)) {
+                    if (mIsPickSourceIntent) {
+                        togglePickedSourcePath(it.path)
+                    } else if (mIsPickImageIntent || mIsGetImageContentIntent || mIsPickVideoIntent || mIsGetVideoContentIntent || isGetAnyContentIntent(intent)) {
                         handlePickMediaResult(Intent().apply { data = Uri.fromFile(File(it.path)) })
                     } else {
                         openMedium(it)
@@ -2635,6 +2657,10 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                     setupAdapter(mDirs, "")
                 }
             }.apply {
+                if (mIsPickSourceIntent) {
+                    isPickSourceMode = true
+                    updatePickedSourcePaths(mPickedSourcePaths)
+                }
                 setupZoomListener(mZoomListener)
                 runOnUiThread {
                     if (!isCurrentAdapterTarget(fetchGeneration, targetPathPrefix, targetNavigationGeneration)) {
@@ -2672,11 +2698,19 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 }
                 checkPlaceholderVisibility(dirsToShow, spaceMediaToShow)
 
-                (binding.directoriesGrid.adapter as? DirectoryAdapter)?.updateData(
-                    dirsToShow,
-                    spaceMediaToShow,
-                    isGroupDirectSubfolders
-                )
+                (binding.directoriesGrid.adapter as? DirectoryAdapter)?.apply {
+                    if (mIsPickSourceIntent) {
+                        isPickSourceMode = true
+                    }
+                    updateData(
+                        dirsToShow,
+                        spaceMediaToShow,
+                        isGroupDirectSubfolders
+                    )
+                    if (mIsPickSourceIntent) {
+                        updatePickedSourcePaths(mPickedSourcePaths)
+                    }
+                }
                 restoreMainScrollIfPending(textToSearch)
             }
         }
@@ -3058,10 +3092,12 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
         binding.destinationConfirmFab.apply {
             if (mIsPickSourceIntent) {
-                // the media are selected inside a folder, so "OK" stays disabled until at least one is selected there
-                setText(org.fossify.commons.R.string.ok)
-                isEnabled = false
-                alpha = 0.5f
+                setOnClickListener {
+                    if (mPickedSourcePaths.isNotEmpty()) {
+                        finishWithPickedMedia(ArrayList(mPickedSourcePaths))
+                    }
+                }
+                updatePickSourceConfirm()
                 beVisible()
             } else {
                 text = getString(
@@ -3107,8 +3143,44 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
     }
 
+    private fun togglePickedSourcePath(path: String) {
+        if (!mPickedSourcePaths.remove(path)) {
+            mPickedSourcePaths.add(path)
+        }
+        (binding.directoriesGrid.adapter as? DirectoryAdapter)?.updatePickedSourcePaths(mPickedSourcePaths)
+        updatePickSourceConfirm()
+    }
+
+    private fun updatePickedSourcePathsFromIntent(data: Intent) {
+        val paths = data.getStringArrayListExtra(PICKED_PATHS) ?: return
+        mPickedSourcePaths.clear()
+        mPickedSourcePaths.addAll(paths)
+        (binding.directoriesGrid.adapter as? DirectoryAdapter)?.updatePickedSourcePaths(mPickedSourcePaths)
+        updatePickSourceConfirm()
+    }
+
+    private fun updatePickSourceConfirm() {
+        if (!mIsPickSourceIntent) {
+            return
+        }
+        val count = mPickedSourcePaths.size
+        binding.destinationConfirmFab.apply {
+            text = if (count > 0) {
+                "${getString(org.fossify.commons.R.string.ok)} ($count)"
+            } else {
+                getString(org.fossify.commons.R.string.ok)
+            }
+            isEnabled = count > 0
+            alpha = if (isEnabled) 1f else 0.5f
+        }
+    }
+
     private fun finishWithPickedMedia(resultData: Intent) {
         val paths = resultData.getStringArrayListExtra(PICKED_PATHS).orEmpty()
+        finishWithPickedMedia(paths)
+    }
+
+    private fun finishWithPickedMedia(paths: List<String>) {
         if (paths.isEmpty()) {
             return
         }

@@ -161,6 +161,8 @@ class DirectoryAdapter(
     private var lockedFolderPaths = ArrayList<String>()
     private var isDragAndDropping = false
     private var startReorderDragListener: StartReorderDragListener? = null
+    var isPickSourceMode = false
+    private var pickedSourcePaths: Set<String> = emptySet()
 
     private var showMediaCount = config.showFolderMediaCount
     private var folderStyle = config.folderStyle
@@ -1169,6 +1171,13 @@ class DirectoryAdapter(
         updateData(newDirs, spaceMedia)
     }
 
+    fun updatePickedSourcePaths(paths: Set<String>) {
+        pickedSourcePaths = HashSet(paths)
+        if (spaceMedia.isNotEmpty()) {
+            notifyItemRangeChanged(dirs.size, spaceMedia.size)
+        }
+    }
+
     fun updateData(
         newDirs: ArrayList<Directory>,
         newSpaceMedia: ArrayList<Medium>,
@@ -1372,7 +1381,11 @@ class DirectoryAdapter(
     }
 
     private fun setupSpaceMedium(view: View, medium: Medium) {
-        val isSelected = selectedKeys.contains(medium.path.hashCode())
+        val isSelected = if (isPickSourceMode) {
+            pickedSourcePaths.contains(medium.path)
+        } else {
+            selectedKeys.contains(medium.path.hashCode())
+        }
         bindMediaItem(view, medium).apply {
             val padding = if (config.thumbnailSpacing <= 1) {
                 config.thumbnailSpacing
