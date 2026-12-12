@@ -1534,12 +1534,16 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             }
 
             if (mMedia.isEmpty()) {
-                deleteDirectoryIfEmpty()
-                if (!shouldKeepFolderWithoutMedia(mPath)) {
+                if (shouldKeepFolderWithoutMedia(mPath)) {
+                    runOnUiThread {
+                        setupAdapter()
+                    }
+                } else {
+                    deleteDirectoryIfEmpty()
                     deleteDBDirectory()
+                    clearLastOpenedDirectoryIfNeeded()
+                    finish()
                 }
-                clearLastOpenedDirectoryIfNeeded()
-                finish()
             }
         }
     }
