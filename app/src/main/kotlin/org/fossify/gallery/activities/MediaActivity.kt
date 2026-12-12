@@ -102,6 +102,9 @@ import org.fossify.gallery.extensions.openPath
 import org.fossify.gallery.extensions.openRecycleBin
 import org.fossify.gallery.extensions.performCopyMoveTo
 import org.fossify.gallery.extensions.putScrollPositionExtra
+import org.fossify.gallery.extensions.getDistinctPath
+import org.fossify.gallery.extensions.normalizeSpacePath
+import org.fossify.gallery.extensions.removeMovedFilesFromSpace
 import org.fossify.gallery.extensions.restoreRecycleBinPaths
 import org.fossify.gallery.extensions.restoreScrollPosition
 import org.fossify.gallery.extensions.shouldKeepFolderWithoutMedia
@@ -817,7 +820,34 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         }
 
         val batches = buildPickedMediaTransferBatches(itemsToTransfer)
-        transferPickedMediaBatches(batches, 0, isCopyOperation)
+        val sourceSpaceMemberships = if (isCopyOperation) emptyMap() else getSourceSpaceMemberships(itemsToTransfer)
+        transferPickedMediaBatches(batches, 0, isCopyOperation, sourceSpaceMemberships)
+    }
+
+    private fun getSourceSpaceMemberships(items: List<FileDirItem>): Map<String, Set<String>> {
+        val spaces = config.getSpaces()
+        if (spaces.isEmpty()) {
+            return emptyMap()
+        }
+
+        val memberships = LinkedHashMap<String, Set<String>>()
+        spaces.forEach { space ->
+            val spaceFiles = space.files
+            if (!spaceFiles.isNullOrEmpty()) {
+                val spaceFileKeys = spaceFiles.flatMapTo(HashSet()) {
+                    listOf(it.normalizeSpacePath().lowercase(), it.getDistinctPath().normalizeSpacePath().lowercase())
+                }
+                val matchingPaths = items.mapNotNullTo(LinkedHashSet()) { item ->
+                    val norm = item.path.normalizeSpacePath().lowercase()
+                    val dist = item.path.getDistinctPath().normalizeSpacePath().lowercase()
+                    if (norm in spaceFileKeys || dist in spaceFileKeys) item.path else null
+                }
+                if (matchingPaths.isNotEmpty()) {
+                    memberships[space.id] = matchingPaths
+                }
+            }
+        }
+        return memberships
     }
 
     private fun buildPickedMediaTransferBatches(
@@ -848,7 +878,8 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     private fun transferPickedMediaBatches(
         batches: List<ArrayList<FileDirItem>>,
         index: Int,
-        isCopyOperation: Boolean
+        isCopyOperation: Boolean,
+        sourceSpaceMemberships: Map<String, Set<String>>
     ) {
         if (index >= batches.size || isFinishing || isDestroyed) {
             return
@@ -856,6 +887,15 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
 
         val batch = batches[index]
         performCopyMoveTo(batch, mPath, isCopyOperation) { destinationPath ->
+            if (!isCopyOperation && sourceSpaceMemberships.isNotEmpty()) {
+                val batchPaths = batch.mapTo(HashSet()) { it.path }
+                sourceSpaceMemberships.forEach { (spaceId, memberPaths) ->
+                    val batchMemberPaths = batchPaths.filter { it in memberPaths }
+                    if (batchMemberPaths.isNotEmpty()) {
+                        removeMovedFilesFromSpace(spaceId, batchMemberPaths, isCopyOperation)
+                    }
+                }
+            }
             onCopyMoveCompleted(batch, destinationPath, isCopyOperation)
 
             // refresh again once the new files were scanned, so they show up in this folder for sure
@@ -870,7 +910,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
 
             runOnUiThread {
                 if (!isFinishing && !isDestroyed) {
-                    transferPickedMediaBatches(batches, index + 1, isCopyOperation)
+                    transferPickedMediaBatches(batches, index + 1, isCopyOperation, sourceSpaceMemberships)
                 }
             }
         }
