@@ -767,6 +767,9 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
     private fun handleOpenSubfoldersResult(resultData: Intent) {
         mShouldRefreshDirsOnStop = false
+        if (mIsPickSourceIntent) {
+            updatePickedSourcePathsFromIntent(resultData)
+        }
         val pathToOpen = resultData.getStringExtra(DIRECTORY_PATH).orEmpty()
         if (pathToOpen.isNotEmpty() && config.getSpaceGroupDirectSubfolders()) {
             if (!mCurrentPathPrefix.equals(pathToOpen, ignoreCase = true)) {
@@ -2647,7 +2650,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 }
                 val clickedDir = it as Directory
                 val path = clickedDir.path
-                if (config.getFolderIncludeSubfolders(path) || clickedDir.subfoldersCount == 1 || !config.getSpaceGroupDirectSubfolders(config.getActiveSpace())) {
+                if ((!mIsInPickMode && config.getFolderIncludeSubfolders(path)) || clickedDir.subfoldersCount == 1 || !config.getSpaceGroupDirectSubfolders(config.getActiveSpace())) {
                     itemClicked(path)
                 } else {
                     mCurrentPathPrefix = path

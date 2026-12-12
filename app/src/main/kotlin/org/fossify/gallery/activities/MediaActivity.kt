@@ -1346,13 +1346,17 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     private fun changeViewType() {
         val wasIncludeSubfolders = config.getFolderIncludeSubfolders(mPath)
         val spaceId = if (mRespectActiveSpace) mDisplayedSpaceId else ""
-        ChangeViewTypeDialog(this, false, mPath, spaceId) {
+        ChangeViewTypeDialog(this, false, mPath, spaceId, allowIncludeSubfolders = !mIsPickSourceMode) {
             val isIncludeSubfolders = config.getFolderIncludeSubfolders(mPath)
             val hasSubdirectories = !mShowAll && !isPathOnOTG(mPath) &&
                 (File(mPath).listFiles()?.any { it.isDirectory && !it.name.startsWith(".") } == true)
             if (wasIncludeSubfolders && !isIncludeSubfolders && config.getSpaceGroupDirectSubfolders(spaceId) && hasSubdirectories && !isTaskRoot) {
                 clearLastOpenedDirectoryIfNeeded()
-                setResult(RESULT_OPEN_SUBFOLDERS, Intent().putExtra(DIRECTORY_PATH, mPath))
+                val resultIntent = Intent().putExtra(DIRECTORY_PATH, mPath)
+                if (mIsPickSourceMode) {
+                    resultIntent.putStringArrayListExtra(PICKED_PATHS, ArrayList(mPickedSourcePaths))
+                }
+                setResult(RESULT_OPEN_SUBFOLDERS, resultIntent)
                 finish()
                 return@ChangeViewTypeDialog
             }
@@ -1425,7 +1429,8 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             mPath,
             mIsGetVideoIntent && !mIsGetImageIntent,
             mIsGetImageIntent && !mIsGetVideoIntent,
-            respectActiveSpace = mRespectActiveSpace
+            respectActiveSpace = mRespectActiveSpace,
+            allowIncludeSubfolders = !mIsPickSourceMode
         ) {
             val cachedMedia = ArrayList(it)
             synchronized(mMediaRequestLock) {
@@ -1457,7 +1462,8 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             isPickImage = mIsGetImageIntent && !mIsGetVideoIntent,
             isPickVideo = mIsGetVideoIntent && !mIsGetImageIntent,
             showAll = mShowAll,
-            respectActiveSpace = mRespectActiveSpace
+            respectActiveSpace = mRespectActiveSpace,
+            allowIncludeSubfolders = !mIsPickSourceMode
         ) { newMedia ->
             ensureBackgroundThread {
                 // Solo el chequeo del id y los cambios de estado van dentro del lock

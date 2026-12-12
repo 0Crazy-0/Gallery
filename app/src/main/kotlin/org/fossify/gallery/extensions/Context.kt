@@ -1080,6 +1080,7 @@ fun Context.getCachedMedia(
     getVideosOnly: Boolean = false,
     getImagesOnly: Boolean = false,
     respectActiveSpace: Boolean = true,
+    allowIncludeSubfolders: Boolean = true,
     callback: (ArrayList<ThumbnailItem>) -> Unit
 ) {
     ensureBackgroundThread {
@@ -1099,7 +1100,7 @@ fun Context.getCachedMedia(
                     }
                 }
             }
-        } else if (path.isNotEmpty() && config.getFolderIncludeSubfolders(path)) {
+        } else if (allowIncludeSubfolders && path.isNotEmpty() && config.getFolderIncludeSubfolders(path)) {
             media.addAll(getCachedSubfolderMedia(path, shouldShowHidden))
         } else {
             val foldersToScan = when {

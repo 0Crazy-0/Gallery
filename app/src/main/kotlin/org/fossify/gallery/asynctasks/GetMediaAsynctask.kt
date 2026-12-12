@@ -24,6 +24,7 @@ class GetMediaAsynctask(
     val isPickVideo: Boolean = false,
     val showAll: Boolean,
     val respectActiveSpace: Boolean = true,
+    val allowIncludeSubfolders: Boolean = true,
     val callback: (media: ArrayList<ThumbnailItem>) -> Unit
 ) {
     companion object {
@@ -96,7 +97,7 @@ class GetMediaAsynctask(
 
             mediaFetcher.sortMedia(discoveredMedia, context.config.getFolderSorting(SHOW_ALL))
             discoveredMedia
-        } else if (context.config.getFolderIncludeSubfolders(mPath)) {
+        } else if (allowIncludeSubfolders && context.config.getFolderIncludeSubfolders(mPath)) {
             val foldersToScan = mediaFetcher.getSubfoldersToScan(mPath).let { subfolders ->
                 val space = activeSpace
                 if (space == null) {
