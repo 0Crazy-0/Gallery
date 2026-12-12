@@ -1532,19 +1532,17 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
 
     private fun setupGridLayoutManager() {
         val layoutManager = binding.mediaGrid.layoutManager as MyGridLayoutManager
+        val refreshLp = binding.mediaRefreshLayout.layoutParams as RelativeLayout.LayoutParams
         if (config.scrollHorizontally) {
             layoutManager.orientation = RecyclerView.HORIZONTAL
-            binding.mediaRefreshLayout.layoutParams = RelativeLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
+            refreshLp.width = ViewGroup.LayoutParams.WRAP_CONTENT
+            refreshLp.height = ViewGroup.LayoutParams.MATCH_PARENT
         } else {
             layoutManager.orientation = RecyclerView.VERTICAL
-            binding.mediaRefreshLayout.layoutParams = RelativeLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            )
+            refreshLp.width = ViewGroup.LayoutParams.MATCH_PARENT
+            refreshLp.height = ViewGroup.LayoutParams.WRAP_CONTENT
         }
+        binding.mediaRefreshLayout.layoutParams = refreshLp
 
         layoutManager.spanCount = config.mediaColumnCnt
         val adapter = getMediaAdapter()
@@ -1563,10 +1561,10 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         val layoutManager = binding.mediaGrid.layoutManager as MyGridLayoutManager
         layoutManager.spanCount = 1
         layoutManager.orientation = RecyclerView.VERTICAL
-        binding.mediaRefreshLayout.layoutParams = RelativeLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        )
+        val refreshLp = binding.mediaRefreshLayout.layoutParams as RelativeLayout.LayoutParams
+        refreshLp.width = ViewGroup.LayoutParams.MATCH_PARENT
+        refreshLp.height = ViewGroup.LayoutParams.WRAP_CONTENT
+        binding.mediaRefreshLayout.layoutParams = refreshLp
         mZoomListener = null
     }
 
