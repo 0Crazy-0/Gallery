@@ -879,6 +879,36 @@
             </RelativeLayout>
 
             <RelativeLayout
+                android:id="@+id/settings_keep_empty_folders_holder"
+                style="@style/SettingsHolderSwitchStyle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
+
+                <org.fossify.commons.views.MyMaterialSwitch
+                    android:id="@+id/settings_keep_empty_folders"
+                    style="@style/SettingsSwitchStyle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/keep_empty_folders" />
+
+            </RelativeLayout>
+
+            <RelativeLayout
+                android:id="@+id/settings_delete_new_empty_folders_on_exit_holder"
+                style="@style/SettingsHolderSwitchStyle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
+
+                <org.fossify.commons.views.MyMaterialSwitch
+                    android:id="@+id/settings_delete_new_empty_folders_on_exit"
+                    style="@style/SettingsSwitchStyle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/delete_new_empty_folders_on_exit" />
+
+            </RelativeLayout>
+
+            <RelativeLayout
                 android:id="@+id/settings_keep_last_modified_holder"
                 style="@style/SettingsHolderSwitchStyle"
                 android:layout_width="match_parent"
