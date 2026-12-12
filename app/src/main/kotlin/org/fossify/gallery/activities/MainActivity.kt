@@ -2688,6 +2688,10 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         tempFolderPath: String,
         createdFolders: Set<String>
     ): Boolean {
+        if (mIsThirdPartyIntent) {
+            return false
+        }
+
         val path = directory.path
         if (path == RECYCLE_BIN || path == FAVORITES) {
             return false
