@@ -406,10 +406,15 @@ fun BaseSimpleActivity.tryDeleteFileDirItem(
     }
 }
 
-fun BaseSimpleActivity.movePathsInRecycleBin(paths: ArrayList<String>, callback: ((wasSuccess: Boolean) -> Unit)?) {
+fun BaseSimpleActivity.movePathsInRecycleBin(
+    paths: ArrayList<String>,
+    tryMove: Boolean = false,
+    callback: ((wasSuccess: Boolean) -> Unit)?
+) {
     ensureBackgroundThread {
         var pathsCnt = paths.size
         val otgPath = config.OTGPath
+        val movedByRename = ArrayList<String>()
 
         for (source in paths) {
             if (otgPath.isNotEmpty() && source.startsWith(otgPath)) {
@@ -438,6 +443,9 @@ fun BaseSimpleActivity.movePathsInRecycleBin(paths: ArrayList<String>, callback:
                     }
                 } catch (e: Exception) {
                     showErrorToast(e)
+                    runOnUiThread {
+                        callback?.invoke(false)
+                    }
                     return@ensureBackgroundThread
                 } finally {
                     inputStream?.close()
@@ -448,9 +456,25 @@ fun BaseSimpleActivity.movePathsInRecycleBin(paths: ArrayList<String>, callback:
                 val internalFile = File(recycleBinPath, source)
                 val lastModified = file.lastModified()
                 try {
-                    if (file.copyRecursively(internalFile, true)) {
+                    var renamed = false
+                    val moved = if (tryMove) {
+                        internalFile.parentFile?.mkdirs()
+                        if (file.renameTo(internalFile)) {
+                            renamed = true
+                            true
+                        } else {
+                            file.copyRecursively(internalFile, true)
+                        }
+                    } else {
+                        file.copyRecursively(internalFile, true)
+                    }
+
+                    if (moved) {
                         mediaDB.updateDeleted("$RECYCLE_BIN$source", System.currentTimeMillis(), source)
                         pathsCnt--
+                        if (renamed) {
+                            movedByRename.add(source)
+                        }
 
                         if (config.keepLastModified && lastModified != 0L) {
                             internalFile.setLastModified(lastModified)
@@ -458,11 +482,25 @@ fun BaseSimpleActivity.movePathsInRecycleBin(paths: ArrayList<String>, callback:
                     }
                 } catch (e: Exception) {
                     showErrorToast(e)
+                    runOnUiThread {
+                        callback?.invoke(false)
+                    }
                     return@ensureBackgroundThread
                 }
             }
         }
-        callback?.invoke(pathsCnt == 0)
+
+        if (movedByRename.isNotEmpty()) {
+            rescanPaths(movedByRename) {
+                runOnUiThread {
+                    callback?.invoke(pathsCnt == 0)
+                }
+            }
+        } else {
+            runOnUiThread {
+                callback?.invoke(pathsCnt == 0)
+            }
+        }
     }
 }
 

@@ -1320,47 +1320,60 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             }
         }
 
-        val itemsToDelete = ArrayList<FileDirItem>()
-        val filter = config.filterMedia
-        val showHidden = config.shouldShowHidden
-        fileDirItems.filter { it.isDirectory }.forEach {
-            val files = File(it.path).listFiles()
-            files?.filter { file ->
-                file.absolutePath.isMediaFile()
-                        && (showHidden || !file.name.startsWith('.'))
-                        && ((file.isImageFast() && filter and TYPE_IMAGES != 0)
-                        || (file.isVideoFast() && filter and TYPE_VIDEOS != 0)
-                        || (file.isGif() && filter and TYPE_GIFS != 0)
-                        || (file.isRawFast() && filter and TYPE_RAWS != 0)
-                        || (file.isSvg() && filter and TYPE_SVGS != 0))
-            }?.mapTo(itemsToDelete) { file -> file.toFileDirItem(applicationContext) }
-        }
-
-        val existingPaths = itemsToDelete.mapTo(HashSet()) { it.path }
-        spaceMedia.forEach { medium ->
-            if (existingPaths.add(medium.path)) {
-                itemsToDelete.add(medium.toFileDirItem())
-            }
-        }
-
         val originatingSpaceId = config.getActiveSpace()?.id
         val useRecycleBin = config.useRecycleBin && !config.tempSkipRecycleBin
         if (useRecycleBin) {
-            val pathsToDelete = ArrayList<String>()
-            itemsToDelete.mapTo(pathsToDelete) { it.path }
-
             ensureBackgroundThread {
+                val itemsToDelete = ArrayList<FileDirItem>()
+                val filter = config.filterMedia
+                val showHidden = config.shouldShowHidden
+                fileDirItems.filter { it.isDirectory }.forEach {
+                    val files = File(it.path).listFiles()
+                    files?.filter { file ->
+                        file.absolutePath.isMediaFile()
+                                && (showHidden || !file.name.startsWith('.'))
+                                && ((file.isImageFast() && filter and TYPE_IMAGES != 0)
+                                || (file.isVideoFast() && filter and TYPE_VIDEOS != 0)
+                                || (file.isGif() && filter and TYPE_GIFS != 0)
+                                || (file.isRawFast() && filter and TYPE_RAWS != 0)
+                                || (file.isSvg() && filter and TYPE_SVGS != 0))
+                    }?.mapTo(itemsToDelete) { file -> file.toFileDirItem(applicationContext) }
+                }
+
+                val existingPaths = itemsToDelete.mapTo(HashSet()) { it.path }
+                spaceMedia.forEach { medium ->
+                    if (existingPaths.add(medium.path)) {
+                        itemsToDelete.add(medium.toFileDirItem())
+                    }
+                }
+
+                val pathsToDelete = ArrayList<String>(itemsToDelete.size)
+                itemsToDelete.mapTo(pathsToDelete) { it.path }
+
                 ensureSpaceMediaInDB(spaceMedia)
-                movePathsInRecycleBin(pathsToDelete) {
-                    if (it) {
-                        deleteFilteredFileDirItems(itemsToDelete, folders, spaceMedia, originatingSpaceId, true)
+                movePathsInRecycleBin(pathsToDelete, tryMove = true) { wasSuccess ->
+                    if (wasSuccess) {
+                        ensureBackgroundThread {
+                            val otgPath = config.OTGPath
+                            val remainingItems = itemsToDelete.filterTo(ArrayList()) {
+                                getDoesFilePathExist(it.path, otgPath)
+                            }
+                            runOnUiThread {
+                                deleteFilteredFileDirItems(remainingItems, folders, spaceMedia, originatingSpaceId, true)
+                            }
+                        }
                     } else {
                         toast(org.fossify.commons.R.string.unknown_error_occurred)
+                        refreshItems()
                     }
                 }
             }
         } else {
-            deleteFilteredFileDirItems(itemsToDelete, folders, spaceMedia, originatingSpaceId, false)
+            val folderPaths = folders.map { file -> file.absolutePath }
+            val externalSpaceMedia = spaceMedia
+                .filter { medium -> !medium.path.isPathInSpace(folderPaths) }
+                .mapTo(ArrayList()) { medium -> medium.toFileDirItem() }
+            deleteFilteredFileDirItems(externalSpaceMedia, folders, spaceMedia, originatingSpaceId, false)
         }
     }
 
@@ -1396,10 +1409,29 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         useRecycleBin: Boolean = config.useRecycleBin && !config.tempSkipRecycleBin
     ) {
         val otgPath = config.OTGPath
-        deleteFiles(fileDirItems) {
+        var hadDeleteFailure = false
+        val finishDeleteFolders = {
             ensureBackgroundThread {
-                folders.filter { !getDoesFilePathExist(it.absolutePath, otgPath) }.forEach {
-                    directoryDB.deleteDirPath(it.absolutePath)
+                val deletedFolderPaths = folders
+                    .map { it.absolutePath }
+                    .filter { !getDoesFilePathExist(it, otgPath) }
+
+                deletedFolderPaths.forEach { path ->
+                    directoryDB.deleteDirPath(path)
+                    if (!useRecycleBin) {
+                        val normalized = path.trimEnd('/')
+                        val escaped = normalized
+                            .replace("\\", "\\\\")
+                            .replace("%", "\\%")
+                            .replace("_", "\\_")
+                        mediaDB.deleteMediaInDirectory(normalized, "$escaped/%")
+                    }
+                }
+
+                val removedFromSpaces = if (deletedFolderPaths.isNotEmpty()) {
+                    config.removeDeletedFoldersFromSpaces(deletedFolderPaths)
+                } else {
+                    false
                 }
 
                 val deletedSpaceMediaPaths = spaceMedia.map { it.path }.filter {
@@ -1417,26 +1449,46 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                     }
                 }
 
-                if (config.deleteEmptyFolders) {
-                    folders.filter {
-                        !it.absolutePath.isDownloadsFolder()
-                                && it.isDirectory
-                                && it.toFileDirItem(this).getProperFileCount(this, true) == 0
-                    }
-                        .forEach {
-                            tryDeleteFileDirItem(it.toFileDirItem(this), true, true)
-                        }
-                }
-
                 runOnUiThread {
-                    if (deletedSpaceMediaPaths.isNotEmpty()) {
-                        getRecyclerAdapter()?.finishActMode()
+                    if (hadDeleteFailure) {
+                        toast(org.fossify.commons.R.string.unknown_error_occurred)
+                    }
+                    getRecyclerAdapter()?.finishActMode()
+                    if (deletedSpaceMediaPaths.isNotEmpty() || removedFromSpaces) {
                         onSpaceFoldersChanged()
                     } else {
                         refreshItems()
                     }
                 }
             }
+        }
+
+        val deleteTargetFolders = {
+            val foldersToDelete = folders
+                .filter { !it.absolutePath.isDownloadsFolder() && it.isDirectory }
+                .mapTo(ArrayList()) { it.toFileDirItem(this) }
+
+            if (foldersToDelete.isNotEmpty()) {
+                deleteFiles(foldersToDelete, allowDeleteFolder = true) { wasSuccess ->
+                    if (!wasSuccess) {
+                        hadDeleteFailure = true
+                    }
+                    finishDeleteFolders()
+                }
+            } else {
+                finishDeleteFolders()
+            }
+        }
+
+        if (fileDirItems.isNotEmpty()) {
+            deleteFiles(fileDirItems) { wasSuccess ->
+                if (!wasSuccess) {
+                    hadDeleteFailure = true
+                }
+                deleteTargetFolders()
+            }
+        } else {
+            deleteTargetFolders()
         }
     }
 

@@ -52,6 +52,12 @@ interface MediumDao {
     @Query("DELETE FROM media WHERE full_path = :path COLLATE NOCASE")
     fun deleteMediumPath(path: String)
 
+    @Query(
+        "DELETE FROM media WHERE deleted_ts = 0 AND " +
+            "(parent_path = :path COLLATE NOCASE OR parent_path LIKE :subfolderPattern ESCAPE '\\')"
+    )
+    fun deleteMediaInDirectory(path: String, subfolderPattern: String)
+
     @Query("UPDATE OR REPLACE media SET filename = :newFilename, full_path = :newFullPath, parent_path = :newParentPath WHERE full_path = :oldPath COLLATE NOCASE")
     fun updateMedium(oldPath: String, newParentPath: String, newFilename: String, newFullPath: String)
 

@@ -1071,6 +1071,7 @@ class DirectoryAdapter(
 
                 handleLockedFolderOpeningForFolders(foldersToDelete.map { it.absolutePath }) { unlockedFolders ->
                     val folderFiles = unlockedFolders.map { File(it) }.toMutableList() as ArrayList<File>
+                    finishActMode()
                     listener?.deleteFolders(folderFiles, selectedMedia)
                 }
             }

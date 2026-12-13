@@ -1211,6 +1211,49 @@ class Config(context: Context) : BaseConfig(context) {
         saveSpaces(spaces)
     }
 
+    fun removeDeletedFoldersFromSpaces(folderPaths: Collection<String>): Boolean {
+        val targets = folderPaths.map { it.normalizeSpacePath() }.filter { it.isNotEmpty() }
+        if (targets.isEmpty()) {
+            return false
+        }
+
+        var changed = false
+        val spaces = getSpaces().map { space ->
+            val updatedFolders = space.folders
+                .filterNot { it.isPathInSpace(targets) }
+                .toCollection(ArrayList())
+
+            val updatedExcluded = space.excludedFolders
+                ?.filterNot { it.isPathInSpace(targets) || !it.isPathInSpace(updatedFolders) }
+                ?.toCollection(ArrayList())
+                ?.ifEmpty { null }
+
+            val updatedFiles = space.files
+                ?.filterNot { it.isPathInSpace(targets) }
+                ?.toCollection(ArrayList())
+                ?.ifEmpty { null }
+
+            if (updatedFolders != space.folders ||
+                updatedExcluded != space.excludedFolders ||
+                updatedFiles != space.files
+            ) {
+                changed = true
+                space.copy(
+                    folders = updatedFolders,
+                    excludedFolders = updatedExcluded,
+                    files = updatedFiles
+                )
+            } else {
+                space
+            }
+        }
+
+        if (changed) {
+            saveSpaces(spaces)
+        }
+        return changed
+    }
+
     fun addFileToSpace(spaceId: String, filePath: String): Boolean {
         return addFilesToSpace(spaceId, listOf(filePath)).isNotEmpty()
     }
