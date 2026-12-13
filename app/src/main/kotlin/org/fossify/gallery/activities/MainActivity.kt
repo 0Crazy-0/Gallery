@@ -1634,14 +1634,15 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
         if (fileDirItems.isNotEmpty()) {
             deleteFiles(fileDirItems) { wasSuccess ->
-                if (wasSuccess) {
-                    deleteTargetFolders()
-                } else {
-                    // deletion failed or was declined: do not empty the folders recursively, only prune
-                    // the ones that hold no files (when the policy allows removing folders at all) and
-                    // report the incomplete operation
-                    hadDeleteFailure = true
-                    ensureBackgroundThread {
+                ensureBackgroundThread {
+                    // success can be reported when only some files were deleted, so each path is verified
+                    if (wasSuccess && fileDirItems.none { getDoesFilePathExist(it.path, otgPath) }) {
+                        runOnUiThread { deleteTargetFolders() }
+                    } else {
+                        // deletion failed or was declined: do not empty the folders recursively, only prune
+                        // the ones that hold no files (when the policy allows removing folders at all) and
+                        // report the incomplete operation
+                        hadDeleteFailure = true
                         if (!useRecycleBin) {
                             fileDirItems
                                 .filter { !getDoesFilePathExist(it.path, otgPath) }
