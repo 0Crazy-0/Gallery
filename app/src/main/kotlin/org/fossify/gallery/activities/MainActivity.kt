@@ -1354,20 +1354,16 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
                 ensureSpaceMediaInDB(spaceMedia)
                 checkRecycleBinAccepts(pathsToDelete) {
-                    movePathsInRecycleBin(pathsToDelete, tryMove = true) { wasSuccess ->
+                    val renamedPaths = ArrayList<String>()
+                    movePathsInRecycleBin(pathsToDelete, tryMove = true, movedByRename = renamedPaths) { wasSuccess ->
                         if (wasSuccess) {
-                            ensureBackgroundThread {
-                                val otgPath = config.OTGPath
-                                val remainingItems = itemsToDelete.filterTo(ArrayList()) {
-                                    getDoesFilePathExist(it.path, otgPath)
-                                }
-                                runOnUiThread {
-                                    deleteFilteredFileDirItems(
-                                        remainingItems, safeFolders, spaceMedia, originatingSpaceId, true,
-                                        removeFolders = canRemoveFolders, keptPaths = keptPaths
-                                    )
-                                }
-                            }
+                            // only copied files still have a source, a file now at a renamed path is a different one
+                            val renamed = renamedPaths.toHashSet()
+                            val remainingItems = itemsToDelete.filterTo(ArrayList()) { it.path !in renamed }
+                            deleteFilteredFileDirItems(
+                                remainingItems, safeFolders, spaceMedia, originatingSpaceId, true,
+                                removeFolders = canRemoveFolders, keptPaths = keptPaths
+                            )
                         } else {
                             toast(org.fossify.commons.R.string.unknown_error_occurred)
                             refreshItems()

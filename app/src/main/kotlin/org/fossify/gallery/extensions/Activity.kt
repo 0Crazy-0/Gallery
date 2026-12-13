@@ -468,12 +468,12 @@ private fun BaseSimpleActivity.deleteDirectoryTree(dir: File): Boolean {
 fun BaseSimpleActivity.movePathsInRecycleBin(
     paths: ArrayList<String>,
     tryMove: Boolean = false,
+    movedByRename: MutableList<String> = ArrayList(),
     callback: ((wasSuccess: Boolean) -> Unit)?
 ) {
     ensureBackgroundThread {
         var pathsCnt = paths.size
         val otgPath = config.OTGPath
-        val movedByRename = ArrayList<String>()
         // binned by copying, so the source is still there until the caller removes it
         val copied = ArrayList<String>()
 
