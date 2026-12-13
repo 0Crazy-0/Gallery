@@ -501,32 +501,37 @@ fun BaseSimpleActivity.movePathsInRecycleBin(
                     // read before the record is replaced, a failed delete of the source puts it back
                     val priorRecord = if (reusedEntry) mediaDB.getDeletedMediaFromFullPath("$RECYCLE_BIN$source") else null
 
-                    staging = File.createTempFile("transfer", null, recycleBin)
-                    inputStream = openSource()
-                    out = staging.outputStream()
-
-                    var copiedSize = 0L
-                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                    var bytes = inputStream.read(buffer)
-                    while (bytes >= 0) {
-                        out.write(buffer, 0, bytes)
-                        copiedSize += bytes
-                        bytes = inputStream.read(buffer)
-                    }
-
-                    out.flush()
-                    binFile.parentFile?.mkdirs()
-
-                    if (sourceSize == copiedSize && staging.renameTo(binFile)) {
+                    if (reusedEntry) {
+                        // the payload is already in the bin, so it is kept as it is and nothing is copied over it
                         copied.add(source)
-                        if (!reusedEntry) {
-                            rememberRecycleBinCopy(source, binFile)
-                        }
                         // without a record the file couldn't be restored, so the source must not be removed
                         if (mediaDB.updateDeleted("$RECYCLE_BIN$source", System.currentTimeMillis(), source) > 0) {
                             pathsCnt--
-                            if (reusedEntry) {
-                                reusedBinEntries[source] = ReusedBinEntry(priorRecord)
+                            reusedBinEntries[source] = ReusedBinEntry(priorRecord)
+                        }
+                    } else {
+                        staging = File.createTempFile("transfer", null, recycleBin)
+                        inputStream = openSource()
+                        out = staging.outputStream()
+
+                        var copiedSize = 0L
+                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                        var bytes = inputStream.read(buffer)
+                        while (bytes >= 0) {
+                            out.write(buffer, 0, bytes)
+                            copiedSize += bytes
+                            bytes = inputStream.read(buffer)
+                        }
+
+                        out.flush()
+                        binFile.parentFile?.mkdirs()
+
+                        if (sourceSize == copiedSize && staging.renameTo(binFile)) {
+                            copied.add(source)
+                            rememberRecycleBinCopy(source, binFile)
+                            // without a record the file couldn't be restored, so the source must not be removed
+                            if (mediaDB.updateDeleted("$RECYCLE_BIN$source", System.currentTimeMillis(), source) > 0) {
+                                pathsCnt--
                             }
                         }
                     }
