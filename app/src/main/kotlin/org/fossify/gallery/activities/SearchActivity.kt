@@ -293,18 +293,28 @@ class SearchActivity : SimpleActivity(), MediaOperationsListener {
             val copiedPaths = if (copiedToBin) filtered.map { it.path } else emptyList()
             // the screen must not refresh or close before the revert is done
             revertRecycleBinCopies(copiedPaths) {
-                if (!success) {
-                    toast(org.fossify.commons.R.string.unknown_error_occurred)
-                    return@revertRecycleBinCopies
-                }
-
-                mAllMedia.removeAll { item -> filtered.map { file -> file.path }.contains((item as? Medium)?.path) }
-
                 ensureBackgroundThread {
+                    // the result alone can't tell which files are gone, only the files themselves can
+                    val otgPath = config.OTGPath
+                    val deletedPaths = filtered.map { it.path }.filter { !getDoesFilePathExist(it, otgPath) }.toHashSet()
+                    val hasSurvivors = deletedPaths.size < filtered.size
+
                     val useRecycleBin = config.useRecycleBin
-                    filtered.forEach { file ->
-                        if (file.path.startsWith(recycleBinPath) || !useRecycleBin) {
-                            deleteDBPath(file.path)
+                    deletedPaths.forEach { path ->
+                        if (path.startsWith(recycleBinPath) || !useRecycleBin) {
+                            deleteDBPath(path)
+                        }
+                    }
+
+                    runOnUiThread {
+                        mAllMedia.removeAll { item -> (item as? Medium)?.path in deletedPaths }
+                        if (!success || hasSurvivors) {
+                            toast(org.fossify.commons.R.string.unknown_error_occurred)
+                        }
+
+                        if (hasSurvivors) {
+                            // the files that are still there were already dropped from the grid
+                            refreshItems()
                         }
                     }
                 }
