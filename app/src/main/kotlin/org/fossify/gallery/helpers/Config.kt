@@ -6,7 +6,6 @@ import android.os.Environment
 import androidx.core.content.edit
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
-import org.fossify.commons.extensions.getDoesFilePathExist
 import org.fossify.commons.helpers.BaseConfig
 import org.fossify.commons.helpers.FAVORITES
 import org.fossify.commons.helpers.PROTECTION_PATTERN
@@ -23,7 +22,6 @@ import org.fossify.gallery.models.AlbumCover
 import org.fossify.gallery.models.ScrollPositionState
 import org.fossify.gallery.models.Space
 import org.fossify.gallery.models.SpaceBrowsingState
-import java.io.File
 import java.util.Locale
 import java.util.UUID
 
@@ -1252,61 +1250,6 @@ class Config(context: Context) : BaseConfig(context) {
 
         if (changed) {
             saveSpaces(spaces)
-        }
-        return changed
-    }
-
-    fun pruneMissingSpaceFolders(context: Context): Boolean {
-        val currentSpaces = getSpaces()
-        if (currentSpaces.isEmpty()) {
-            return false
-        }
-
-        val storageRoots = getStorageRoots(context)
-        val otgPath = OTGPath
-        val isMissingOnMountedVolume: (String) -> Boolean = { rawPath ->
-            val resolved = resolveComparablePath(rawPath)
-            val owningRoot = storageRoots.firstOrNull { root ->
-                resolved.equals(root, ignoreCase = true) || resolved.startsWith("$root/", ignoreCase = true)
-            }
-            owningRoot != null &&
-                File(owningRoot).exists() &&
-                !context.getDoesFilePathExist(rawPath, otgPath)
-        }
-
-        var changed = false
-        val updatedSpaces = currentSpaces.map { space ->
-            val updatedFolders = space.folders
-                .filterNot(isMissingOnMountedVolume)
-                .toCollection(ArrayList())
-
-            val updatedExcluded = space.excludedFolders
-                ?.filterNot { !it.isPathInSpace(updatedFolders) || isMissingOnMountedVolume(it) }
-                ?.toCollection(ArrayList())
-                ?.ifEmpty { null }
-
-            val updatedFiles = space.files
-                ?.filterNot(isMissingOnMountedVolume)
-                ?.toCollection(ArrayList())
-                ?.ifEmpty { null }
-
-            if (updatedFolders != space.folders ||
-                updatedExcluded != space.excludedFolders ||
-                updatedFiles != space.files
-            ) {
-                changed = true
-                space.copy(
-                    folders = updatedFolders,
-                    excludedFolders = updatedExcluded,
-                    files = updatedFiles
-                )
-            } else {
-                space
-            }
-        }
-
-        if (changed) {
-            saveSpaces(updatedSpaces)
         }
         return changed
     }

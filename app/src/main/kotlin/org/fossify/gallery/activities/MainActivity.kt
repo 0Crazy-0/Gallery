@@ -33,6 +33,7 @@ import org.fossify.commons.extensions.beVisible
 import org.fossify.commons.extensions.beVisibleIf
 import org.fossify.commons.extensions.checkWhatsNew
 import org.fossify.commons.extensions.deleteFiles
+import org.fossify.commons.extensions.deleteFromMediaStore
 import org.fossify.commons.extensions.getContrastColor
 import org.fossify.commons.extensions.getDefaultCopyDestinationPath
 import org.fossify.commons.extensions.getDoesFilePathExist
@@ -65,6 +66,7 @@ import org.fossify.commons.extensions.isInDownloadDir
 import org.fossify.commons.extensions.isMediaFile
 import org.fossify.commons.extensions.isPathOnOTG
 import org.fossify.commons.extensions.isRawFast
+import org.fossify.commons.extensions.isRestrictedSAFOnlyRoot
 import org.fossify.commons.extensions.isRestrictedWithSAFSdk30
 import org.fossify.commons.extensions.isSvg
 import org.fossify.commons.extensions.isVideoFast
@@ -1141,13 +1143,6 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
         // empty folders are of no use when another app is picking media
         val includeEmptyFolders = !mIsThirdPartyIntent
-        ensureBackgroundThread {
-            if (config.pruneMissingSpaceFolders(this)) {
-                runOnUiThread {
-                    mSpacesDrawerHelper?.refresh()
-                }
-            }
-        }
         getCachedDirectories(
             getVideosOnly = getVideos && !getImages,
             getImagesOnly = getImages && !getVideos,
@@ -1476,7 +1471,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                     config.removeDeletedFoldersFromSpaces(deletedFolderPaths)
                 } else {
                     false
-                } || config.pruneMissingSpaceFolders(this)
+                }
 
                 val deletedSpaceMediaPaths = spaceMedia.map { it.path }.filter {
                     !getDoesFilePathExist(it, otgPath)
@@ -1546,12 +1541,49 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             callback(!anyFailed)
             return
         }
-        tryDeleteFileDirItem(
-            fileDirItem = folders[index],
-            allowDeleteFolder = true,
-            deleteFromDatabase = false
-        ) { ok ->
+
+        val folder = folders[index]
+        val onFolderDone = { ok: Boolean ->
             deleteFoldersSequentially(folders, index + 1, anyFailed || !ok, callback)
+        }
+
+        ensureBackgroundThread {
+            // Commons' deleteFileBg never calls back when it removes a non-empty folder through its
+            // own deleteRecursively, so the chain (space cleanup, DB cleanup, refresh) would never
+            // continue. Empty the folder here first (without following symlinks) so that a plain
+            // File.delete() on the empty directory is enough and we control the callback.
+            var deleted = false
+            if (!isPathOnOTG(folder.path) && !isRestrictedSAFOnlyRoot(folder.path)) {
+                val dir = File(folder.path)
+                if (!Files.isSymbolicLink(dir.toPath())) {
+                    deleteFolderContents(dir)
+                }
+                deleted = dir.delete()
+            }
+
+            runOnUiThread {
+                if (deleted) {
+                    onFolderDone(true)
+                } else {
+                    tryDeleteFileDirItem(
+                        fileDirItem = folder,
+                        allowDeleteFolder = true,
+                        deleteFromDatabase = false
+                    ) { ok -> onFolderDone(ok) }
+                }
+            }
+        }
+    }
+
+    private fun deleteFolderContents(dir: File) {
+        val children = dir.listFiles() ?: return
+        for (child in children) {
+            if (child.isDirectory && !Files.isSymbolicLink(child.toPath())) {
+                deleteFolderContents(child)
+            }
+            if (child.delete()) {
+                deleteFromMediaStore(child.absolutePath)
+            }
         }
     }
 
@@ -3607,9 +3639,6 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     }
 
     private fun showRemoveFoldersFromSpaceDialog() {
-        if (config.pruneMissingSpaceFolders(this)) {
-            mSpacesDrawerHelper?.refresh()
-        }
         val activeSpace = config.getActiveSpace() ?: return
         ManageSpaceFoldersDialog(
             activity = this,
