@@ -1365,8 +1365,26 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                                 removeFolders = canRemoveFolders, keptPaths = keptPaths
                             )
                         } else {
-                            toast(org.fossify.commons.R.string.unknown_error_occurred)
-                            refreshItems()
+                            // nothing is deleted after a failed transfer. Rolled back copies and untouched files keep
+                            // their Space references, only the files that were really moved to the bin leave the Space
+                            val movedPaths = renamedPaths.toHashSet()
+                            val movedSpacePaths = spaceMedia.map { it.path }.filter { it in movedPaths }
+                            ensureBackgroundThread {
+                                if (movedSpacePaths.isNotEmpty()) {
+                                    originatingSpaceId?.let { spaceId ->
+                                        config.removeFilesFromSpace(spaceId, movedSpacePaths)
+                                    }
+                                }
+
+                                runOnUiThread {
+                                    toast(org.fossify.commons.R.string.unknown_error_occurred)
+                                    if (movedSpacePaths.isNotEmpty()) {
+                                        onSpaceFoldersChanged()
+                                    } else {
+                                        refreshItems()
+                                    }
+                                }
+                            }
                         }
                     }
                 }
