@@ -50,8 +50,10 @@ import org.fossify.gallery.helpers.RECYCLE_BIN
 import org.fossify.gallery.helpers.TEMP_FOLDER_NAME
 import org.fossify.gallery.models.DateTaken
 import java.io.*
+import java.nio.file.Files
 import java.text.SimpleDateFormat
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 import androidx.core.net.toUri
 
 fun Activity.sharePath(path: String) {
@@ -392,18 +394,76 @@ fun BaseSimpleActivity.tryDeleteFileDirItem(
     fileDirItem: FileDirItem, allowDeleteFolder: Boolean = false, deleteFromDatabase: Boolean,
     callback: ((wasSuccess: Boolean) -> Unit)? = null
 ) {
-    deleteFile(fileDirItem, allowDeleteFolder, isDeletingMultipleFiles = false) {
-        if (deleteFromDatabase) {
+    // Commons' deleteFile stays silent after a successful recursive folder delete and when a SAF
+    // permission dialog is declined, so callers chaining work on the callback would stall. Report
+    // every terminal outcome here, exactly once.
+    val reported = AtomicBoolean(false)
+    val report = { success: Boolean, dropFromDatabase: Boolean ->
+        if (reported.compareAndSet(false, true)) {
             ensureBackgroundThread {
-                deleteDBPath(fileDirItem.path)
+                if (dropFromDatabase) {
+                    deleteDBPath(fileDirItem.path)
+                }
                 runOnUiThread {
-                    callback?.invoke(it)
+                    callback?.invoke(success)
                 }
             }
-        } else {
-            callback?.invoke(it)
         }
     }
+
+    ensureBackgroundThread {
+        val path = fileDirItem.path
+        val delegateToCommons = {
+            deleteFile(fileDirItem, allowDeleteFolder, isDeletingMultipleFiles = false) {
+                report(it, deleteFromDatabase)
+            }
+        }
+
+        val dir = File(path)
+        val isPlainFolder = allowDeleteFolder &&
+            !isPathOnOTG(path) &&
+            !isRestrictedSAFOnlyRoot(path) &&
+            dir.isDirectory &&
+            !Files.isSymbolicLink(dir.toPath())
+
+        if (!isPlainFolder) {
+            delegateToCommons()
+            return@ensureBackgroundThread
+        }
+
+        // Commons would run the same recursive delete itself and then never call back
+        if (deleteDirectoryTree(dir)) {
+            report(true, deleteFromDatabase)
+            return@ensureBackgroundThread
+        }
+
+        // Still there: Commons falls back to SAF, where a declined permission dialog is not reported
+        val onPermission = { granted: Boolean ->
+            if (granted) {
+                delegateToCommons()
+            } else {
+                report(false, false)
+            }
+        }
+        when {
+            needsStupidWritePermissions(path) -> handleSAFDialog(path, onPermission)
+            isAccessibleWithSAFSdk30(path) && !canManageMedia() -> handleSAFDialogSdk30(path, callback = onPermission)
+            else -> delegateToCommons()
+        }
+    }
+}
+
+// deletes the folder and everything below it without following symlinks
+private fun BaseSimpleActivity.deleteDirectoryTree(dir: File): Boolean {
+    if (dir.isDirectory && !Files.isSymbolicLink(dir.toPath())) {
+        dir.listFiles()?.forEach { deleteDirectoryTree(it) }
+    }
+
+    val deleted = dir.delete()
+    if (deleted) {
+        deleteFromMediaStore(dir.absolutePath)
+    }
+    return deleted
 }
 
 fun BaseSimpleActivity.movePathsInRecycleBin(

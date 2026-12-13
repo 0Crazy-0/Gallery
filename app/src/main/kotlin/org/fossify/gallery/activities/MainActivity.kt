@@ -1675,7 +1675,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             // Commons' deleteFileBg never calls back when it removes a non-empty folder through its
             // own deleteRecursively, so the chain (space cleanup, DB cleanup, refresh) would never
             // continue. Empty the folder here first (without following symlinks) so that a plain
-            // File.delete() on the empty directory is enough and we control the callback.
+            // File.delete() on the empty directory is enough. The tryDeleteFileDirItem fallback
+            // below reports every outcome, so onFolderDone always runs.
             var deleted = false
             var onlyKeptSubtreesLeft = false
             if (!isPathOnOTG(folder.path) && !isRestrictedSAFOnlyRoot(folder.path)) {
