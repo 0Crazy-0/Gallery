@@ -104,6 +104,7 @@ import org.fossify.gallery.dialogs.DeleteWithRememberDialog
 import org.fossify.gallery.dialogs.SaveAsDialog
 import org.fossify.gallery.dialogs.SelectSpaceDialog
 import org.fossify.gallery.dialogs.SlideshowDialog
+import org.fossify.gallery.extensions.checkRecycleBinAccepts
 import org.fossify.gallery.extensions.config
 import org.fossify.gallery.extensions.favoritesDB
 import org.fossify.gallery.extensions.fixDateTaken
@@ -1246,34 +1247,38 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
                     return@checkManageMediaOrHandleSAFDialogSdk30
                 }
 
-                mIgnoredPaths.add(fileDirItem.path)
-                val media = mMediaFiles.filter { !mIgnoredPaths.contains(it.path) } as ArrayList<Medium>
-                if (media.isNotEmpty()) {
-                    runOnUiThread {
-                        refreshUI(media, false)
-                    }
-                }
-
-                if (media.size == 1) {
-                    onPageSelected(0)
-                }
-
-                movePathsInRecycleBin(arrayListOf(path)) { moved ->
-                    if (moved) {
-                        tryDeleteFileDirItem(fileDirItem, false, false) {
-                            mIgnoredPaths.remove(fileDirItem.path)
-                            if (media.isEmpty()) {
-                                deleteDirectoryIfEmpty()
-                                finish()
-                            }
-                        }
-                    } else {
-                        toast(org.fossify.commons.R.string.unknown_error_occurred)
-                    }
-                }
+                checkRecycleBinAccepts(listOf(path)) { moveToRecycleBin(fileDirItem) }
             }
         } else {
             handleDeletion(fileDirItem)
+        }
+    }
+
+    private fun moveToRecycleBin(fileDirItem: FileDirItem) {
+        mIgnoredPaths.add(fileDirItem.path)
+        val media = mMediaFiles.filter { !mIgnoredPaths.contains(it.path) } as ArrayList<Medium>
+        if (media.isNotEmpty()) {
+            runOnUiThread {
+                refreshUI(media, false)
+            }
+        }
+
+        if (media.size == 1) {
+            onPageSelected(0)
+        }
+
+        movePathsInRecycleBin(arrayListOf(fileDirItem.path)) { moved ->
+            if (moved) {
+                tryDeleteFileDirItem(fileDirItem, false, false) {
+                    mIgnoredPaths.remove(fileDirItem.path)
+                    if (media.isEmpty()) {
+                        deleteDirectoryIfEmpty()
+                        finish()
+                    }
+                }
+            } else {
+                toast(org.fossify.commons.R.string.unknown_error_occurred)
+            }
         }
     }
 

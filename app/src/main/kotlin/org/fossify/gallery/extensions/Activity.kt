@@ -479,24 +479,33 @@ fun BaseSimpleActivity.movePathsInRecycleBin(
             if (otgPath.isNotEmpty() && source.startsWith(otgPath)) {
                 var inputStream: InputStream? = null
                 var out: OutputStream? = null
+                var staging: File? = null
                 try {
-                    val destination = "$recycleBinPath/$source"
-                    val fileDocument = getSomeDocumentFile(source)
-                    inputStream = applicationContext.contentResolver.openInputStream(fileDocument?.uri!!)
-                    out = getFileOutputStreamSync(destination, source.getMimeType())
+                    val binFile = File("$recycleBinPath/$source")
+                    val fileDocument = getSomeDocumentFile(source)!!
+                    val sourceSize = fileDocument.getItemSize(true)
+                    val openSource = { applicationContext.contentResolver.openInputStream(fileDocument.uri)!! }
+                    if (isRefusedByRecycleBin(source)) {
+                        continue
+                    }
+
+                    staging = File.createTempFile("transfer", null, recycleBin)
+                    inputStream = openSource()
+                    out = staging.outputStream()
 
                     var copiedSize = 0L
                     val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                    var bytes = inputStream!!.read(buffer)
+                    var bytes = inputStream.read(buffer)
                     while (bytes >= 0) {
-                        out!!.write(buffer, 0, bytes)
+                        out.write(buffer, 0, bytes)
                         copiedSize += bytes
                         bytes = inputStream.read(buffer)
                     }
 
-                    out?.flush()
+                    out.flush()
+                    binFile.parentFile?.mkdirs()
 
-                    if (fileDocument.getItemSize(true) == copiedSize && getDoesFilePathExist(destination)) {
+                    if (sourceSize == copiedSize && staging.renameTo(binFile)) {
                         mediaDB.updateDeleted("$RECYCLE_BIN$source", System.currentTimeMillis(), source)
                         pathsCnt--
                     }
@@ -509,12 +518,18 @@ fun BaseSimpleActivity.movePathsInRecycleBin(
                 } finally {
                     inputStream?.close()
                     out?.close()
+                    staging?.delete()
                 }
             } else {
                 val file = File(source)
                 val internalFile = File(recycleBinPath, source)
                 val lastModified = file.lastModified()
                 try {
+                    // checked before anything is written, so the earlier file and its record stay as they are
+                    if (isRefusedByRecycleBin(source)) {
+                        continue
+                    }
+
                     // the bin lists its files from the database, so the record has to exist before the move
                     val medium = findOrCreateMedium(source)
                     if (medium == null) {
@@ -528,10 +543,10 @@ fun BaseSimpleActivity.movePathsInRecycleBin(
                             renamed = true
                             true
                         } else {
-                            file.copyRecursively(internalFile, true)
+                            file.copyThroughStaging(internalFile, recycleBin)
                         }
                     } else {
-                        file.copyRecursively(internalFile, true)
+                        file.copyThroughStaging(internalFile, recycleBin)
                     }
 
                     if (moved && commitRecycleBinMove(source, medium, file, internalFile, renamed)) {
@@ -565,6 +580,84 @@ fun BaseSimpleActivity.movePathsInRecycleBin(
                 callback?.invoke(pathsCnt == 0)
             }
         }
+    }
+}
+
+// for screens that drop files from view right away, they have to ask before doing that
+fun BaseSimpleActivity.checkRecycleBinAccepts(paths: List<String>, onAccepted: () -> Unit) {
+    ensureBackgroundThread {
+        val refusedPath = try {
+            paths.firstOrNull { isRefusedByRecycleBin(it) }
+        } catch (e: Exception) {
+            // not a clash, the move itself reports what is wrong
+            null
+        }
+
+        if (refusedPath != null) {
+            runOnUiThread { showRecycleBinNameClashDialog(refusedPath.getFilenameFromPath()) }
+        } else {
+            runOnUiThread { onAccepted() }
+        }
+    }
+}
+
+private fun BaseSimpleActivity.showRecycleBinNameClashDialog(filename: String) {
+    ConfirmationDialog(
+        activity = this,
+        message = getString(R.string.recycle_bin_name_clash, filename),
+        positive = org.fossify.commons.R.string.ok,
+        negative = 0
+    ) {}
+}
+
+private fun BaseSimpleActivity.isRefusedByRecycleBin(source: String): Boolean {
+    val binFile = File(recycleBinPath, source)
+    if (!binFile.exists()) {
+        return false
+    }
+
+    val otgPath = config.OTGPath
+    return if (otgPath.isNotEmpty() && source.startsWith(otgPath)) {
+        val document = getSomeDocumentFile(source) ?: return false
+        binFile.holdsOtherContent(document.getItemSize(true)) { contentResolver.openInputStream(document.uri)!! }
+    } else {
+        val file = File(source)
+        file.exists() && binFile.holdsOtherContent(file.length()) { file.inputStream() }
+    }
+}
+
+// The bin path is also the restore path, so the bin can only keep one file per original path.
+// An identical file may take its place, which keeps retrying a partly failed move possible.
+private fun File.holdsOtherContent(sourceSize: Long, openSource: () -> InputStream): Boolean {
+    if (length() != sourceSize) {
+        return true
+    }
+
+    DataInputStream(openSource()).use { source ->
+        inputStream().use { binned ->
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            var count = binned.read(buffer)
+            while (count >= 0) {
+                val expected = ByteArray(count).also { source.readFully(it) }
+                if (!buffer.copyOf(count).contentEquals(expected)) {
+                    return true
+                }
+                count = binned.read(buffer)
+            }
+        }
+    }
+    return false
+}
+
+// a failed or interrupted copy must not stay under the bin path, it would block that path from then on
+private fun File.copyThroughStaging(target: File, stagingDir: File): Boolean {
+    val staging = File.createTempFile("transfer", null, stagingDir)
+    return try {
+        copyTo(staging, overwrite = true)
+        target.parentFile?.mkdirs()
+        staging.renameTo(target)
+    } finally {
+        staging.delete()
     }
 }
 

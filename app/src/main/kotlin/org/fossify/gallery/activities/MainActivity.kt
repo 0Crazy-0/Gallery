@@ -108,6 +108,7 @@ import org.fossify.gallery.dialogs.ManageSpaceFoldersDialog
 import org.fossify.gallery.dialogs.MultiFolderPickerDialog
 import org.fossify.gallery.extensions.addTempFolderIfNeeded
 import org.fossify.gallery.extensions.captureScrollPosition
+import org.fossify.gallery.extensions.checkRecycleBinAccepts
 import org.fossify.gallery.extensions.config
 import org.fossify.gallery.extensions.createDirectoryFromMedia
 import org.fossify.gallery.extensions.directoryDB
@@ -1351,23 +1352,25 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 itemsToDelete.mapTo(pathsToDelete) { it.path }
 
                 ensureSpaceMediaInDB(spaceMedia)
-                movePathsInRecycleBin(pathsToDelete, tryMove = true) { wasSuccess ->
-                    if (wasSuccess) {
-                        ensureBackgroundThread {
-                            val otgPath = config.OTGPath
-                            val remainingItems = itemsToDelete.filterTo(ArrayList()) {
-                                getDoesFilePathExist(it.path, otgPath)
+                checkRecycleBinAccepts(pathsToDelete) {
+                    movePathsInRecycleBin(pathsToDelete, tryMove = true) { wasSuccess ->
+                        if (wasSuccess) {
+                            ensureBackgroundThread {
+                                val otgPath = config.OTGPath
+                                val remainingItems = itemsToDelete.filterTo(ArrayList()) {
+                                    getDoesFilePathExist(it.path, otgPath)
+                                }
+                                runOnUiThread {
+                                    deleteFilteredFileDirItems(
+                                        remainingItems, safeFolders, spaceMedia, originatingSpaceId, true,
+                                        removeFolders = canRemoveFolders, keptPaths = keptPaths
+                                    )
+                                }
                             }
-                            runOnUiThread {
-                                deleteFilteredFileDirItems(
-                                    remainingItems, safeFolders, spaceMedia, originatingSpaceId, true,
-                                    removeFolders = canRemoveFolders, keptPaths = keptPaths
-                                )
-                            }
+                        } else {
+                            toast(org.fossify.commons.R.string.unknown_error_occurred)
+                            refreshItems()
                         }
-                    } else {
-                        toast(org.fossify.commons.R.string.unknown_error_occurred)
-                        refreshItems()
                     }
                 }
             }

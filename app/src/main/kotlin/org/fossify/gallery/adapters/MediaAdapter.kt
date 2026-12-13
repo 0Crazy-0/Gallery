@@ -57,6 +57,7 @@ import org.fossify.gallery.databinding.VideoItemGridBinding
 import org.fossify.gallery.databinding.VideoItemListBinding
 import org.fossify.gallery.dialogs.DeleteWithRememberDialog
 import org.fossify.gallery.dialogs.SelectSpaceDialog
+import org.fossify.gallery.extensions.checkRecycleBinAccepts
 import org.fossify.gallery.extensions.config
 import org.fossify.gallery.extensions.fixDateTaken
 import org.fossify.gallery.extensions.getShortcutImage
@@ -659,11 +660,21 @@ class MediaAdapter(
                     removeMedia.add(medium)
                 }
 
-                media.removeAll(removeMedia.toSet())
-                listener?.tryDeleteFiles(fileDirItems, skipRecycleBin)
-                listener?.updateMediaGridDecoration(media)
-                removeSelectedItems(positions)
-                currentMediaHash = media.hashCode()
+                val removeFromView = {
+                    media.removeAll(removeMedia.toSet())
+                    listener?.tryDeleteFiles(fileDirItems, skipRecycleBin)
+                    listener?.updateMediaGridDecoration(media)
+                    removeSelectedItems(positions)
+                    currentMediaHash = media.hashCode()
+                }
+
+                val movesToBin = config.useRecycleBin && !skipRecycleBin &&
+                    !selectedPaths.first().startsWith(activity.recycleBinPath)
+                if (movesToBin) {
+                    activity.checkRecycleBinAccepts(selectedPaths) { removeFromView() }
+                } else {
+                    removeFromView()
+                }
             }
         }
     }
