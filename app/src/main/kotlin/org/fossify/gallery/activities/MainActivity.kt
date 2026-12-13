@@ -1286,9 +1286,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         refreshMenuItems()
     }
 
-    override fun deleteFolders(folders: ArrayList<File>, spaceMedia: List<Medium>) {
-        // captured before the scan, the active Space can change while it runs
-        val originatingSpaceId = config.getActiveSpace()?.id
+    override fun deleteFolders(folders: ArrayList<File>, spaceMedia: List<Medium>, originatingSpaceId: String?) {
         val storageRoots = getStorageRoots(this)
         val safeFolders = folders.filterTo(ArrayList()) {
             it.isDirectory && !isProtectedSystemPath(it.absolutePath, storageRoots, this)

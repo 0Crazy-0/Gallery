@@ -167,6 +167,9 @@ class DirectoryAdapter(
     var isPickSourceMode = false
     private var pickedSourcePaths: Set<String> = emptySet()
 
+    // the Space the selection was made in, the active one can change while the selection is still open
+    private var selectionSpaceId: String? = null
+
     private var showMediaCount = config.showFolderMediaCount
     private var folderStyle = config.folderStyle
     private var limitFolderTitle = config.limitFolderTitle
@@ -365,7 +368,9 @@ class DirectoryAdapter(
         }
     }
 
-    override fun onActionModeCreated() {}
+    override fun onActionModeCreated() {
+        selectionSpaceId = config.getActiveSpace()?.id
+    }
 
     override fun onActionModeDestroyed() {
         if (isDragAndDropping) {
@@ -1054,6 +1059,8 @@ class DirectoryAdapter(
             return
         }
 
+        // read before any async step, a new selection would overwrite it
+        val originatingSpaceId = selectionSpaceId
         val storageRoots = getStorageRoots(activity)
         val (protectedDirs, deletableDirs) = selectedDirs.partition {
             !it.areFavorites() && !it.isRecycleBin() && isProtectedSystemPath(it.path, storageRoots, activity)
@@ -1121,7 +1128,7 @@ class DirectoryAdapter(
                         finishActMode()
                         runSpecialActions {
                             if (selectedMedia.isNotEmpty()) {
-                                listener?.deleteFolders(folderFiles, selectedMedia)
+                                listener?.deleteFolders(folderFiles, selectedMedia, originatingSpaceId)
                             }
                         }
                         return@handleLockedFolderOpeningForFolders
@@ -1140,11 +1147,11 @@ class DirectoryAdapter(
                             if (inspection.requiresSecondConfirmation || useRecycleBin) {
                                 ConfirmFolderDeletionDetailsDialog(activity, inspection, useRecycleBin) {
                                     finishActMode()
-                                    runSpecialActions { listener?.deleteFolders(folderFiles, selectedMedia) }
+                                    runSpecialActions { listener?.deleteFolders(folderFiles, selectedMedia, originatingSpaceId) }
                                 }
                             } else {
                                 finishActMode()
-                                runSpecialActions { listener?.deleteFolders(folderFiles, selectedMedia) }
+                                runSpecialActions { listener?.deleteFolders(folderFiles, selectedMedia, originatingSpaceId) }
                             }
                         }
                     }
