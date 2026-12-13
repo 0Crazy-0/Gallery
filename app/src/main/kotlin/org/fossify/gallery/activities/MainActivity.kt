@@ -1291,6 +1291,18 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         val safeFolders = folders.filterTo(ArrayList()) {
             it.isDirectory && !isProtectedSystemPath(it.absolutePath, storageRoots, this)
         }
+
+        // the selected folders were already unlocked by the caller, the locked ones inside them were not
+        resolveLockedSubfolders(safeFolders) { keptPaths ->
+            deleteSafeFolders(safeFolders, spaceMedia, keptPaths)
+        }
+    }
+
+    private fun deleteSafeFolders(
+        safeFolders: ArrayList<File>,
+        spaceMedia: List<Medium>,
+        keptPaths: Set<String>
+    ) {
         val fileDirItems = safeFolders
             .mapTo(ArrayList(safeFolders.size)) { FileDirItem(it.absolutePath, it.name, true) }
 
@@ -1331,7 +1343,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         val canRemoveFolders = !isRPlus() || isExternalStorageManager()
         if (useRecycleBin) {
             ensureBackgroundThread {
-                val itemsToDelete = collectFolderMediaItems(fileDirItems, spaceMedia, includeAllMedia = false)
+                val itemsToDelete = collectFolderMediaItems(fileDirItems, spaceMedia, includeAllMedia = false, keptPaths = keptPaths)
                 val pathsToDelete = ArrayList<String>(itemsToDelete.size)
                 itemsToDelete.mapTo(pathsToDelete) { it.path }
 
@@ -1346,7 +1358,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                             runOnUiThread {
                                 deleteFilteredFileDirItems(
                                     remainingItems, safeFolders, spaceMedia, originatingSpaceId, true,
-                                    removeFolders = canRemoveFolders
+                                    removeFolders = canRemoveFolders, keptPaths = keptPaths
                                 )
                             }
                         }
@@ -1358,11 +1370,11 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             }
         } else if (isRPlus() && !isExternalStorageManager()) {
             ensureBackgroundThread {
-                val itemsToDelete = collectFolderMediaItems(fileDirItems, spaceMedia, includeAllMedia = true)
+                val itemsToDelete = collectFolderMediaItems(fileDirItems, spaceMedia, includeAllMedia = true, keptPaths = keptPaths)
                 runOnUiThread {
                     deleteFilteredFileDirItems(
                         itemsToDelete, safeFolders, spaceMedia, originatingSpaceId, false,
-                        removeFolders = false
+                        removeFolders = false, keptPaths = keptPaths
                     )
                 }
             }
@@ -1373,15 +1385,81 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 .mapTo(ArrayList()) { medium -> medium.toFileDirItem() }
             deleteFilteredFileDirItems(
                 externalSpaceMedia, safeFolders, spaceMedia, originatingSpaceId, false,
-                removeFolders = true
+                removeFolders = true, keptPaths = keptPaths
             )
         }
+    }
+
+    // Locked subfolders can't be covered by the lock of the selected parent, so each one is resolved here
+    // before its contents are moved or deleted. Those that stay locked are returned and left intact.
+    private fun resolveLockedSubfolders(roots: List<File>, onResolved: (Set<String>) -> Unit) {
+        if (roots.isEmpty()) {
+            onResolved(emptySet())
+            return
+        }
+
+        ensureBackgroundThread {
+            val queued = roots.mapTo(HashSet()) { it.absolutePath }
+            val pending = ArrayDeque<File>()
+            roots.forEach { root ->
+                findLockedSubfolders(root, queued).forEach { pending.addLast(it) }
+            }
+            runOnUiThread { unlockNextSubfolder(pending, queued, HashSet(), onResolved) }
+        }
+    }
+
+    private fun unlockNextSubfolder(
+        pending: ArrayDeque<File>,
+        queued: MutableSet<String>,
+        keptPaths: MutableSet<String>,
+        onResolved: (Set<String>) -> Unit
+    ) {
+        val folder = pending.removeFirstOrNull()
+        if (folder == null) {
+            onResolved(keptPaths)
+            return
+        }
+
+        handleLockedFolderOpening(folder.absolutePath) { unlocked ->
+            if (unlocked) {
+                // the locked folders inside it can only be reached once it is open
+                ensureBackgroundThread {
+                    findLockedSubfolders(folder, queued).forEach { pending.addLast(it) }
+                    runOnUiThread { unlockNextSubfolder(pending, queued, keptPaths, onResolved) }
+                }
+            } else {
+                keptPaths.add(folder.absolutePath)
+                unlockNextSubfolder(pending, queued, keptPaths, onResolved)
+            }
+        }
+    }
+
+    private fun findLockedSubfolders(root: File, queued: MutableSet<String>): List<File> {
+        val lockedFolders = ArrayList<File>()
+        val queue = ArrayDeque<File>()
+        queue.addLast(root)
+        while (queue.isNotEmpty()) {
+            val dir = queue.removeFirst()
+            dir.listFiles()?.forEach { child ->
+                if (child.isDirectory && !Files.isSymbolicLink(child.toPath())) {
+                    if (config.isFolderProtected(child.absolutePath)) {
+                        if (queued.add(child.absolutePath)) {
+                            lockedFolders.add(child)
+                        }
+                    } else {
+                        queue.addLast(child)
+                    }
+                }
+            }
+        }
+        return lockedFolders
     }
 
     private fun collectFolderMediaItems(
         fileDirItems: List<FileDirItem>,
         spaceMedia: List<Medium>,
-        includeAllMedia: Boolean
+        includeAllMedia: Boolean,
+        keptPaths: Set<String>
     ): ArrayList<FileDirItem> {
         val itemsToDelete = ArrayList<FileDirItem>()
         val seenPaths = HashSet<String>()
@@ -1403,7 +1481,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 }
 
                 if (file.isDirectory) {
-                    if (!Files.isSymbolicLink(file.toPath())) {
+                    if (!Files.isSymbolicLink(file.toPath()) && !keptPaths.contains(file.absolutePath)) {
                         queue.addLast(file)
                     }
                 } else if (file.absolutePath.isMediaFile()) {
@@ -1425,7 +1503,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
 
         spaceMedia.forEach { medium ->
-            if (seenPaths.add(medium.path)) {
+            // media inside a subtree that stayed locked is left intact like the rest of that subtree
+            if (!medium.path.isPathInSpace(keptPaths) && seenPaths.add(medium.path)) {
                 itemsToDelete.add(medium.toFileDirItem())
             }
         }
@@ -1462,7 +1541,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         spaceMedia: List<Medium> = emptyList(),
         originatingSpaceId: String? = config.getActiveSpace()?.id,
         useRecycleBin: Boolean = config.useRecycleBin && !config.tempSkipRecycleBin,
-        removeFolders: Boolean
+        removeFolders: Boolean,
+        keptPaths: Set<String>
     ) {
         val otgPath = config.OTGPath
         var hadDeleteFailure = false
@@ -1535,7 +1615,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             }
 
             if (foldersToDelete.isNotEmpty()) {
-                deleteFoldersSequentially(foldersToDelete) { wasSuccess ->
+                deleteFoldersSequentially(foldersToDelete, keptPaths) { wasSuccess ->
                     if (!wasSuccess) {
                         hadDeleteFailure = true
                     }
@@ -1562,7 +1642,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                                 .forEach { mediaDB.deleteMediumPath(it.path) }
                         }
                         if (removeFolders) {
-                            folders.forEach { deleteEmptyFolderTree(it) }
+                            folders.forEach { deleteEmptyFolderTree(it, keptPaths) }
                         }
                         runOnUiThread { finishDeleteFolders() }
                     }
@@ -1575,6 +1655,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
     private fun deleteFoldersSequentially(
         folders: List<FileDirItem>,
+        keptPaths: Set<String>,
         index: Int = 0,
         anyFailed: Boolean = false,
         callback: (allOk: Boolean) -> Unit
@@ -1586,8 +1667,9 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
         val folder = folders[index]
         val onFolderDone = { ok: Boolean ->
-            deleteFoldersSequentially(folders, index + 1, anyFailed || !ok, callback)
+            deleteFoldersSequentially(folders, keptPaths, index + 1, anyFailed || !ok, callback)
         }
+        val keepsLockedSubtree = keptPaths.any { it.startsWith(folder.path.trimEnd('/') + "/") }
 
         ensureBackgroundThread {
             // Commons' deleteFileBg never calls back when it removes a non-empty folder through its
@@ -1595,17 +1677,23 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             // continue. Empty the folder here first (without following symlinks) so that a plain
             // File.delete() on the empty directory is enough and we control the callback.
             var deleted = false
+            var onlyKeptSubtreesLeft = false
             if (!isPathOnOTG(folder.path) && !isRestrictedSAFOnlyRoot(folder.path)) {
                 val dir = File(folder.path)
                 if (!Files.isSymbolicLink(dir.toPath())) {
-                    deleteFolderContents(dir)
+                    deleteFolderContents(dir, keptPaths)
                 }
                 deleted = dir.delete()
+                onlyKeptSubtreesLeft = !deleted && keepsLockedSubtree && holdsOnlyKeptSubtrees(dir, keptPaths)
             }
 
             runOnUiThread {
                 if (deleted) {
                     onFolderDone(true)
+                } else if (keepsLockedSubtree) {
+                    // the locked subtree stays on purpose, but anything else that could not be deleted is
+                    // a failure. The recursive fallback below must be skipped, it would delete the subtree too
+                    onFolderDone(onlyKeptSubtreesLeft)
                 } else {
                     tryDeleteFileDirItem(
                         fileDirItem = folder,
@@ -1617,25 +1705,47 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
     }
 
+    // true when everything left inside the folder belongs to a kept subtree or only leads to one
+    private fun holdsOnlyKeptSubtrees(dir: File, keptPaths: Set<String>): Boolean {
+        val children = dir.listFiles() ?: return false
+        return children.isNotEmpty() && children.all { child ->
+            keptPaths.contains(child.absolutePath) ||
+                (
+                    child.isDirectory &&
+                        !Files.isSymbolicLink(child.toPath()) &&
+                        keptPaths.any { it.startsWith(child.absolutePath + "/") } &&
+                        holdsOnlyKeptSubtrees(child, keptPaths)
+                    )
+        }
+    }
+
     // only removes directories that end up without any file, anything else is left untouched
-    private fun deleteEmptyFolderTree(dir: File) {
-        if (isPathOnOTG(dir.path) || isRestrictedSAFOnlyRoot(dir.path) || Files.isSymbolicLink(dir.toPath())) {
+    private fun deleteEmptyFolderTree(dir: File, keptPaths: Set<String>) {
+        if (isPathOnOTG(dir.path) ||
+            isRestrictedSAFOnlyRoot(dir.path) ||
+            Files.isSymbolicLink(dir.toPath()) ||
+            keptPaths.contains(dir.absolutePath)
+        ) {
             return
         }
 
         dir.listFiles()?.forEach { child ->
             if (child.isDirectory) {
-                deleteEmptyFolderTree(child)
+                deleteEmptyFolderTree(child, keptPaths)
             }
         }
         dir.delete()
     }
 
-    private fun deleteFolderContents(dir: File) {
+    private fun deleteFolderContents(dir: File, keptPaths: Set<String>) {
         val children = dir.listFiles() ?: return
         for (child in children) {
+            if (keptPaths.contains(child.absolutePath)) {
+                continue
+            }
+
             if (child.isDirectory && !Files.isSymbolicLink(child.toPath())) {
-                deleteFolderContents(child)
+                deleteFolderContents(child, keptPaths)
             }
             if (child.delete()) {
                 deleteFromMediaStore(child.absolutePath)
