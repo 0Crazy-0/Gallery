@@ -278,6 +278,8 @@ class SearchActivity : SimpleActivity(), MediaOperationsListener {
                     deleteFilteredFiles(filtered, copiedToBin = true)
                 } else {
                     toast(org.fossify.commons.R.string.unknown_error_occurred)
+                    // the adapter already dropped the items, the files are still there so the grid is loaded again
+                    refreshItems()
                 }
             }
         } else {
