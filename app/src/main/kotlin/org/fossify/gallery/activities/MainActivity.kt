@@ -1373,12 +1373,15 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         includeAllMedia: Boolean
     ): ArrayList<FileDirItem> {
         val itemsToDelete = ArrayList<FileDirItem>()
+        val seenPaths = HashSet<String>()
         val filter = config.filterMedia
         val showHidden = config.shouldShowHidden
         val queue = ArrayDeque<File>()
-        fileDirItems.filter { it.isDirectory }.forEach {
-            queue.addLast(File(it.path))
-        }
+        fileDirItems
+            .filter { it.isDirectory }
+            .map { File(it.path) }
+            .distinctBy { it.path }
+            .forEach { queue.addLast(it) }
 
         while (queue.isNotEmpty()) {
             val dir = queue.removeFirst()
@@ -1401,15 +1404,17 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                             (file.isSvg() && filter and TYPE_SVGS != 0)
                         )
                     if (matchesFilter) {
-                        itemsToDelete.add(file.toFileDirItem(applicationContext))
+                        val item = file.toFileDirItem(applicationContext)
+                        if (seenPaths.add(item.path)) {
+                            itemsToDelete.add(item)
+                        }
                     }
                 }
             }
         }
 
-        val existingPaths = itemsToDelete.mapTo(HashSet()) { it.path }
         spaceMedia.forEach { medium ->
-            if (existingPaths.add(medium.path)) {
+            if (seenPaths.add(medium.path)) {
                 itemsToDelete.add(medium.toFileDirItem())
             }
         }
