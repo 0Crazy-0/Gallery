@@ -1304,6 +1304,9 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         originatingSpaceId: String?,
         keptPaths: Set<String>
     ) {
+        // a selected folder inside a subtree that stayed locked is left intact like the rest of that subtree
+        safeFolders.removeAll { it.absolutePath.isPathInSpace(keptPaths) }
+
         val fileDirItems = safeFolders
             .mapTo(ArrayList(safeFolders.size)) { FileDirItem(it.absolutePath, it.name, true) }
 
@@ -1414,11 +1417,13 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         keptPaths: MutableSet<String>,
         onResolved: (Set<String>) -> Unit
     ) {
-        val folder = pending.removeFirstOrNull()
+        // parents go first, so nothing is asked about a folder inside a subtree that stays locked
+        val folder = pending.minByOrNull { it.absolutePath.length }
         if (folder == null) {
             onResolved(keptPaths)
             return
         }
+        pending.remove(folder)
 
         handleLockedFolderOpening(folder.absolutePath) { unlocked ->
             if (unlocked) {
@@ -1429,6 +1434,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 }
             } else {
                 keptPaths.add(folder.absolutePath)
+                pending.removeAll { it.absolutePath.isPathInSpace(keptPaths) }
                 unlockNextSubfolder(pending, queued, keptPaths, onResolved)
             }
         }
