@@ -29,7 +29,9 @@ data class FolderDeletionInspection(
     val sampleSubfolderNames: List<String>,
     val fileCount: Int,
     val fileCountCapped: Boolean,
-    val specialFolders: List<SpecialFolderMatch>
+    val specialFolders: List<SpecialFolderMatch>,
+    // subfolders past the scan limit were skipped, so the files inside them are not part of fileCount
+    val fileCountIncomplete: Boolean = false
 ) {
     val requiresSecondConfirmation: Boolean
         get() = subfolderCount > 0 || specialFolders.isNotEmpty()
@@ -155,6 +157,7 @@ fun inspectFoldersForDeletion(
     var subfolderCountCapped = false
     var fileCount = 0
     var fileCountCapped = false
+    var fileCountIncomplete = false
     val sampleSubfolderNames = ArrayList<String>(MAX_SAMPLE_SUBFOLDER_NAMES)
     val queue = ArrayDeque<File>()
 
@@ -170,6 +173,7 @@ fun inspectFoldersForDeletion(
                     queue.addLast(child)
                 } else {
                     subfolderCountCapped = true
+                    fileCountIncomplete = true
                 }
             } else if (!child.isDirectory) {
                 if (fileCount < FOLDER_SCAN_ITEM_LIMIT) {
@@ -194,6 +198,7 @@ fun inspectFoldersForDeletion(
                     queue.addLast(child)
                 } else {
                     subfolderCountCapped = true
+                    fileCountIncomplete = true
                 }
             } else if (!child.isDirectory) {
                 if (fileCount < FOLDER_SCAN_ITEM_LIMIT) {
@@ -215,7 +220,8 @@ fun inspectFoldersForDeletion(
         sampleSubfolderNames = sampleSubfolderNames,
         fileCount = fileCount,
         fileCountCapped = fileCountCapped,
-        specialFolders = specialMatches.values.toList()
+        specialFolders = specialMatches.values.toList(),
+        fileCountIncomplete = fileCountIncomplete
     )
 }
 

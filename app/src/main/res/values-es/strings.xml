@@ -368,6 +368,12 @@
         <item quantity="other">%d archivos</item>
     </plurals>
     <string name="more_than_files">más de %d archivos</string>
+    <plurals name="at_least_files_count">
+        <item quantity="one">al menos %d archivo</item>
+        <item quantity="many">al menos %d archivos</item>
+        <item quantity="other">al menos %d archivos</item>
+    </plurals>
+    <string name="unknown_files_count">una cantidad desconocida de archivos</string>
     <string name="subfolder_names_more">%1$s, +%2$d más</string>
     <string name="subfolder_names_capped">%1$s, …</string>
     <string name="delete_subfolders_and_files_warning">Se eliminarán también %1$s (%2$s) y %3$s.</string>

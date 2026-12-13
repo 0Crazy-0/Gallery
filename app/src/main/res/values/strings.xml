@@ -389,6 +389,11 @@
         <item quantity="other">%d files</item>
     </plurals>
     <string name="more_than_files">more than %d files</string>
+    <plurals name="at_least_files_count">
+        <item quantity="one">at least %d file</item>
+        <item quantity="other">at least %d files</item>
+    </plurals>
+    <string name="unknown_files_count">an unknown number of files</string>
     <string name="subfolder_names_more">%1$s, +%2$d more</string>
     <string name="subfolder_names_capped">%1$s, …</string>
     <string name="delete_subfolders_and_files_warning">This will also delete %1$s (%2$s) and %3$s.</string>

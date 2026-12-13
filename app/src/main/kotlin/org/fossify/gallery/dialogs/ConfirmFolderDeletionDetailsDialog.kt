@@ -125,6 +125,19 @@ class ConfirmFolderDeletionDetailsDialog(
     }
 
     private fun formatFilesText(): String? {
+        if (inspection.fileCountIncomplete && !inspection.fileCountCapped) {
+            // subfolders past the scan limit were not counted: show a lower bound, or no number at all
+            return if (inspection.fileCount > 0) {
+                activity.resources.getQuantityString(
+                    R.plurals.at_least_files_count,
+                    inspection.fileCount,
+                    inspection.fileCount
+                )
+            } else {
+                activity.getString(R.string.unknown_files_count)
+            }
+        }
+
         if (inspection.fileCount <= 0 && !inspection.fileCountCapped) {
             return null
         }
