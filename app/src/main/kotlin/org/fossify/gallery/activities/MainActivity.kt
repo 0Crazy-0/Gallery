@@ -1370,7 +1370,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                             val remainingItems = itemsToDelete.filterTo(ArrayList()) { it.path !in renamed }
                             deleteFilteredFileDirItems(
                                 remainingItems, safeFolders, spaceMedia, originatingSpaceId, true,
-                                removeFolders = canRemoveFolders, keptPaths = effectiveKeptPaths
+                                removeFolders = canRemoveFolders, keptPaths = effectiveKeptPaths,
+                                sourcePaths = itemsToDelete.map { it.path }
                             )
                         } else {
                             // nothing is deleted after a failed transfer. Rolled back copies and untouched files keep
@@ -1627,7 +1628,9 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         originatingSpaceId: String? = config.getActiveSpace()?.id,
         useRecycleBin: Boolean = config.useRecycleBin && !config.tempSkipRecycleBin,
         removeFolders: Boolean,
-        keptPaths: Set<String>
+        keptPaths: Set<String>,
+        // every path that was emptied by this deletion, including the ones moved away by a rename
+        sourcePaths: Collection<String> = fileDirItems.map { it.path }
     ) {
         val otgPath = config.OTGPath
         var hadDeleteFailure = false
@@ -1708,11 +1711,20 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             }
 
             if (foldersToDelete.isNotEmpty()) {
-                deleteFoldersSequentially(foldersToDelete, keptPaths, removedSubfolders) { wasSuccess ->
-                    if (!wasSuccess) {
-                        hadDeleteFailure = true
+                ensureBackgroundThread {
+                    // a file that is at one of the emptied paths now is a replacement, not what was deleted, so the
+                    // recursive stage keeps it. Folders that end up without any file are still removed.
+                    val protectedPaths = keptPaths + sourcePaths.filter { getDoesFilePathExist(it, otgPath) }
+                    runOnUiThread {
+                        deleteFoldersSequentially(
+                            foldersToDelete, protectedPaths, removedSubfolders, emptiedPaths = sourcePaths.toSet()
+                        ) { wasSuccess ->
+                            if (!wasSuccess) {
+                                hadDeleteFailure = true
+                            }
+                            finishDeleteFolders()
+                        }
                     }
-                    finishDeleteFolders()
                 }
             } else {
                 finishDeleteFolders()
@@ -1753,6 +1765,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         removedSubfolders: MutableList<String>,
         index: Int = 0,
         anyFailed: Boolean = false,
+        // paths that this deletion emptied, a file found at one of them is a replacement and is never deleted
+        emptiedPaths: Set<String> = emptySet(),
         callback: (allOk: Boolean) -> Unit
     ) {
         if (index >= folders.size) {
@@ -1762,7 +1776,9 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
         val folder = folders[index]
         val onFolderDone = { ok: Boolean ->
-            deleteFoldersSequentially(folders, keptPaths, removedSubfolders, index + 1, anyFailed || !ok, callback)
+            deleteFoldersSequentially(
+                folders, keptPaths, removedSubfolders, index + 1, anyFailed || !ok, emptiedPaths, callback
+            )
         }
         val keepsLockedSubtree = keptPaths.any { it.startsWith(folder.path.trimEnd('/') + "/") }
 
@@ -1774,21 +1790,23 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             // below reports every outcome, so onFolderDone always runs.
             var deleted = false
             var onlyKeptSubtreesLeft = false
+            var keptReplacement = false
             if (!isPathOnOTG(folder.path) && !isRestrictedSAFOnlyRoot(folder.path)) {
                 val dir = File(folder.path)
                 if (!Files.isSymbolicLink(dir.toPath())) {
-                    deleteFolderContents(dir, keptPaths, removedSubfolders)
+                    keptReplacement = deleteFolderContents(dir, keptPaths, emptiedPaths, removedSubfolders)
                 }
                 deleted = dir.delete()
-                onlyKeptSubtreesLeft = !deleted && keepsLockedSubtree && holdsOnlyKeptSubtrees(dir, keptPaths)
+                onlyKeptSubtreesLeft = !deleted && (keepsLockedSubtree || keptReplacement) &&
+                    holdsOnlyKeptSubtrees(dir, keptPaths + emptiedPaths)
             }
 
             runOnUiThread {
                 if (deleted) {
                     onFolderDone(true)
-                } else if (keepsLockedSubtree) {
-                    // the locked subtree stays on purpose, but anything else that could not be deleted is
-                    // a failure. The recursive fallback below must be skipped, it would delete the subtree too
+                } else if (keepsLockedSubtree || keptReplacement) {
+                    // the locked subtree or a replacement stays on purpose, but anything else that could not be
+                    // deleted is a failure. The recursive fallback below must be skipped, it would delete them too
                     onFolderDone(onlyKeptSubtreesLeft)
                 } else {
                     tryDeleteFileDirItem(
@@ -1835,16 +1853,29 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
     }
 
-    private fun deleteFolderContents(dir: File, keptPaths: Set<String>, removedSubfolders: MutableList<String>) {
-        val children = dir.listFiles() ?: return
+    // returns true when a replacement was found at an emptied path and left in place. That is checked right before
+    // each delete, so a file that appeared after the deletion started is kept as well.
+    private fun deleteFolderContents(
+        dir: File,
+        keptPaths: Set<String>,
+        emptiedPaths: Set<String>,
+        removedSubfolders: MutableList<String>
+    ): Boolean {
+        var keptReplacement = false
+        val children = dir.listFiles() ?: return false
         for (child in children) {
             if (keptPaths.contains(child.absolutePath)) {
                 continue
             }
 
+            if (!child.isDirectory && emptiedPaths.contains(child.absolutePath)) {
+                keptReplacement = true
+                continue
+            }
+
             val isSubfolder = child.isDirectory && !Files.isSymbolicLink(child.toPath())
-            if (isSubfolder) {
-                deleteFolderContents(child, keptPaths, removedSubfolders)
+            if (isSubfolder && deleteFolderContents(child, keptPaths, emptiedPaths, removedSubfolders)) {
+                keptReplacement = true
             }
             if (child.delete()) {
                 deleteFromMediaStore(child.absolutePath)
@@ -1853,6 +1884,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 }
             }
         }
+        return keptReplacement
     }
 
     private fun setupLayoutManager() {
