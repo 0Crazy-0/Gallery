@@ -50,8 +50,10 @@ import org.fossify.gallery.helpers.TEMP_FOLDER_NAME
 import org.fossify.gallery.models.DateTaken
 import java.io.*
 import java.nio.file.Files
+import java.nio.file.attribute.BasicFileAttributes
 import java.text.SimpleDateFormat
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import androidx.core.net.toUri
 
@@ -478,6 +480,8 @@ fun BaseSimpleActivity.movePathsInRecycleBin(
         val copied = ArrayList<String>()
 
         for (source in paths) {
+            // only a copy made by this call may be rolled back, never one that an earlier call left behind
+            recycleBinCopies.remove(source)
             if (otgPath.isNotEmpty() && source.startsWith(otgPath)) {
                 var inputStream: InputStream? = null
                 var out: OutputStream? = null
@@ -509,6 +513,7 @@ fun BaseSimpleActivity.movePathsInRecycleBin(
 
                     if (sourceSize == copiedSize && staging.renameTo(binFile)) {
                         copied.add(source)
+                        rememberRecycleBinCopy(source, binFile)
                         // without a record the file couldn't be restored, so the source must not be removed
                         if (mediaDB.updateDeleted("$RECYCLE_BIN$source", System.currentTimeMillis(), source) > 0) {
                             pathsCnt--
@@ -566,6 +571,10 @@ fun BaseSimpleActivity.movePathsInRecycleBin(
                         if (config.keepLastModified && lastModified != 0L) {
                             internalFile.setLastModified(lastModified)
                         }
+
+                        if (!renamed) {
+                            rememberRecycleBinCopy(source, internalFile)
+                        }
                     }
                 } catch (e: Exception) {
                     showErrorToast(e)
@@ -604,11 +613,18 @@ fun BaseSimpleActivity.revertRecycleBinCopies(paths: List<String>, onDone: () ->
         paths.forEach { source ->
             try {
                 val binFile = File(recycleBinPath, source)
-                // a bin file with other content is an earlier deletion, not a copy of this source
                 val sourceRemains = getDoesFilePathExist(source, config.OTGPath)
-                if (binFile.exists() && sourceRemains && !isRefusedByRecycleBin(source)) {
+                if (!sourceRemains) {
+                    recycleBinCopies.remove(source)
+                    return@forEach
+                }
+
+                // only the copy made by this operation is undone, a bin file that isn't it is an earlier deletion
+                val ownCopy = recycleBinCopies[source]
+                if (ownCopy != null && binFile.exists() && binFile.copyIdentity() == ownCopy) {
                     mediaDB.updateDeleted(source, 0, "$RECYCLE_BIN$source")
                     binFile.delete()
+                    recycleBinCopies.remove(source, ownCopy)
                 }
             } catch (e: Exception) {
                 // the copy and its record are kept when in doubt
@@ -644,6 +660,30 @@ private fun BaseSimpleActivity.showRecycleBinNameClashDialog(filename: String) {
         positive = org.fossify.commons.R.string.ok,
         negative = 0
     ) {}
+}
+
+// Identifies the bin file a move created, so a rollback can tell it from an earlier deletion of the same path
+// without comparing contents with a source that may have changed in the meantime.
+private data class RecycleBinCopy(val fileKey: Any?, val length: Long, val lastModified: Long)
+
+private val recycleBinCopies = ConcurrentHashMap<String, RecycleBinCopy>()
+
+private fun File.copyIdentity(): RecycleBinCopy? {
+    return try {
+        val attributes = Files.readAttributes(toPath(), BasicFileAttributes::class.java)
+        RecycleBinCopy(attributes.fileKey(), attributes.size(), attributes.lastModifiedTime().toMillis())
+    } catch (e: Exception) {
+        null
+    }
+}
+
+private fun rememberRecycleBinCopy(source: String, binFile: File) {
+    val identity = binFile.copyIdentity()
+    if (identity != null) {
+        recycleBinCopies[source] = identity
+    } else {
+        recycleBinCopies.remove(source)
+    }
 }
 
 private fun BaseSimpleActivity.isRefusedByRecycleBin(source: String): Boolean {
