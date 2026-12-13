@@ -1327,6 +1327,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
         val originatingSpaceId = config.getActiveSpace()?.id
         val useRecycleBin = config.useRecycleBin && !config.tempSkipRecycleBin
+        // on Android 11+ without all-files access only the contained media can be removed, not the folders
+        val canRemoveFolders = !isRPlus() || isExternalStorageManager()
         if (useRecycleBin) {
             ensureBackgroundThread {
                 val itemsToDelete = collectFolderMediaItems(fileDirItems, spaceMedia, includeAllMedia = false)
@@ -1342,7 +1344,10 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                                 getDoesFilePathExist(it.path, otgPath)
                             }
                             runOnUiThread {
-                                deleteFilteredFileDirItems(remainingItems, safeFolders, spaceMedia, originatingSpaceId, true)
+                                deleteFilteredFileDirItems(
+                                    remainingItems, safeFolders, spaceMedia, originatingSpaceId, true,
+                                    removeFolders = canRemoveFolders
+                                )
                             }
                         }
                     } else {
@@ -1355,7 +1360,10 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             ensureBackgroundThread {
                 val itemsToDelete = collectFolderMediaItems(fileDirItems, spaceMedia, includeAllMedia = true)
                 runOnUiThread {
-                    deleteFilteredFileDirItems(itemsToDelete, safeFolders, spaceMedia, originatingSpaceId, false)
+                    deleteFilteredFileDirItems(
+                        itemsToDelete, safeFolders, spaceMedia, originatingSpaceId, false,
+                        removeFolders = false
+                    )
                 }
             }
         } else {
@@ -1363,7 +1371,10 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             val externalSpaceMedia = spaceMedia
                 .filter { medium -> !medium.path.isPathInSpace(folderPaths) }
                 .mapTo(ArrayList()) { medium -> medium.toFileDirItem() }
-            deleteFilteredFileDirItems(externalSpaceMedia, safeFolders, spaceMedia, originatingSpaceId, false)
+            deleteFilteredFileDirItems(
+                externalSpaceMedia, safeFolders, spaceMedia, originatingSpaceId, false,
+                removeFolders = true
+            )
         }
     }
 
@@ -1450,7 +1461,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         folders: ArrayList<File>,
         spaceMedia: List<Medium> = emptyList(),
         originatingSpaceId: String? = config.getActiveSpace()?.id,
-        useRecycleBin: Boolean = config.useRecycleBin && !config.tempSkipRecycleBin
+        useRecycleBin: Boolean = config.useRecycleBin && !config.tempSkipRecycleBin,
+        removeFolders: Boolean
     ) {
         val otgPath = config.OTGPath
         var hadDeleteFailure = false
@@ -1470,6 +1482,12 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                             .replace("_", "\\_")
                         mediaDB.deleteMediaInDirectory(normalized, "$escaped/%")
                     }
+                }
+
+                if (!removeFolders && !useRecycleBin) {
+                    fileDirItems
+                        .filter { !getDoesFilePathExist(it.path, otgPath) }
+                        .forEach { mediaDB.deleteMediumPath(it.path) }
                 }
 
                 val removedFromSpaces = if (deletedFolderPaths.isNotEmpty()) {
@@ -1508,9 +1526,13 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
 
         val deleteTargetFolders = {
-            val foldersToDelete = folders
-                .filter { it.isDirectory }
-                .mapTo(ArrayList()) { it.toFileDirItem(this) }
+            val foldersToDelete = if (removeFolders) {
+                folders
+                    .filter { it.isDirectory }
+                    .mapTo(ArrayList()) { it.toFileDirItem(this) }
+            } else {
+                emptyList<FileDirItem>()
+            }
 
             if (foldersToDelete.isNotEmpty()) {
                 deleteFoldersSequentially(foldersToDelete) { wasSuccess ->
