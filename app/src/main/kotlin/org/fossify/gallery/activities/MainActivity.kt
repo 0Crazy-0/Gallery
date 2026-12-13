@@ -1324,29 +1324,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         val useRecycleBin = config.useRecycleBin && !config.tempSkipRecycleBin
         if (useRecycleBin) {
             ensureBackgroundThread {
-                val itemsToDelete = ArrayList<FileDirItem>()
-                val filter = config.filterMedia
-                val showHidden = config.shouldShowHidden
-                fileDirItems.filter { it.isDirectory }.forEach {
-                    val files = File(it.path).listFiles()
-                    files?.filter { file ->
-                        file.absolutePath.isMediaFile()
-                                && (showHidden || !file.name.startsWith('.'))
-                                && ((file.isImageFast() && filter and TYPE_IMAGES != 0)
-                                || (file.isVideoFast() && filter and TYPE_VIDEOS != 0)
-                                || (file.isGif() && filter and TYPE_GIFS != 0)
-                                || (file.isRawFast() && filter and TYPE_RAWS != 0)
-                                || (file.isSvg() && filter and TYPE_SVGS != 0))
-                    }?.mapTo(itemsToDelete) { file -> file.toFileDirItem(applicationContext) }
-                }
-
-                val existingPaths = itemsToDelete.mapTo(HashSet()) { it.path }
-                spaceMedia.forEach { medium ->
-                    if (existingPaths.add(medium.path)) {
-                        itemsToDelete.add(medium.toFileDirItem())
-                    }
-                }
-
+                val itemsToDelete = collectFolderMediaItems(fileDirItems, spaceMedia)
                 val pathsToDelete = ArrayList<String>(itemsToDelete.size)
                 itemsToDelete.mapTo(pathsToDelete) { it.path }
 
@@ -1368,6 +1346,13 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                     }
                 }
             }
+        } else if (isRPlus() && !isExternalStorageManager()) {
+            ensureBackgroundThread {
+                val itemsToDelete = collectFolderMediaItems(fileDirItems, spaceMedia)
+                runOnUiThread {
+                    deleteFilteredFileDirItems(itemsToDelete, folders, spaceMedia, originatingSpaceId, false)
+                }
+            }
         } else {
             val folderPaths = folders.map { file -> file.absolutePath }
             val externalSpaceMedia = spaceMedia
@@ -1375,6 +1360,35 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 .mapTo(ArrayList()) { medium -> medium.toFileDirItem() }
             deleteFilteredFileDirItems(externalSpaceMedia, folders, spaceMedia, originatingSpaceId, false)
         }
+    }
+
+    private fun collectFolderMediaItems(
+        fileDirItems: List<FileDirItem>,
+        spaceMedia: List<Medium>
+    ): ArrayList<FileDirItem> {
+        val itemsToDelete = ArrayList<FileDirItem>()
+        val filter = config.filterMedia
+        val showHidden = config.shouldShowHidden
+        fileDirItems.filter { it.isDirectory }.forEach {
+            val files = File(it.path).listFiles()
+            files?.filter { file ->
+                file.absolutePath.isMediaFile()
+                        && (showHidden || !file.name.startsWith('.'))
+                        && ((file.isImageFast() && filter and TYPE_IMAGES != 0)
+                        || (file.isVideoFast() && filter and TYPE_VIDEOS != 0)
+                        || (file.isGif() && filter and TYPE_GIFS != 0)
+                        || (file.isRawFast() && filter and TYPE_RAWS != 0)
+                        || (file.isSvg() && filter and TYPE_SVGS != 0))
+            }?.mapTo(itemsToDelete) { file -> file.toFileDirItem(applicationContext) }
+        }
+
+        val existingPaths = itemsToDelete.mapTo(HashSet()) { it.path }
+        spaceMedia.forEach { medium ->
+            if (existingPaths.add(medium.path)) {
+                itemsToDelete.add(medium.toFileDirItem())
+            }
+        }
+        return itemsToDelete
     }
 
     private fun ensureSpaceMediaInDB(spaceMedia: List<Medium>) {
