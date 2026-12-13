@@ -1384,7 +1384,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         } else {
             val folderPaths = safeFolders.map { file -> file.absolutePath }
             val externalSpaceMedia = spaceMedia
-                .filter { medium -> !medium.path.isPathInSpace(folderPaths) }
+                .filter { medium -> !medium.path.isPathInSpace(folderPaths) && !medium.path.isPathInSpace(keptPaths) }
                 .mapTo(ArrayList()) { medium -> medium.toFileDirItem() }
             deleteFilteredFileDirItems(
                 externalSpaceMedia, safeFolders, spaceMedia, originatingSpaceId, false,
