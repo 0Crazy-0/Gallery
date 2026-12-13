@@ -14,7 +14,6 @@ import android.graphics.drawable.LayerDrawable
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
-import android.provider.MediaStore.Files
 import android.provider.MediaStore.Images
 import android.provider.Settings
 import android.util.DisplayMetrics
@@ -254,11 +253,11 @@ fun BaseSimpleActivity.addNoMedia(path: String, callback: () -> Unit) {
 fun BaseSimpleActivity.addNoMediaIntoMediaStore(path: String) {
     try {
         val content = ContentValues().apply {
-            put(Files.FileColumns.TITLE, NOMEDIA)
-            put(Files.FileColumns.DATA, path)
-            put(Files.FileColumns.MEDIA_TYPE, Files.FileColumns.MEDIA_TYPE_NONE)
+            put(MediaStore.Files.FileColumns.TITLE, NOMEDIA)
+            put(MediaStore.Files.FileColumns.DATA, path)
+            put(MediaStore.Files.FileColumns.MEDIA_TYPE, MediaStore.Files.FileColumns.MEDIA_TYPE_NONE)
         }
-        contentResolver.insert(Files.getContentUri("external"), content)
+        contentResolver.insert(MediaStore.Files.getContentUri("external"), content)
     } catch (e: Exception) {
         showErrorToast(e)
     }
@@ -516,6 +515,12 @@ fun BaseSimpleActivity.movePathsInRecycleBin(
                 val internalFile = File(recycleBinPath, source)
                 val lastModified = file.lastModified()
                 try {
+                    // the bin lists its files from the database, so the record has to exist before the move
+                    val medium = findOrCreateMedium(source)
+                    if (medium == null) {
+                        continue
+                    }
+
                     var renamed = false
                     val moved = if (tryMove) {
                         internalFile.parentFile?.mkdirs()
@@ -529,8 +534,7 @@ fun BaseSimpleActivity.movePathsInRecycleBin(
                         file.copyRecursively(internalFile, true)
                     }
 
-                    if (moved) {
-                        mediaDB.updateDeleted("$RECYCLE_BIN$source", System.currentTimeMillis(), source)
+                    if (moved && commitRecycleBinMove(source, medium, file, internalFile, renamed)) {
                         pathsCnt--
                         if (renamed) {
                             movedByRename.add(source)
@@ -561,6 +565,64 @@ fun BaseSimpleActivity.movePathsInRecycleBin(
                 callback?.invoke(pathsCnt == 0)
             }
         }
+    }
+}
+
+private fun BaseSimpleActivity.findOrCreateMedium(path: String): org.fossify.gallery.models.Medium? {
+    return try {
+        val existing = mediaDB.getMediaFromFullPaths(listOf(path)).firstOrNull()
+        val file = File(path)
+        if (existing != null || !file.exists()) {
+            existing
+        } else {
+            createMediumFromPath(path, file.lastModified(), file.lastModified()).also { mediaDB.insert(it) }
+        }
+    } catch (e: Exception) {
+        null
+    }
+}
+
+// A file only counts as binned once its record is marked as deleted. If that fails the move is undone,
+// or, when the file can't be put back, a deleted record is written so it can still be restored.
+private fun BaseSimpleActivity.commitRecycleBinMove(
+    source: String,
+    medium: org.fossify.gallery.models.Medium,
+    file: File,
+    internalFile: File,
+    renamed: Boolean
+): Boolean {
+    val binPath = "$RECYCLE_BIN$source"
+    val deletedTS = System.currentTimeMillis()
+    val recorded = try {
+        mediaDB.updateDeleted(binPath, deletedTS, source) > 0
+    } catch (e: Exception) {
+        false
+    }
+    if (recorded) {
+        return true
+    }
+
+    val sourceIntact = try {
+        if (renamed) {
+            file.parentFile?.mkdirs()
+            internalFile.renameTo(file) || (internalFile.copyRecursively(file, true) && internalFile.deleteRecursively())
+        } else {
+            // only a copy was made, the source is still in place
+            internalFile.deleteRecursively()
+            true
+        }
+    } catch (e: Exception) {
+        !renamed
+    }
+    if (sourceIntact) {
+        return false
+    }
+
+    return try {
+        mediaDB.insert(medium.copy(id = null, path = binPath, deletedTS = deletedTS))
+        true
+    } catch (e: Exception) {
+        false
     }
 }
 

@@ -1506,37 +1506,38 @@ fun Context.addPathToDB(path: String) {
             return@ensureBackgroundThread
         }
 
-        val type = when {
-            path.isVideoFast() -> TYPE_VIDEOS
-            path.isGif() -> TYPE_GIFS
-            path.isRawFast() -> TYPE_RAWS
-            path.isSvg() -> TYPE_SVGS
-            path.isPortrait() -> TYPE_PORTRAITS
-            else -> TYPE_IMAGES
-        }
-
         try {
-            val isFavorite = favoritesDB.isFavorite(path)
-            val videoDuration = if (type == TYPE_VIDEOS) getDuration(path) ?: 0 else 0
-            val medium = Medium(
-                id = null,
-                name = path.getFilenameFromPath(),
-                path = path,
-                parentPath = path.getParentPath(),
-                modified = System.currentTimeMillis(),
-                taken = System.currentTimeMillis(),
-                size = File(path).length(),
-                type = type,
-                videoDuration = videoDuration,
-                isFavorite = isFavorite,
-                deletedTS = 0L,
-                mediaStoreId = 0L
-            )
-
-            mediaDB.insert(medium)
+            val now = System.currentTimeMillis()
+            mediaDB.insert(createMediumFromPath(path, now, now))
         } catch (ignored: Exception) {
         }
     }
+}
+
+fun Context.createMediumFromPath(path: String, modified: Long, taken: Long): Medium {
+    val type = when {
+        path.isVideoFast() -> TYPE_VIDEOS
+        path.isGif() -> TYPE_GIFS
+        path.isRawFast() -> TYPE_RAWS
+        path.isSvg() -> TYPE_SVGS
+        path.isPortrait() -> TYPE_PORTRAITS
+        else -> TYPE_IMAGES
+    }
+
+    return Medium(
+        id = null,
+        name = path.getFilenameFromPath(),
+        path = path,
+        parentPath = path.getParentPath(),
+        modified = modified,
+        taken = taken,
+        size = File(path).length(),
+        type = type,
+        videoDuration = if (type == TYPE_VIDEOS) getDuration(path) ?: 0 else 0,
+        isFavorite = favoritesDB.isFavorite(path),
+        deletedTS = 0L,
+        mediaStoreId = 0L
+    )
 }
 
 fun Context.createDirectoryFromMedia(
