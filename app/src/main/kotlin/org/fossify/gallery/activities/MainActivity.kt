@@ -81,6 +81,7 @@ import org.fossify.commons.extensions.underlineText
 import org.fossify.commons.extensions.viewBinding
 import org.fossify.commons.helpers.DAY_SECONDS
 import org.fossify.commons.helpers.FAVORITES
+import org.fossify.commons.helpers.NOMEDIA
 import org.fossify.commons.helpers.PERMISSION_READ_STORAGE
 import org.fossify.commons.helpers.SORT_BY_DATE_MODIFIED
 import org.fossify.commons.helpers.SORT_BY_DATE_TAKEN
@@ -1348,7 +1349,13 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         val canRemoveFolders = !isRPlus() || isExternalStorageManager()
         if (useRecycleBin) {
             ensureBackgroundThread {
-                val itemsToDelete = collectFolderMediaItems(fileDirItems, spaceMedia, includeAllMedia = false, keptPaths = keptPaths)
+                // folders hidden by a .nomedia file, folders and media files that start with a dot are not binned,
+                // so they have to stay out of the folder deletion too
+                val skippedPaths = HashSet<String>()
+                val itemsToDelete = collectFolderMediaItems(
+                    fileDirItems, spaceMedia, includeAllMedia = false, keptPaths = keptPaths, skippedPaths = skippedPaths
+                )
+                val effectiveKeptPaths = keptPaths + skippedPaths
                 val pathsToDelete = ArrayList<String>(itemsToDelete.size)
                 itemsToDelete.mapTo(pathsToDelete) { it.path }
 
@@ -1362,7 +1369,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                             val remainingItems = itemsToDelete.filterTo(ArrayList()) { it.path !in renamed }
                             deleteFilteredFileDirItems(
                                 remainingItems, safeFolders, spaceMedia, originatingSpaceId, true,
-                                removeFolders = canRemoveFolders, keptPaths = keptPaths
+                                removeFolders = canRemoveFolders, keptPaths = effectiveKeptPaths
                             )
                         } else {
                             // nothing is deleted after a failed transfer. Rolled back copies and untouched files keep
@@ -1483,12 +1490,32 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         fileDirItems: List<FileDirItem>,
         spaceMedia: List<Medium>,
         includeAllMedia: Boolean,
-        keptPaths: Set<String>
+        keptPaths: Set<String>,
+        skippedPaths: MutableSet<String> = HashSet()
     ): ArrayList<FileDirItem> {
         val itemsToDelete = ArrayList<FileDirItem>()
         val seenPaths = HashSet<String>()
         val filter = config.filterMedia
         val showHidden = config.shouldShowHidden
+        // the same visibility the gallery uses, a subfolder with a .nomedia file hides its media and its own subfolders.
+        // Deleting through scoped storage (includeAllMedia) is not limited to what the gallery shows.
+        val hidesNoMediaFolders = !includeAllMedia && !showHidden
+        val noMediaFolders = if (hidesNoMediaFolders) {
+            getNoMediaFoldersSync().mapTo(HashSet()) { it.lowercase() }
+        } else {
+            emptySet<String>()
+        }
+        val includedFolders = config.includedFolders
+        val canCheckNoMediaFiles = !isRPlus() || isExternalStorageManager()
+        val rootPaths = fileDirItems.filter { it.isDirectory }.mapTo(HashSet()) { File(it.path).path }
+        // the selected folders were chosen on purpose, only what is inside them can be hidden
+        val isHiddenByNoMedia = { dir: File ->
+            hidesNoMediaFolders &&
+                dir.path !in rootPaths &&
+                includedFolders.none { it.equals(dir.absolutePath, ignoreCase = true) } &&
+                (dir.absolutePath.lowercase() in noMediaFolders || (canCheckNoMediaFiles && File(dir, NOMEDIA).exists()))
+        }
+
         val queue = ArrayDeque<File>()
         fileDirItems
             .filter { it.isDirectory }
@@ -1498,9 +1525,19 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
         while (queue.isNotEmpty()) {
             val dir = queue.removeFirst()
+            if (isHiddenByNoMedia(dir)) {
+                skippedPaths.add(dir.absolutePath)
+                continue
+            }
+
             val files = dir.listFiles() ?: continue
             files.forEach { file ->
                 if (!includeAllMedia && !showHidden && file.name.startsWith('.')) {
+                    // hidden folders and media are not binned either, so the folder deletion has to leave them alone
+                    val isHiddenFolder = file.isDirectory && !Files.isSymbolicLink(file.toPath())
+                    if (isHiddenFolder || (!file.isDirectory && file.absolutePath.isMediaFile())) {
+                        skippedPaths.add(file.absolutePath)
+                    }
                     return@forEach
                 }
 
