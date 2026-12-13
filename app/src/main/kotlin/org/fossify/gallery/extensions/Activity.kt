@@ -482,6 +482,7 @@ fun BaseSimpleActivity.movePathsInRecycleBin(
         for (source in paths) {
             // only a copy made by this call may be rolled back, never one that an earlier call left behind
             recycleBinCopies.remove(source)
+            reusedBinEntries.remove(source)
             if (otgPath.isNotEmpty() && source.startsWith(otgPath)) {
                 var inputStream: InputStream? = null
                 var out: OutputStream? = null
@@ -494,6 +495,11 @@ fun BaseSimpleActivity.movePathsInRecycleBin(
                     if (isRefusedByRecycleBin(source)) {
                         continue
                     }
+
+                    // an entry that is still here passed the check as identical, so it is reused and not ours to undo
+                    val reusedEntry = binFile.exists()
+                    // read before the record is replaced, a failed delete of the source puts it back
+                    val priorRecord = if (reusedEntry) mediaDB.getDeletedMediaFromFullPath("$RECYCLE_BIN$source") else null
 
                     staging = File.createTempFile("transfer", null, recycleBin)
                     inputStream = openSource()
@@ -513,10 +519,15 @@ fun BaseSimpleActivity.movePathsInRecycleBin(
 
                     if (sourceSize == copiedSize && staging.renameTo(binFile)) {
                         copied.add(source)
-                        rememberRecycleBinCopy(source, binFile)
+                        if (!reusedEntry) {
+                            rememberRecycleBinCopy(source, binFile)
+                        }
                         // without a record the file couldn't be restored, so the source must not be removed
                         if (mediaDB.updateDeleted("$RECYCLE_BIN$source", System.currentTimeMillis(), source) > 0) {
                             pathsCnt--
+                            if (reusedEntry) {
+                                reusedBinEntries[source] = ReusedBinEntry(priorRecord)
+                            }
                         }
                     }
                 } catch (e: Exception) {
@@ -547,20 +558,29 @@ fun BaseSimpleActivity.movePathsInRecycleBin(
                         continue
                     }
 
+                    // an identical entry is already in the bin (checked above), so it is reused: its payload is left
+                    // untouched and the source stays in place, which means it can never be undone as our own copy
+                    val reusedEntry = file.exists() && internalFile.exists()
+                    // read before the record is replaced, a failed delete of the source puts it back
+                    val priorRecord = if (reusedEntry) mediaDB.getDeletedMediaFromFullPath("$RECYCLE_BIN$source") else null
+
                     var renamed = false
-                    val moved = if (tryMove) {
-                        internalFile.parentFile?.mkdirs()
-                        if (file.renameTo(internalFile)) {
-                            renamed = true
-                            true
-                        } else {
-                            file.copyThroughStaging(internalFile, recycleBin)
+                    val moved = when {
+                        reusedEntry -> true
+                        tryMove -> {
+                            internalFile.parentFile?.mkdirs()
+                            if (file.renameTo(internalFile)) {
+                                renamed = true
+                                true
+                            } else {
+                                file.copyThroughStaging(internalFile, recycleBin)
+                            }
                         }
-                    } else {
-                        file.copyThroughStaging(internalFile, recycleBin)
+
+                        else -> file.copyThroughStaging(internalFile, recycleBin)
                     }
 
-                    if (moved && commitRecycleBinMove(source, medium, file, internalFile, renamed)) {
+                    if (moved && commitRecycleBinMove(source, medium, file, internalFile, renamed, reusedEntry)) {
                         pathsCnt--
                         if (renamed) {
                             movedByRename.add(source)
@@ -568,11 +588,13 @@ fun BaseSimpleActivity.movePathsInRecycleBin(
                             copied.add(source)
                         }
 
-                        if (config.keepLastModified && lastModified != 0L) {
+                        if (!reusedEntry && config.keepLastModified && lastModified != 0L) {
                             internalFile.setLastModified(lastModified)
                         }
 
-                        if (!renamed) {
+                        if (reusedEntry) {
+                            reusedBinEntries[source] = ReusedBinEntry(priorRecord)
+                        } else if (!renamed) {
                             rememberRecycleBinCopy(source, internalFile)
                         }
                     }
@@ -616,6 +638,16 @@ fun BaseSimpleActivity.revertRecycleBinCopies(paths: List<String>, onDone: () ->
                 val sourceRemains = getDoesFilePathExist(source, config.OTGPath)
                 if (!sourceRemains) {
                     recycleBinCopies.remove(source)
+                    reusedBinEntries.remove(source)
+                    return@forEach
+                }
+
+                // a reused entry keeps its payload, only the record this operation replaced is put back
+                val reusedEntry = reusedBinEntries[source]
+                if (reusedEntry != null) {
+                    mediaDB.updateDeleted(source, 0, "$RECYCLE_BIN$source")
+                    reusedEntry.priorRecord?.let { mediaDB.insert(it) }
+                    reusedBinEntries.remove(source, reusedEntry)
                     return@forEach
                 }
 
@@ -667,6 +699,12 @@ private fun BaseSimpleActivity.showRecycleBinNameClashDialog(filename: String) {
 private data class RecycleBinCopy(val fileKey: Any?, val length: Long, val lastModified: Long)
 
 private val recycleBinCopies = ConcurrentHashMap<String, RecycleBinCopy>()
+
+// An identical entry that was already in the bin and got reused by a move. Its payload is never touched, so only
+// the record needs undoing: priorRecord is what the move replaced, or null if the payload had no record.
+private data class ReusedBinEntry(val priorRecord: org.fossify.gallery.models.Medium?)
+
+private val reusedBinEntries = ConcurrentHashMap<String, ReusedBinEntry>()
 
 private fun File.copyIdentity(): RecycleBinCopy? {
     return try {
@@ -758,7 +796,8 @@ private fun BaseSimpleActivity.commitRecycleBinMove(
     medium: org.fossify.gallery.models.Medium,
     file: File,
     internalFile: File,
-    renamed: Boolean
+    renamed: Boolean,
+    reusedEntry: Boolean
 ): Boolean {
     val binPath = "$RECYCLE_BIN$source"
     val deletedTS = System.currentTimeMillis()
@@ -776,8 +815,10 @@ private fun BaseSimpleActivity.commitRecycleBinMove(
             file.parentFile?.mkdirs()
             internalFile.renameTo(file) || (internalFile.copyRecursively(file, true) && internalFile.deleteRecursively())
         } else {
-            // only a copy was made, the source is still in place
-            internalFile.deleteRecursively()
+            // only a copy was made, the source is still in place; a reused entry was there before this move
+            if (!reusedEntry) {
+                internalFile.deleteRecursively()
+            }
             true
         }
     } catch (e: Exception) {
