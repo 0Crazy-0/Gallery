@@ -1548,10 +1548,25 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
         if (fileDirItems.isNotEmpty()) {
             deleteFiles(fileDirItems) { wasSuccess ->
-                if (!wasSuccess) {
+                if (wasSuccess) {
+                    deleteTargetFolders()
+                } else {
+                    // deletion failed or was declined: do not empty the folders recursively, only prune
+                    // the ones that hold no files (when the policy allows removing folders at all) and
+                    // report the incomplete operation
                     hadDeleteFailure = true
+                    ensureBackgroundThread {
+                        if (!useRecycleBin) {
+                            fileDirItems
+                                .filter { !getDoesFilePathExist(it.path, otgPath) }
+                                .forEach { mediaDB.deleteMediumPath(it.path) }
+                        }
+                        if (removeFolders) {
+                            folders.forEach { deleteEmptyFolderTree(it) }
+                        }
+                        runOnUiThread { finishDeleteFolders() }
+                    }
                 }
-                deleteTargetFolders()
             }
         } else {
             deleteTargetFolders()
@@ -1600,6 +1615,20 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 }
             }
         }
+    }
+
+    // only removes directories that end up without any file, anything else is left untouched
+    private fun deleteEmptyFolderTree(dir: File) {
+        if (isPathOnOTG(dir.path) || isRestrictedSAFOnlyRoot(dir.path) || Files.isSymbolicLink(dir.toPath())) {
+            return
+        }
+
+        dir.listFiles()?.forEach { child ->
+            if (child.isDirectory) {
+                deleteEmptyFolderTree(child)
+            }
+        }
+        dir.delete()
     }
 
     private fun deleteFolderContents(dir: File) {
