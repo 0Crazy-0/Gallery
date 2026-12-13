@@ -1451,7 +1451,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
                         tryDeleteFileDirItem(fileDirItem, true, true) { wasSuccess ->
                             if (wasSuccess) {
                                 ensureBackgroundThread {
-                                    config.removeDeletedFoldersFromSpaces(listOf(mPath))
+                                    config.removeDeletedFoldersFromSpaces(listOf(fileDirItem.path))
                                 }
                             }
                         }
