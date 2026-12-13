@@ -1113,8 +1113,11 @@ class DirectoryAdapter(
                             if (activity.isFinishing || activity.isDestroyed) {
                                 return@runOnUiThread
                             }
-                            if (inspection.requiresSecondConfirmation) {
-                                val useRecycleBin = config.useRecycleBin && !config.tempSkipRecycleBin
+                            // with the recycle bin on, only the visible media is moved there while the
+                            // rest of the folder is deleted for good, so even a flat ordinary folder
+                            // needs the second confirmation that spells this out
+                            val useRecycleBin = config.useRecycleBin && !config.tempSkipRecycleBin
+                            if (inspection.requiresSecondConfirmation || useRecycleBin) {
                                 ConfirmFolderDeletionDetailsDialog(activity, inspection, useRecycleBin) {
                                     finishActMode()
                                     listener?.deleteFolders(folderFiles, selectedMedia)
