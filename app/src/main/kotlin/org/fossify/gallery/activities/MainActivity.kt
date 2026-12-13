@@ -1469,7 +1469,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 .mapTo(ArrayList()) { it.toFileDirItem(this) }
 
             if (foldersToDelete.isNotEmpty()) {
-                deleteFiles(foldersToDelete, allowDeleteFolder = true) { wasSuccess ->
+                deleteFoldersSequentially(foldersToDelete) { wasSuccess ->
                     if (!wasSuccess) {
                         hadDeleteFailure = true
                     }
@@ -1489,6 +1489,25 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             }
         } else {
             deleteTargetFolders()
+        }
+    }
+
+    private fun deleteFoldersSequentially(
+        folders: List<FileDirItem>,
+        index: Int = 0,
+        anyFailed: Boolean = false,
+        callback: (allOk: Boolean) -> Unit
+    ) {
+        if (index >= folders.size) {
+            callback(!anyFailed)
+            return
+        }
+        tryDeleteFileDirItem(
+            fileDirItem = folders[index],
+            allowDeleteFolder = true,
+            deleteFromDatabase = false
+        ) { ok ->
+            deleteFoldersSequentially(folders, index + 1, anyFailed || !ok, callback)
         }
     }
 
