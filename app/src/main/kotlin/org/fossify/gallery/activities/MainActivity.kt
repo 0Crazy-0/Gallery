@@ -187,6 +187,7 @@ import org.fossify.gallery.helpers.SPACE_PARENT_SUBFOLDERS
 import org.fossify.gallery.helpers.SpacesDrawerHelper
 import org.fossify.gallery.helpers.TYPE_GIFS
 import org.fossify.gallery.helpers.TYPE_IMAGES
+import org.fossify.gallery.helpers.TYPE_PORTRAITS
 import org.fossify.gallery.helpers.TYPE_RAWS
 import org.fossify.gallery.helpers.TYPE_SVGS
 import org.fossify.gallery.helpers.getStorageRoots
@@ -1496,6 +1497,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         val itemsToDelete = ArrayList<FileDirItem>()
         val seenPaths = HashSet<String>()
         val filter = config.filterMedia
+        // with includeAllMedia every media file is already a candidate and nothing is deleted recursively
+        val showPortraits = !includeAllMedia && filter and TYPE_PORTRAITS != 0
         val showHidden = config.shouldShowHidden
         // the same visibility the gallery uses, a subfolder with a .nomedia file hides its media and its own subfolders.
         // Deleting through scoped storage (includeAllMedia) is not limited to what the gallery shows.
@@ -1531,6 +1534,27 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             }
 
             val files = dir.listFiles() ?: continue
+
+            // MediaFetcher shows a portrait folder through its cover, whatever the type filter says. A visible portrait
+            // is binned as a whole, and when its cover can't be binned the folder is left intact, because the
+            // recursive deletion would remove what can't be restored.
+            val portraitCover = if (
+                showPortraits && dir.name.startsWith("img_", true) && !config.isFolderProtected(dir.absolutePath)
+            ) {
+                files.firstOrNull { it.name.contains("cover", true) } ?: files.firstOrNull()
+            } else {
+                null
+            }
+            if (portraitCover != null) {
+                val coverIsBinned = portraitCover.isFile && portraitCover.absolutePath.isMediaFile() &&
+                    (showHidden || !portraitCover.name.startsWith('.'))
+                if (!coverIsBinned) {
+                    skippedPaths.add(dir.absolutePath)
+                    continue
+                }
+            }
+            val isVisiblePortrait = portraitCover != null
+
             files.forEach { file ->
                 if (!includeAllMedia && !showHidden && file.name.startsWith('.')) {
                     // hidden folders and media are not binned either, so the folder deletion has to leave them alone
@@ -1546,7 +1570,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                         queue.addLast(file)
                     }
                 } else if (file.absolutePath.isMediaFile()) {
-                    val matchesFilter = includeAllMedia || (
+                    val matchesFilter = includeAllMedia || isVisiblePortrait || (
                         (file.isImageFast() && filter and TYPE_IMAGES != 0) ||
                             (file.isVideoFast() && filter and TYPE_VIDEOS != 0) ||
                             (file.isGif() && filter and TYPE_GIFS != 0) ||
