@@ -138,6 +138,7 @@ import org.fossify.gallery.extensions.openRecycleBin
 import org.fossify.gallery.extensions.putScrollPositionExtra
 import org.fossify.gallery.extensions.removeInvalidDBDirectories
 import org.fossify.gallery.extensions.restoreScrollPosition
+import org.fossify.gallery.extensions.revertRecycleBinCopies
 import org.fossify.gallery.extensions.shouldKeepFolderWithoutMedia
 import org.fossify.gallery.extensions.storeDirectoryItems
 import org.fossify.gallery.extensions.suppressNextTransition
@@ -1559,6 +1560,10 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         val removedSubfolders = ArrayList<String>()
         val finishDeleteFolders = {
             ensureBackgroundThread {
+                if (useRecycleBin) {
+                    revertRecycleBinCopies(fileDirItems.map { it.path })
+                }
+
                 val deletedFolderPaths = folders
                     .map { it.absolutePath }
                     .filter { !getDoesFilePathExist(it, otgPath) }

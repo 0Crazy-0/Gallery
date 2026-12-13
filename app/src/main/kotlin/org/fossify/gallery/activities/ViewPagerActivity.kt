@@ -122,6 +122,7 @@ import org.fossify.gallery.extensions.movePathsInRecycleBin
 import org.fossify.gallery.extensions.openEditor
 import org.fossify.gallery.extensions.openPath
 import org.fossify.gallery.extensions.restoreRecycleBinPath
+import org.fossify.gallery.extensions.revertRecycleBinCopies
 import org.fossify.gallery.extensions.saveRotatedImageToFile
 import org.fossify.gallery.extensions.setAs
 import org.fossify.gallery.extensions.shareMediumPath
@@ -1270,10 +1271,12 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
         movePathsInRecycleBin(arrayListOf(fileDirItem.path)) { moved ->
             if (moved) {
                 tryDeleteFileDirItem(fileDirItem, false, false) {
-                    mIgnoredPaths.remove(fileDirItem.path)
-                    if (media.isEmpty()) {
-                        deleteDirectoryIfEmpty()
-                        finish()
+                    revertRecycleBinCopies(listOf(fileDirItem.path)) {
+                        mIgnoredPaths.remove(fileDirItem.path)
+                        if (media.isEmpty()) {
+                            deleteDirectoryIfEmpty()
+                            finish()
+                        }
                     }
                 }
             } else {

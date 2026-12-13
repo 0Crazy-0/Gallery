@@ -275,7 +275,7 @@ class SearchActivity : SimpleActivity(), MediaOperationsListener {
 
             movePathsInRecycleBin(filtered.map { it.path } as ArrayList<String>) {
                 if (it) {
-                    deleteFilteredFiles(filtered)
+                    deleteFilteredFiles(filtered, copiedToBin = true)
                 } else {
                     toast(org.fossify.commons.R.string.unknown_error_occurred)
                 }
@@ -287,20 +287,25 @@ class SearchActivity : SimpleActivity(), MediaOperationsListener {
         }
     }
 
-    private fun deleteFilteredFiles(filtered: ArrayList<FileDirItem>) {
+    private fun deleteFilteredFiles(filtered: ArrayList<FileDirItem>, copiedToBin: Boolean = false) {
         deleteFiles(filtered) { success ->
-            if (!success) {
-                toast(org.fossify.commons.R.string.unknown_error_occurred)
-                return@deleteFiles
-            }
+            // success can be reported when only some files were deleted
+            val copiedPaths = if (copiedToBin) filtered.map { it.path } else emptyList()
+            // the screen must not refresh or close before the revert is done
+            revertRecycleBinCopies(copiedPaths) {
+                if (!success) {
+                    toast(org.fossify.commons.R.string.unknown_error_occurred)
+                    return@revertRecycleBinCopies
+                }
 
-            mAllMedia.removeAll { item -> filtered.map { file -> file.path }.contains((item as? Medium)?.path) }
+                mAllMedia.removeAll { item -> filtered.map { file -> file.path }.contains((item as? Medium)?.path) }
 
-            ensureBackgroundThread {
-                val useRecycleBin = config.useRecycleBin
-                filtered.forEach { file ->
-                    if (file.path.startsWith(recycleBinPath) || !useRecycleBin) {
-                        deleteDBPath(file.path)
+                ensureBackgroundThread {
+                    val useRecycleBin = config.useRecycleBin
+                    filtered.forEach { file ->
+                        if (file.path.startsWith(recycleBinPath) || !useRecycleBin) {
+                            deleteDBPath(file.path)
+                        }
                     }
                 }
             }

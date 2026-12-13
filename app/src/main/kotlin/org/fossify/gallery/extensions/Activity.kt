@@ -474,6 +474,8 @@ fun BaseSimpleActivity.movePathsInRecycleBin(
         var pathsCnt = paths.size
         val otgPath = config.OTGPath
         val movedByRename = ArrayList<String>()
+        // binned by copying, so the source is still there until the caller removes it
+        val copied = ArrayList<String>()
 
         for (source in paths) {
             if (otgPath.isNotEmpty() && source.startsWith(otgPath)) {
@@ -506,11 +508,15 @@ fun BaseSimpleActivity.movePathsInRecycleBin(
                     binFile.parentFile?.mkdirs()
 
                     if (sourceSize == copiedSize && staging.renameTo(binFile)) {
-                        mediaDB.updateDeleted("$RECYCLE_BIN$source", System.currentTimeMillis(), source)
-                        pathsCnt--
+                        copied.add(source)
+                        // without a record the file couldn't be restored, so the source must not be removed
+                        if (mediaDB.updateDeleted("$RECYCLE_BIN$source", System.currentTimeMillis(), source) > 0) {
+                            pathsCnt--
+                        }
                     }
                 } catch (e: Exception) {
                     showErrorToast(e)
+                    revertRecycleBinCopies(copied)
                     runOnUiThread {
                         callback?.invoke(false)
                     }
@@ -553,6 +559,8 @@ fun BaseSimpleActivity.movePathsInRecycleBin(
                         pathsCnt--
                         if (renamed) {
                             movedByRename.add(source)
+                        } else {
+                            copied.add(source)
                         }
 
                         if (config.keepLastModified && lastModified != 0L) {
@@ -561,12 +569,18 @@ fun BaseSimpleActivity.movePathsInRecycleBin(
                     }
                 } catch (e: Exception) {
                     showErrorToast(e)
+                    revertRecycleBinCopies(copied)
                     runOnUiThread {
                         callback?.invoke(false)
                     }
                     return@ensureBackgroundThread
                 }
             }
+        }
+
+        // callers remove no source after a failure
+        if (pathsCnt != 0) {
+            revertRecycleBinCopies(copied)
         }
 
         if (movedByRename.isNotEmpty()) {
@@ -580,6 +594,28 @@ fun BaseSimpleActivity.movePathsInRecycleBin(
                 callback?.invoke(pathsCnt == 0)
             }
         }
+    }
+}
+
+// Undoes the bin copy and its record for every source that is still there. Sources that are gone keep both,
+// they are what the file gets restored from.
+fun BaseSimpleActivity.revertRecycleBinCopies(paths: List<String>, onDone: () -> Unit = {}) {
+    ensureBackgroundThread {
+        paths.forEach { source ->
+            try {
+                val binFile = File(recycleBinPath, source)
+                // a bin file with other content is an earlier deletion, not a copy of this source
+                val sourceRemains = getDoesFilePathExist(source, config.OTGPath)
+                if (binFile.exists() && sourceRemains && !isRefusedByRecycleBin(source)) {
+                    mediaDB.updateDeleted(source, 0, "$RECYCLE_BIN$source")
+                    binFile.delete()
+                }
+            } catch (e: Exception) {
+                // the copy and its record are kept when in doubt
+                showErrorToast(e)
+            }
+        }
+        runOnUiThread { onDone() }
     }
 }
 
