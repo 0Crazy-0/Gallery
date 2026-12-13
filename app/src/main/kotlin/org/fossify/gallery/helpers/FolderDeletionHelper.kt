@@ -138,33 +138,16 @@ fun findSpecialFoldersIn(
     return matches.values.toList()
 }
 
-fun isSpecialDirectoryName(
-    name: String,
-    specialNames: List<String> = getSpecialDirectoryNames()
-): Boolean = specialNames.any { it.equals(name, ignoreCase = true) }
-
 fun inspectFoldersForDeletion(
     context: Context,
     folders: List<File>,
     storageRoots: List<String> = getStorageRoots(context)
 ): FolderDeletionInspection {
     val uniqueRoots = deduplicateRootFolders(folders)
-    val specialNames = getSpecialDirectoryNames()
     val specialMatches = LinkedHashMap<String, SpecialFolderMatch>()
     uniqueRoots.forEach { folder ->
         findSpecialFoldersIn(folder, storageRoots).forEach { match ->
             specialMatches.putIfAbsent(match.path.lowercase(Locale.ROOT), match)
-        }
-        if (isSpecialDirectoryName(folder.name, specialNames)) {
-            val resolvedPath = resolveComparablePath(folder.absolutePath)
-            specialMatches.putIfAbsent(
-                resolvedPath.lowercase(Locale.ROOT),
-                SpecialFolderMatch(
-                    path = resolvedPath,
-                    name = folder.name,
-                    isNested = false
-                )
-            )
         }
     }
 
@@ -175,25 +158,10 @@ fun inspectFoldersForDeletion(
     val sampleSubfolderNames = ArrayList<String>(MAX_SAMPLE_SUBFOLDER_NAMES)
     val queue = ArrayDeque<File>()
 
-    fun recordSpecialSubdirectoryIfMatched(dir: File) {
-        if (isSpecialDirectoryName(dir.name, specialNames)) {
-            val resolvedPath = resolveComparablePath(dir.absolutePath)
-            specialMatches.putIfAbsent(
-                resolvedPath.lowercase(Locale.ROOT),
-                SpecialFolderMatch(
-                    path = resolvedPath,
-                    name = dir.name,
-                    isNested = true
-                )
-            )
-        }
-    }
-
     uniqueRoots.forEach { root ->
         val children = root.listFiles() ?: return@forEach
         children.forEach { child ->
             if (isSafeSubdirectory(child)) {
-                recordSpecialSubdirectoryIfMatched(child)
                 if (subfolderCount < FOLDER_SCAN_ITEM_LIMIT) {
                     subfolderCount++
                     if (sampleSubfolderNames.size < MAX_SAMPLE_SUBFOLDER_NAMES && child.name !in sampleSubfolderNames) {
@@ -218,7 +186,6 @@ fun inspectFoldersForDeletion(
         val children = dir.listFiles() ?: continue
         for (child in children) {
             if (isSafeSubdirectory(child)) {
-                recordSpecialSubdirectoryIfMatched(child)
                 if (subfolderCount < FOLDER_SCAN_ITEM_LIMIT) {
                     subfolderCount++
                     if (sampleSubfolderNames.size < MAX_SAMPLE_SUBFOLDER_NAMES && child.name !in sampleSubfolderNames) {
