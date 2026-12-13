@@ -590,6 +590,9 @@ class DirectoryAdapter(
                     listener?.refreshItems()
                     activity.runOnUiThread { onDone?.invoke(emptied) }
                 }
+            } else {
+                // the unlock was declined, so the bin stays as it is, but whoever waits for this has to go on
+                onDone?.invoke(false)
             }
         }
     }
