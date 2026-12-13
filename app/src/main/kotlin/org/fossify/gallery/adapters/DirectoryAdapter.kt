@@ -578,14 +578,25 @@ class DirectoryAdapter(
         }
     }
 
-    private fun emptyRecycleBin() {
+    private fun emptyRecycleBin(onEmptied: (() -> Unit)? = null) {
         activity.handleLockedFolderOpening(RECYCLE_BIN) { success ->
             if (success) {
                 activity.emptyTheRecycleBin {
                     listener?.refreshItems()
+                    activity.runOnUiThread { onEmptied?.invoke() }
                 }
             }
         }
+    }
+
+    // runs the actions one after the other, onDone only follows once all of them completed
+    private fun runSequentially(actions: List<(() -> Unit) -> Unit>, onDone: () -> Unit, index: Int = 0) {
+        if (index >= actions.size) {
+            onDone()
+            return
+        }
+        val action = actions[index]
+        action { runSequentially(actions, onDone, index + 1) }
     }
 
     private fun emptyAndDisableRecycleBin() {
@@ -1073,36 +1084,45 @@ class DirectoryAdapter(
                     return@handleSAFDialogSdk30
                 }
 
+                // emptying the recycle bin and clearing favorites can't be undone, so they wait for the
+                // folder deletion details dialog when one is shown. They also finish before the folders
+                // are deleted, otherwise the bin could be emptied while the folders' media is moved into it
+                val specialActions = ArrayList<(() -> Unit) -> Unit>(2)
                 val foldersToDelete = ArrayList<File>(deletableDirs.size)
                 deletableDirs.forEach {
                     if (it.areFavorites() || it.isRecycleBin()) {
                         if (it.isRecycleBin()) {
-                            tryEmptyRecycleBin(false)
+                            specialActions.add { onDone -> emptyRecycleBin(onDone) }
                         } else {
-                            ensureBackgroundThread {
-                                activity.mediaDB.clearFavorites()
-                                activity.favoritesDB.clearFavorites()
-                                listener?.refreshItems()
+                            specialActions.add { onDone ->
+                                ensureBackgroundThread {
+                                    activity.mediaDB.clearFavorites()
+                                    activity.favoritesDB.clearFavorites()
+                                    listener?.refreshItems()
+                                    activity.runOnUiThread { onDone() }
+                                }
                             }
                         }
                     } else {
                         foldersToDelete.add(File(it.path))
                     }
                 }
+                fun runSpecialActions(onDone: () -> Unit) = runSequentially(specialActions, onDone)
 
                 if (foldersToDelete.isEmpty() && selectedMedia.isEmpty()) {
                     finishActMode()
+                    runSpecialActions {}
                     return@handleSAFDialogSdk30
                 }
 
                 handleLockedFolderOpeningForFolders(foldersToDelete.map { it.absolutePath }) { unlockedFolders ->
                     val folderFiles = unlockedFolders.map { File(it) }.toMutableList() as ArrayList<File>
                     if (folderFiles.isEmpty()) {
-                        if (selectedMedia.isNotEmpty()) {
-                            finishActMode()
-                            listener?.deleteFolders(folderFiles, selectedMedia)
-                        } else {
-                            finishActMode()
+                        finishActMode()
+                        runSpecialActions {
+                            if (selectedMedia.isNotEmpty()) {
+                                listener?.deleteFolders(folderFiles, selectedMedia)
+                            }
                         }
                         return@handleLockedFolderOpeningForFolders
                     }
@@ -1120,11 +1140,11 @@ class DirectoryAdapter(
                             if (inspection.requiresSecondConfirmation || useRecycleBin) {
                                 ConfirmFolderDeletionDetailsDialog(activity, inspection, useRecycleBin) {
                                     finishActMode()
-                                    listener?.deleteFolders(folderFiles, selectedMedia)
+                                    runSpecialActions { listener?.deleteFolders(folderFiles, selectedMedia) }
                                 }
                             } else {
                                 finishActMode()
-                                listener?.deleteFolders(folderFiles, selectedMedia)
+                                runSpecialActions { listener?.deleteFolders(folderFiles, selectedMedia) }
                             }
                         }
                     }
