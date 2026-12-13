@@ -1256,6 +1256,8 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
     }
 
     private fun moveToRecycleBin(fileDirItem: FileDirItem) {
+        val removedIndex = mMediaFiles.indexOfFirst { it.path == fileDirItem.path }
+        val removedMedium = mMediaFiles.getOrNull(removedIndex)
         mIgnoredPaths.add(fileDirItem.path)
         val media = mMediaFiles.filter { !mIgnoredPaths.contains(it.path) } as ArrayList<Medium>
         if (media.isNotEmpty()) {
@@ -1272,15 +1274,11 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
             if (moved) {
                 tryDeleteFileDirItem(fileDirItem, false, false) {
                     revertRecycleBinCopies(listOf(fileDirItem.path)) {
-                        mIgnoredPaths.remove(fileDirItem.path)
-                        if (media.isEmpty()) {
-                            deleteDirectoryIfEmpty()
-                            finish()
-                        }
+                        finishDeletion(fileDirItem, removedMedium, removedIndex)
                     }
                 }
             } else {
-                toast(org.fossify.commons.R.string.unknown_error_occurred)
+                finishDeletion(fileDirItem, removedMedium, removedIndex)
             }
         }
     }
@@ -1291,6 +1289,8 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
                 return@checkManageMediaOrHandleSAFDialogSdk30
             }
 
+            val removedIndex = mMediaFiles.indexOfFirst { it.path == fileDirItem.path }
+            val removedMedium = mMediaFiles.getOrNull(removedIndex)
             mIgnoredPaths.add(fileDirItem.path)
             val media = mMediaFiles.filter { !mIgnoredPaths.contains(it.path) } as ArrayList<Medium>
             if (media.isNotEmpty()) {
@@ -1304,8 +1304,27 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
             }
 
             tryDeleteFileDirItem(fileDirItem, false, true) {
+                finishDeletion(fileDirItem, removedMedium, removedIndex)
+            }
+        }
+    }
+
+    // The files that are still there decide what the viewer shows, not the list that was taken before the deletion.
+    // A file that survived goes back into the pager, the viewer only closes when no photo is left to show.
+    private fun finishDeletion(fileDirItem: FileDirItem, removedMedium: Medium?, removedIndex: Int) {
+        ensureBackgroundThread {
+            val stillExists = getDoesFilePathExist(fileDirItem.path, config.OTGPath)
+            runOnUiThread {
                 mIgnoredPaths.remove(fileDirItem.path)
-                if (media.isEmpty()) {
+                if (stillExists) {
+                    toast(org.fossify.commons.R.string.unknown_error_occurred)
+                    if (removedMedium != null && mMediaFiles.none { it.path == removedMedium.path }) {
+                        val restored = ArrayList(mMediaFiles)
+                        restored.add(removedIndex.coerceIn(0, restored.size), removedMedium)
+                        mPos = restored.indexOfFirst { it.path == removedMedium.path }
+                        refreshUI(restored, false)
+                    }
+                } else if (mMediaFiles.none { it.path != fileDirItem.path && !mIgnoredPaths.contains(it.path) }) {
                     deleteDirectoryIfEmpty()
                     finish()
                 }
