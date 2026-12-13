@@ -1336,18 +1336,30 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
 
     private fun emptyRecycleBin() {
         showRecycleBinEmptyingDialog {
-            emptyTheRecycleBin {
-                clearLastOpenedDirectoryIfNeeded()
-                finish()
+            emptyTheRecycleBin { success ->
+                onRecycleBinEmptied(success)
             }
         }
     }
 
     private fun emptyAndDisableRecycleBin() {
         showRecycleBinEmptyingDialog {
-            emptyAndDisableTheRecycleBin {
-                clearLastOpenedDirectoryIfNeeded()
-                finish()
+            emptyAndDisableTheRecycleBin { success ->
+                onRecycleBinEmptied(success)
+            }
+        }
+    }
+
+    private fun onRecycleBinEmptied(success: Boolean) {
+        if (success) {
+            clearLastOpenedDirectoryIfNeeded()
+            finish()
+        } else {
+            // part of the bin may be gone already, reload so those files leave the grid
+            runOnUiThread {
+                // the old grid would stay on screen if the reload finds nothing left
+                binding.mediaGrid.adapter = null
+                refreshItems()
             }
         }
     }

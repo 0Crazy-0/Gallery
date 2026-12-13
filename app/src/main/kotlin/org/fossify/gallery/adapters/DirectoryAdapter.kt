@@ -583,12 +583,12 @@ class DirectoryAdapter(
         }
     }
 
-    private fun emptyRecycleBin(onEmptied: (() -> Unit)? = null) {
+    private fun emptyRecycleBin(onDone: ((success: Boolean) -> Unit)? = null) {
         activity.handleLockedFolderOpening(RECYCLE_BIN) { success ->
             if (success) {
-                activity.emptyTheRecycleBin {
+                activity.emptyTheRecycleBin { emptied ->
                     listener?.refreshItems()
-                    activity.runOnUiThread { onEmptied?.invoke() }
+                    activity.runOnUiThread { onDone?.invoke(emptied) }
                 }
             }
         }
@@ -1099,7 +1099,9 @@ class DirectoryAdapter(
                 deletableDirs.forEach {
                     if (it.areFavorites() || it.isRecycleBin()) {
                         if (it.isRecycleBin()) {
-                            specialActions.add { onDone -> emptyRecycleBin(onDone) }
+                            // a failed cleanup was already reported to the user and must not
+                            // hold back the rest of the selection, so the chain goes on either way
+                            specialActions.add { onDone -> emptyRecycleBin { _ -> onDone() } }
                         } else {
                             specialActions.add { onDone ->
                                 ensureBackgroundThread {

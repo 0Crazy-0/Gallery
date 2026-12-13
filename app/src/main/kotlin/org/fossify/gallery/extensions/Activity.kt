@@ -708,25 +708,38 @@ fun BaseSimpleActivity.restoreRecycleBinPaths(paths: ArrayList<String>, callback
     }
 }
 
-fun BaseSimpleActivity.emptyTheRecycleBin(callback: (() -> Unit)? = null) {
+fun BaseSimpleActivity.emptyTheRecycleBin(callback: ((success: Boolean) -> Unit)? = null) {
     ensureBackgroundThread {
-        try {
-            recycleBin.deleteRecursively()
-            mediaDB.clearRecycleBin()
-            directoryDB.deleteRecycleBin()
-            toast(org.fossify.commons.R.string.recycle_bin_emptied)
-            callback?.invoke()
+        val success = try {
+            // deleteRecursively reports most failures through its result instead of throwing
+            val allDeleted = recycleBin.deleteRecursively()
+            if (allDeleted) {
+                mediaDB.clearRecycleBin()
+                directoryDB.deleteRecycleBin()
+            }
+            allDeleted
         } catch (e: Exception) {
+            false
+        }
+
+        if (success) {
+            toast(org.fossify.commons.R.string.recycle_bin_emptied)
+        } else {
+            // forget only the files that are already gone, the remaining ones can still be restored
+            getUpdatedDeletedMedia().filterNot { File(it.path).exists() }.forEach { deleteDBPath(it.path) }
             toast(org.fossify.commons.R.string.unknown_error_occurred)
         }
+        callback?.invoke(success)
     }
 }
 
-fun BaseSimpleActivity.emptyAndDisableTheRecycleBin(callback: () -> Unit) {
+fun BaseSimpleActivity.emptyAndDisableTheRecycleBin(callback: (success: Boolean) -> Unit) {
     ensureBackgroundThread {
-        emptyTheRecycleBin {
-            config.useRecycleBin = false
-            callback()
+        emptyTheRecycleBin { success ->
+            if (success) {
+                config.useRecycleBin = false
+            }
+            callback(success)
         }
     }
 }
