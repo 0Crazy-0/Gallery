@@ -482,6 +482,7 @@ fun BaseSimpleActivity.movePathsInRecycleBin(
         for (source in paths) {
             // only a copy made by this call may be rolled back, never one that an earlier call left behind
             recycleBinCopies.remove(source)
+            unverifiableBinCopies.remove(source)
             reusedBinEntries.remove(source)
             if (otgPath.isNotEmpty() && source.startsWith(otgPath)) {
                 var inputStream: InputStream? = null
@@ -650,6 +651,7 @@ fun BaseSimpleActivity.revertRecycleBinCopies(
                 val sourceRemains = getDoesFilePathExist(source, config.OTGPath)
                 if (!sourceRemains) {
                     recycleBinCopies.remove(source)
+                    unverifiableBinCopies.remove(source)
                     reusedBinEntries.remove(source)
                     return@forEach
                 }
@@ -665,7 +667,18 @@ fun BaseSimpleActivity.revertRecycleBinCopies(
 
                 // only the copy made by this operation is undone, a bin file that isn't it is an earlier deletion
                 val ownCopy = recycleBinCopies[source]
-                if (ownCopy != null && binFile.exists() && binFile.copyIdentity() == ownCopy) {
+                // the copy was made by this operation but its identity couldn't be read, so it can't be told from an
+                // earlier deletion: both it and its record are kept and the rollback is reported as incomplete
+                val binCopyPresent = ownCopy != null && binFile.exists()
+                // read once, so the check and the rollback act on the same answer
+                val binIdentity = if (binCopyPresent) binFile.copyIdentity() else null
+                val unverifiable = unverifiableBinCopies.remove(source) || (binCopyPresent && binIdentity == null)
+                if (unverifiable) {
+                    failed.add(source)
+                    return@forEach
+                }
+
+                if (binCopyPresent && binIdentity == ownCopy) {
                     val binPath = "$RECYCLE_BIN$source"
                     mediaDB.updateDeleted(source, 0, binPath)
                     if (binFile.delete() || !binFile.exists()) {
@@ -734,6 +747,9 @@ private data class RecycleBinCopy(val fileKey: Any?, val length: Long, val lastM
 
 private val recycleBinCopies = ConcurrentHashMap<String, RecycleBinCopy>()
 
+// Sources whose bin copy was made by a move but whose identity couldn't be captured afterwards.
+private val unverifiableBinCopies: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
 // An identical entry that was already in the bin and got reused by a move. Its payload is never touched, so only
 // the record needs undoing: priorRecord is what the move replaced, or null if the payload had no record.
 private data class ReusedBinEntry(val priorRecord: org.fossify.gallery.models.Medium?)
@@ -753,8 +769,10 @@ private fun rememberRecycleBinCopy(source: String, binFile: File) {
     val identity = binFile.copyIdentity()
     if (identity != null) {
         recycleBinCopies[source] = identity
+        unverifiableBinCopies.remove(source)
     } else {
         recycleBinCopies.remove(source)
+        unverifiableBinCopies.add(source)
     }
 }
 
