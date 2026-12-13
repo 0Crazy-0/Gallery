@@ -1273,7 +1273,11 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
         movePathsInRecycleBin(arrayListOf(fileDirItem.path)) { moved ->
             if (moved) {
                 tryDeleteFileDirItem(fileDirItem, false, false) {
-                    revertRecycleBinCopies(listOf(fileDirItem.path)) {
+                    // finishDeletion also covers a source that is still there after a failed rollback
+                    revertRecycleBinCopies(
+                        listOf(fileDirItem.path),
+                        onFailed = { finishDeletion(fileDirItem, removedMedium, removedIndex) }
+                    ) {
                         finishDeletion(fileDirItem, removedMedium, removedIndex)
                     }
                 }

@@ -292,7 +292,11 @@ class SearchActivity : SimpleActivity(), MediaOperationsListener {
             // success can be reported when only some files were deleted
             val copiedPaths = if (copiedToBin) filtered.map { it.path } else emptyList()
             // the screen must not refresh or close before the revert is done
-            revertRecycleBinCopies(copiedPaths) {
+            revertRecycleBinCopies(copiedPaths, onFailed = {
+                // a file whose rollback failed is still there, the grid has to be loaded again
+                toast(org.fossify.commons.R.string.unknown_error_occurred)
+                refreshItems()
+            }) {
                 ensureBackgroundThread {
                     // the result alone can't tell which files are gone, only the files themselves can
                     val otgPath = config.OTGPath

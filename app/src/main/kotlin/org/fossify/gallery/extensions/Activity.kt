@@ -629,9 +629,16 @@ fun BaseSimpleActivity.movePathsInRecycleBin(
 }
 
 // Undoes the bin copy and its record for every source that is still there. Sources that are gone keep both,
-// they are what the file gets restored from.
-fun BaseSimpleActivity.revertRecycleBinCopies(paths: List<String>, onDone: () -> Unit = {}) {
+// they are what the file gets restored from. onDone runs when every rollback went through, otherwise onFailed
+// gets the sources that could not be rolled back. Nothing retries them: their bin entry stays a valid, restorable
+// one, and the next move of the same source starts from scratch.
+fun BaseSimpleActivity.revertRecycleBinCopies(
+    paths: List<String>,
+    onFailed: (failedPaths: List<String>) -> Unit = {},
+    onDone: () -> Unit = {}
+) {
     ensureBackgroundThread {
+        val failed = ArrayList<String>()
         paths.forEach { source ->
             try {
                 val binFile = File(recycleBinPath, source)
@@ -654,16 +661,30 @@ fun BaseSimpleActivity.revertRecycleBinCopies(paths: List<String>, onDone: () ->
                 // only the copy made by this operation is undone, a bin file that isn't it is an earlier deletion
                 val ownCopy = recycleBinCopies[source]
                 if (ownCopy != null && binFile.exists() && binFile.copyIdentity() == ownCopy) {
-                    mediaDB.updateDeleted(source, 0, "$RECYCLE_BIN$source")
-                    binFile.delete()
-                    recycleBinCopies.remove(source, ownCopy)
+                    val binPath = "$RECYCLE_BIN$source"
+                    mediaDB.updateDeleted(source, 0, binPath)
+                    if (binFile.delete() || !binFile.exists()) {
+                        recycleBinCopies.remove(source, ownCopy)
+                    } else {
+                        // the copy is still there, so its record goes back to the bin to keep it restorable. It stays
+                        // registered as ours only until the next move of this source clears it, nothing retries it
+                        mediaDB.updateDeleted(binPath, System.currentTimeMillis(), source)
+                        failed.add(source)
+                    }
                 }
             } catch (e: Exception) {
                 // the copy and its record are kept when in doubt
                 showErrorToast(e)
+                failed.add(source)
             }
         }
-        runOnUiThread { onDone() }
+        runOnUiThread {
+            if (failed.isEmpty()) {
+                onDone()
+            } else {
+                onFailed(failed)
+            }
+        }
     }
 }
 
