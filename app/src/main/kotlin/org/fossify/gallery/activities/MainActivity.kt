@@ -120,7 +120,6 @@ import org.fossify.gallery.extensions.getOTGFolderChildrenNames
 import org.fossify.gallery.extensions.getSortedDirectories
 import org.fossify.gallery.extensions.handleExcludedFolderPasswordProtection
 import org.fossify.gallery.extensions.handleMediaManagementPrompt
-import org.fossify.gallery.extensions.isDownloadsFolder
 import org.fossify.gallery.extensions.isDirectoryValidForSpace
 import org.fossify.gallery.extensions.isExistingSpaceId
 import org.fossify.gallery.extensions.isFolderWithoutMediaFiles
@@ -185,6 +184,9 @@ import org.fossify.gallery.helpers.TYPE_GIFS
 import org.fossify.gallery.helpers.TYPE_IMAGES
 import org.fossify.gallery.helpers.TYPE_RAWS
 import org.fossify.gallery.helpers.TYPE_SVGS
+import org.fossify.gallery.helpers.getStorageRoots
+import org.fossify.gallery.helpers.isProtectedSystemPath
+import java.nio.file.Files
 import org.fossify.gallery.helpers.TYPE_VIDEOS
 import org.fossify.gallery.helpers.VIDEO_PLAYER_APP
 import org.fossify.gallery.helpers.VIDEO_PLAYER_SYSTEM
@@ -1139,6 +1141,13 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
         // empty folders are of no use when another app is picking media
         val includeEmptyFolders = !mIsThirdPartyIntent
+        ensureBackgroundThread {
+            if (config.pruneMissingSpaceFolders(this)) {
+                runOnUiThread {
+                    mSpacesDrawerHelper?.refresh()
+                }
+            }
+        }
         getCachedDirectories(
             getVideosOnly = getVideos && !getImages,
             getImagesOnly = getImages && !getVideos,
@@ -1283,11 +1292,12 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     }
 
     override fun deleteFolders(folders: ArrayList<File>, spaceMedia: List<Medium>) {
-        val fileDirItems = folders
-            .asSequence()
-            .filter { it.isDirectory }
-            .map { FileDirItem(it.absolutePath, it.name, true) }
-            .toMutableList() as ArrayList<FileDirItem>
+        val storageRoots = getStorageRoots(this)
+        val safeFolders = folders.filterTo(ArrayList()) {
+            it.isDirectory && !isProtectedSystemPath(it.absolutePath, storageRoots, this)
+        }
+        val fileDirItems = safeFolders
+            .mapTo(ArrayList(safeFolders.size)) { FileDirItem(it.absolutePath, it.name, true) }
 
         val totalEntries = fileDirItems.size + spaceMedia.size
         when {
@@ -1324,7 +1334,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         val useRecycleBin = config.useRecycleBin && !config.tempSkipRecycleBin
         if (useRecycleBin) {
             ensureBackgroundThread {
-                val itemsToDelete = collectFolderMediaItems(fileDirItems, spaceMedia)
+                val itemsToDelete = collectFolderMediaItems(fileDirItems, spaceMedia, includeAllMedia = false)
                 val pathsToDelete = ArrayList<String>(itemsToDelete.size)
                 itemsToDelete.mapTo(pathsToDelete) { it.path }
 
@@ -1337,7 +1347,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                                 getDoesFilePathExist(it.path, otgPath)
                             }
                             runOnUiThread {
-                                deleteFilteredFileDirItems(remainingItems, folders, spaceMedia, originatingSpaceId, true)
+                                deleteFilteredFileDirItems(remainingItems, safeFolders, spaceMedia, originatingSpaceId, true)
                             }
                         }
                     } else {
@@ -1348,38 +1358,58 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             }
         } else if (isRPlus() && !isExternalStorageManager()) {
             ensureBackgroundThread {
-                val itemsToDelete = collectFolderMediaItems(fileDirItems, spaceMedia)
+                val itemsToDelete = collectFolderMediaItems(fileDirItems, spaceMedia, includeAllMedia = true)
                 runOnUiThread {
-                    deleteFilteredFileDirItems(itemsToDelete, folders, spaceMedia, originatingSpaceId, false)
+                    deleteFilteredFileDirItems(itemsToDelete, safeFolders, spaceMedia, originatingSpaceId, false)
                 }
             }
         } else {
-            val folderPaths = folders.map { file -> file.absolutePath }
+            val folderPaths = safeFolders.map { file -> file.absolutePath }
             val externalSpaceMedia = spaceMedia
                 .filter { medium -> !medium.path.isPathInSpace(folderPaths) }
                 .mapTo(ArrayList()) { medium -> medium.toFileDirItem() }
-            deleteFilteredFileDirItems(externalSpaceMedia, folders, spaceMedia, originatingSpaceId, false)
+            deleteFilteredFileDirItems(externalSpaceMedia, safeFolders, spaceMedia, originatingSpaceId, false)
         }
     }
 
     private fun collectFolderMediaItems(
         fileDirItems: List<FileDirItem>,
-        spaceMedia: List<Medium>
+        spaceMedia: List<Medium>,
+        includeAllMedia: Boolean
     ): ArrayList<FileDirItem> {
         val itemsToDelete = ArrayList<FileDirItem>()
         val filter = config.filterMedia
         val showHidden = config.shouldShowHidden
+        val queue = ArrayDeque<File>()
         fileDirItems.filter { it.isDirectory }.forEach {
-            val files = File(it.path).listFiles()
-            files?.filter { file ->
-                file.absolutePath.isMediaFile()
-                        && (showHidden || !file.name.startsWith('.'))
-                        && ((file.isImageFast() && filter and TYPE_IMAGES != 0)
-                        || (file.isVideoFast() && filter and TYPE_VIDEOS != 0)
-                        || (file.isGif() && filter and TYPE_GIFS != 0)
-                        || (file.isRawFast() && filter and TYPE_RAWS != 0)
-                        || (file.isSvg() && filter and TYPE_SVGS != 0))
-            }?.mapTo(itemsToDelete) { file -> file.toFileDirItem(applicationContext) }
+            queue.addLast(File(it.path))
+        }
+
+        while (queue.isNotEmpty()) {
+            val dir = queue.removeFirst()
+            val files = dir.listFiles() ?: continue
+            files.forEach { file ->
+                if (!includeAllMedia && !showHidden && file.name.startsWith('.')) {
+                    return@forEach
+                }
+
+                if (file.isDirectory) {
+                    if (!Files.isSymbolicLink(file.toPath())) {
+                        queue.addLast(file)
+                    }
+                } else if (file.absolutePath.isMediaFile()) {
+                    val matchesFilter = includeAllMedia || (
+                        (file.isImageFast() && filter and TYPE_IMAGES != 0) ||
+                            (file.isVideoFast() && filter and TYPE_VIDEOS != 0) ||
+                            (file.isGif() && filter and TYPE_GIFS != 0) ||
+                            (file.isRawFast() && filter and TYPE_RAWS != 0) ||
+                            (file.isSvg() && filter and TYPE_SVGS != 0)
+                        )
+                    if (matchesFilter) {
+                        itemsToDelete.add(file.toFileDirItem(applicationContext))
+                    }
+                }
+            }
         }
 
         val existingPaths = itemsToDelete.mapTo(HashSet()) { it.path }
@@ -1446,7 +1476,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                     config.removeDeletedFoldersFromSpaces(deletedFolderPaths)
                 } else {
                     false
-                }
+                } || config.pruneMissingSpaceFolders(this)
 
                 val deletedSpaceMediaPaths = spaceMedia.map { it.path }.filter {
                     !getDoesFilePathExist(it, otgPath)
@@ -1479,7 +1509,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
         val deleteTargetFolders = {
             val foldersToDelete = folders
-                .filter { !it.absolutePath.isDownloadsFolder() && it.isDirectory }
+                .filter { it.isDirectory }
                 .mapTo(ArrayList()) { it.toFileDirItem(this) }
 
             if (foldersToDelete.isNotEmpty()) {
@@ -3577,6 +3607,9 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     }
 
     private fun showRemoveFoldersFromSpaceDialog() {
+        if (config.pruneMissingSpaceFolders(this)) {
+            mSpacesDrawerHelper?.refresh()
+        }
         val activeSpace = config.getActiveSpace() ?: return
         ManageSpaceFoldersDialog(
             activity = this,

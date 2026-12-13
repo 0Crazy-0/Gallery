@@ -81,6 +81,7 @@ import org.fossify.gallery.databinding.PhotoItemListBinding
 import org.fossify.gallery.databinding.VideoItemGridBinding
 import org.fossify.gallery.databinding.VideoItemListBinding
 import org.fossify.gallery.dialogs.ConfirmDeleteFolderDialog
+import org.fossify.gallery.dialogs.ConfirmFolderDeletionDetailsDialog
 import org.fossify.gallery.dialogs.ExcludeFolderDialog
 import org.fossify.gallery.dialogs.PickMediumDialog
 import org.fossify.gallery.dialogs.SelectSpaceDialog
@@ -121,6 +122,9 @@ import org.fossify.gallery.helpers.TYPE_IMAGES
 import org.fossify.gallery.helpers.TYPE_RAWS
 import org.fossify.gallery.helpers.TYPE_SVGS
 import org.fossify.gallery.helpers.TYPE_VIDEOS
+import org.fossify.gallery.helpers.getStorageRoots
+import org.fossify.gallery.helpers.inspectFoldersForDeletion
+import org.fossify.gallery.helpers.isProtectedSystemPath
 import org.fossify.gallery.interfaces.DirectoryOperationsListener
 import org.fossify.gallery.models.AlbumCover
 import org.fossify.gallery.models.Directory
@@ -953,6 +957,16 @@ class DirectoryAdapter(
             return
         }
 
+        val storageRoots = getStorageRoots(activity)
+        val hasAnyDeletableSelection = selectedMedia.isNotEmpty() || selectedDirs.any {
+            it.areFavorites() || it.isRecycleBin() || !isProtectedSystemPath(it.path, storageRoots, activity)
+        }
+        if (!hasAnyDeletableSelection) {
+            activity.toast(R.string.cannot_delete_system_root_folder)
+            finishActMode()
+            return
+        }
+
         when {
             config.isDeletePasswordProtectionOn -> activity.handleDeletePasswordProtection {
                 deleteSelectedItems(selectedDirs, selectedMedia)
@@ -1029,8 +1043,20 @@ class DirectoryAdapter(
             return
         }
 
-        val allPaths = ArrayList<String>(selectedDirs.size + selectedMedia.size)
-        selectedDirs.mapTo(allPaths) { it.path }
+        val storageRoots = getStorageRoots(activity)
+        val (protectedDirs, deletableDirs) = selectedDirs.partition {
+            !it.areFavorites() && !it.isRecycleBin() && isProtectedSystemPath(it.path, storageRoots, activity)
+        }
+        if (protectedDirs.isNotEmpty()) {
+            activity.toast(R.string.cannot_delete_system_root_folder)
+        }
+        if (deletableDirs.isEmpty() && selectedMedia.isEmpty()) {
+            finishActMode()
+            return
+        }
+
+        val allPaths = ArrayList<String>(deletableDirs.size + selectedMedia.size)
+        deletableDirs.mapTo(allPaths) { it.path }
         selectedMedia.mapTo(allPaths) { it.path }
 
         val safPath = allPaths.firstOrNull { activity.needsStupidWritePermissions(it) }
@@ -1047,8 +1073,8 @@ class DirectoryAdapter(
                     return@handleSAFDialogSdk30
                 }
 
-                val foldersToDelete = ArrayList<File>(selectedDirs.size)
-                selectedDirs.forEach {
+                val foldersToDelete = ArrayList<File>(deletableDirs.size)
+                deletableDirs.forEach {
                     if (it.areFavorites() || it.isRecycleBin()) {
                         if (it.isRecycleBin()) {
                             tryEmptyRecycleBin(false)
@@ -1071,8 +1097,34 @@ class DirectoryAdapter(
 
                 handleLockedFolderOpeningForFolders(foldersToDelete.map { it.absolutePath }) { unlockedFolders ->
                     val folderFiles = unlockedFolders.map { File(it) }.toMutableList() as ArrayList<File>
-                    finishActMode()
-                    listener?.deleteFolders(folderFiles, selectedMedia)
+                    if (folderFiles.isEmpty()) {
+                        if (selectedMedia.isNotEmpty()) {
+                            finishActMode()
+                            listener?.deleteFolders(folderFiles, selectedMedia)
+                        } else {
+                            finishActMode()
+                        }
+                        return@handleLockedFolderOpeningForFolders
+                    }
+
+                    ensureBackgroundThread {
+                        val inspection = inspectFoldersForDeletion(activity, folderFiles, storageRoots)
+                        activity.runOnUiThread {
+                            if (activity.isFinishing || activity.isDestroyed) {
+                                return@runOnUiThread
+                            }
+                            if (inspection.requiresSecondConfirmation) {
+                                val useRecycleBin = config.useRecycleBin && !config.tempSkipRecycleBin
+                                ConfirmFolderDeletionDetailsDialog(activity, inspection, useRecycleBin) {
+                                    finishActMode()
+                                    listener?.deleteFolders(folderFiles, selectedMedia)
+                                }
+                            } else {
+                                finishActMode()
+                                listener?.deleteFolders(folderFiles, selectedMedia)
+                            }
+                        }
+                    }
                 }
             }
         }

@@ -1414,7 +1414,13 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
             if (!fileDirItem.isDownloadsFolder() && fileDirItem.isDirectory) {
                 ensureBackgroundThread {
                     if (fileDirItem.getProperFileCount(this, true) == 0) {
-                        tryDeleteFileDirItem(fileDirItem, true, true)
+                        tryDeleteFileDirItem(fileDirItem, true, true) { wasSuccess ->
+                            if (wasSuccess) {
+                                ensureBackgroundThread {
+                                    config.removeDeletedFoldersFromSpaces(listOf(mDirectory))
+                                }
+                            }
+                        }
                         scanPathRecursively(mDirectory)
                     }
                 }

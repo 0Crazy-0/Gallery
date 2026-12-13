@@ -377,6 +377,26 @@
         <item quantity="one">What do you want to do with the selected item?</item>
         <item quantity="other">What do you want to do with the %d selected items?</item>
     </plurals>
+    <string name="cannot_delete_system_root_folder">Storage root and system Android folders cannot be deleted</string>
+    <string name="confirm_folder_deletion_title">Confirm folder deletion</string>
+    <plurals name="subfolders_count">
+        <item quantity="one">%d subfolder</item>
+        <item quantity="other">%d subfolders</item>
+    </plurals>
+    <string name="more_than_subfolders">more than %d subfolders</string>
+    <plurals name="files_count">
+        <item quantity="one">%d file</item>
+        <item quantity="other">%d files</item>
+    </plurals>
+    <string name="more_than_files">more than %d files</string>
+    <string name="subfolder_names_more">%1$s, +%2$d more</string>
+    <string name="subfolder_names_capped">%1$s, …</string>
+    <string name="delete_subfolders_and_files_warning">This will also delete %1$s (%2$s) and %3$s.</string>
+    <string name="delete_subfolders_only_warning">This will also delete %1$s (%2$s).</string>
+    <string name="delete_files_inside_special_folder_warning">Contains %s that will also be deleted.</string>
+    <string name="delete_special_folders_warning_header">Warning: You are deleting system folders:</string>
+    <string name="system_folder_tag">system folder</string>
+    <string name="delete_recycle_bin_mixed_warning">Recycle bin is enabled: visible media (including in subfolders) will be moved to the recycle bin, while hidden, filtered, or non-media files will be permanently deleted.</string>
     <!--
         Haven't found some strings? There's more at
         https://github.com/FossifyOrg/Commons/tree/master/commons/src/main/res
