@@ -1287,6 +1287,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     }
 
     override fun deleteFolders(folders: ArrayList<File>, spaceMedia: List<Medium>) {
+        // captured before the scan, the active Space can change while it runs
+        val originatingSpaceId = config.getActiveSpace()?.id
         val storageRoots = getStorageRoots(this)
         val safeFolders = folders.filterTo(ArrayList()) {
             it.isDirectory && !isProtectedSystemPath(it.absolutePath, storageRoots, this)
@@ -1294,13 +1296,14 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
         // the selected folders were already unlocked by the caller, the locked ones inside them were not
         resolveLockedSubfolders(safeFolders) { keptPaths ->
-            deleteSafeFolders(safeFolders, spaceMedia, keptPaths)
+            deleteSafeFolders(safeFolders, spaceMedia, originatingSpaceId, keptPaths)
         }
     }
 
     private fun deleteSafeFolders(
         safeFolders: ArrayList<File>,
         spaceMedia: List<Medium>,
+        originatingSpaceId: String?,
         keptPaths: Set<String>
     ) {
         val fileDirItems = safeFolders
@@ -1337,7 +1340,6 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             }
         }
 
-        val originatingSpaceId = config.getActiveSpace()?.id
         val useRecycleBin = config.useRecycleBin && !config.tempSkipRecycleBin
         // on Android 11+ without all-files access only the contained media can be removed, not the folders
         val canRemoveFolders = !isRPlus() || isExternalStorageManager()
