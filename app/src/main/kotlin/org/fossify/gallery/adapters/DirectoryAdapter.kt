@@ -1108,10 +1108,27 @@ class DirectoryAdapter(
                         } else {
                             specialActions.add { onDone ->
                                 ensureBackgroundThread {
-                                    activity.mediaDB.clearFavorites()
-                                    activity.favoritesDB.clearFavorites()
+                                    // like the recycle bin, a failed cleanup is reported and must not hold back the
+                                    // rest of the selection. Each call is tried on its own and the list is refreshed
+                                    // either way, so a partial change shows up
+                                    var failed = false
+                                    try {
+                                        activity.mediaDB.clearFavorites()
+                                    } catch (e: Exception) {
+                                        failed = true
+                                    }
+                                    try {
+                                        activity.favoritesDB.clearFavorites()
+                                    } catch (e: Exception) {
+                                        failed = true
+                                    }
                                     listener?.refreshItems()
-                                    activity.runOnUiThread { onDone() }
+                                    activity.runOnUiThread {
+                                        if (failed) {
+                                            activity.toast(org.fossify.commons.R.string.unknown_error_occurred)
+                                        }
+                                        onDone()
+                                    }
                                 }
                             }
                         }
