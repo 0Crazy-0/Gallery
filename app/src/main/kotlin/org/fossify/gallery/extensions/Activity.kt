@@ -688,20 +688,28 @@ fun BaseSimpleActivity.revertRecycleBinCopies(
     }
 }
 
-// for screens that drop files from view right away, they have to ask before doing that
-fun BaseSimpleActivity.checkRecycleBinAccepts(paths: List<String>, onAccepted: () -> Unit) {
+// for screens that drop files from view right away, they have to ask before doing that. A check that can't be done
+// is neither a clash nor an accept: onCheckFailed runs and onAccepted doesn't, so nothing is dropped and the
+// person can try again.
+fun BaseSimpleActivity.checkRecycleBinAccepts(
+    paths: List<String>,
+    onCheckFailed: () -> Unit = { toast(org.fossify.commons.R.string.unknown_error_occurred) },
+    onAccepted: () -> Unit
+) {
     ensureBackgroundThread {
-        val refusedPath = try {
-            paths.firstOrNull { isRefusedByRecycleBin(it) }
+        var refusedPath: String? = null
+        var checkFailed = false
+        try {
+            refusedPath = paths.firstOrNull { isRefusedByRecycleBin(it) }
         } catch (e: Exception) {
-            // not a clash, the move itself reports what is wrong
-            null
+            checkFailed = true
         }
 
-        if (refusedPath != null) {
-            runOnUiThread { showRecycleBinNameClashDialog(refusedPath.getFilenameFromPath()) }
-        } else {
-            runOnUiThread { onAccepted() }
+        val clashingPath = refusedPath
+        when {
+            checkFailed -> runOnUiThread { onCheckFailed() }
+            clashingPath != null -> runOnUiThread { showRecycleBinNameClashDialog(clashingPath.getFilenameFromPath()) }
+            else -> runOnUiThread { onAccepted() }
         }
     }
 }
