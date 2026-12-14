@@ -173,7 +173,6 @@ import org.fossify.gallery.helpers.PICKED_DESTINATION_PATH
 import org.fossify.gallery.helpers.PICKED_PATHS
 import org.fossify.gallery.helpers.PICK_SOURCE_TARGET_PATH
 import org.fossify.gallery.helpers.RECYCLE_BIN
-import org.fossify.gallery.helpers.RecycleBinScan
 import org.fossify.gallery.helpers.RESPECT_ACTIVE_SPACE
 import org.fossify.gallery.helpers.RESULT_PICK_SOURCE_CANCELLED
 import org.fossify.gallery.helpers.RESULT_PICK_SOURCE_NAVIGATE_BACK
@@ -1317,15 +1316,12 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
     }
 
-    // what moving these folders to the recycle bin takes and what it leaves intact, collected the same way the
-    // deletion does it
-    override fun scanRecycleBinMove(folders: List<File>): RecycleBinScan {
+    // what moving these folders to the recycle bin takes, collected the same way the deletion does it. Anything
+    // else inside them is deleted permanently
+    override fun scanRecycleBinMove(folders: List<File>): Set<String> {
         val fileDirItems = folders.map { FileDirItem(it.absolutePath, it.name, true) }
-        val skippedPaths = HashSet<String>()
-        val binnedPaths = collectFolderMediaItems(
-            fileDirItems, emptyList(), includeAllMedia = false, keptPaths = emptySet(), skippedPaths = skippedPaths
-        ).mapTo(HashSet()) { it.path }
-        return RecycleBinScan(binnedPaths, skippedPaths)
+        return collectFolderMediaItems(fileDirItems, emptyList(), includeAllMedia = false, keptPaths = emptySet())
+            .mapTo(HashSet()) { it.path }
     }
 
     private fun deleteSafeFolders(
@@ -1376,16 +1372,13 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         val canRemoveFolders = !isRPlus() || isExternalStorageManager()
         if (useRecycleBin) {
             ensureBackgroundThread {
-                // folders hidden by a .nomedia file, folders and media files that start with a dot are not binned,
-                // so they have to stay out of the folder deletion too
-                val skippedPaths = HashSet<String>()
+                // only the visible media is binned, everything else is deleted permanently with its folder
                 val portraitCoverPaths = HashSet<String>()
                 val itemsToDelete = collectFolderMediaItems(
                     fileDirItems, spaceMedia, includeAllMedia = false, keptPaths = keptPaths,
-                    skippedPaths = skippedPaths, portraitCoverPaths = portraitCoverPaths
+                    portraitCoverPaths = portraitCoverPaths
                 )
                 markPortraitCovers(portraitCoverPaths)
-                val effectiveKeptPaths = keptPaths + skippedPaths
                 val pathsToDelete = ArrayList<String>(itemsToDelete.size)
                 itemsToDelete.mapTo(pathsToDelete) { it.path }
 
@@ -1397,12 +1390,9 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                             // only copied files still have a source, a file now at a renamed path is a different one
                             val renamed = renamedPaths.toHashSet()
                             val remainingItems = itemsToDelete.filterTo(ArrayList()) { it.path !in renamed }
-                            // a selected folder that was skipped, or sits inside a kept one, is left intact, the
-                            // other selected folders are still deleted
-                            val foldersToRemove = safeFolders.filterNotTo(ArrayList()) { it.isEqualOrBeneath(effectiveKeptPaths) }
                             deleteFilteredFileDirItems(
-                                remainingItems, foldersToRemove, spaceMedia, originatingSpaceId, true,
-                                removeFolders = canRemoveFolders, keptPaths = effectiveKeptPaths,
+                                remainingItems, safeFolders, spaceMedia, originatingSpaceId, true,
+                                removeFolders = canRemoveFolders, keptPaths = keptPaths,
                                 sourcePaths = itemsToDelete.map { it.path }
                             )
                         } else {
@@ -1525,7 +1515,6 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         spaceMedia: List<Medium>,
         includeAllMedia: Boolean,
         keptPaths: Set<String>,
-        skippedPaths: MutableSet<String> = HashSet(),
         portraitCoverPaths: MutableSet<String> = HashSet()
     ): ArrayList<FileDirItem> {
         val itemsToDelete = ArrayList<FileDirItem>()
@@ -1563,15 +1552,13 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         while (queue.isNotEmpty()) {
             val dir = queue.removeFirst()
             if (isHiddenByNoMedia(dir)) {
-                skippedPaths.add(dir.absolutePath)
                 continue
             }
 
             val files = dir.listFiles() ?: continue
 
             // MediaFetcher shows a portrait folder through its cover, whatever the type filter says. A visible portrait
-            // is binned as a whole, and when its cover can't be binned the folder is left intact, because the
-            // recursive deletion would remove what can't be restored.
+            // is binned as a whole, and when its cover can't be binned it is treated like any other folder.
             val portraitCover = if (
                 showPortraits && dir.name.startsWith("img_", true) && !config.isFolderProtected(dir.absolutePath)
             ) {
@@ -1579,26 +1566,15 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             } else {
                 null
             }
-            if (portraitCover != null) {
-                val coverIsBinned = portraitCover.isFile && portraitCover.absolutePath.isMediaFile() &&
-                    (showHidden || !portraitCover.name.startsWith('.'))
-                if (!coverIsBinned) {
-                    skippedPaths.add(dir.absolutePath)
-                    continue
-                }
-            }
-            val isVisiblePortrait = portraitCover != null
-            if (portraitCover != null) {
+            val isVisiblePortrait = portraitCover != null &&
+                portraitCover.isFile && portraitCover.absolutePath.isMediaFile() &&
+                (showHidden || !portraitCover.name.startsWith('.'))
+            if (portraitCover != null && isVisiblePortrait) {
                 portraitCoverPaths.add(portraitCover.absolutePath)
             }
 
             files.forEach { file ->
                 if (!includeAllMedia && !showHidden && file.name.startsWith('.')) {
-                    // hidden folders and media are not binned either, so the folder deletion has to leave them alone
-                    val isHiddenFolder = file.isDirectory && !Files.isSymbolicLink(file.toPath())
-                    if (isHiddenFolder || (!file.isDirectory && file.absolutePath.isMediaFile())) {
-                        skippedPaths.add(file.absolutePath)
-                    }
                     return@forEach
                 }
 
@@ -1894,14 +1870,6 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                     }
                 }
             }
-        }
-    }
-
-    private fun File.isEqualOrBeneath(paths: Set<String>): Boolean {
-        val path = absolutePath.trimEnd('/')
-        return paths.any { kept ->
-            val keptPath = kept.trimEnd('/')
-            path == keptPath || path.startsWith("$keptPath/")
         }
     }
 

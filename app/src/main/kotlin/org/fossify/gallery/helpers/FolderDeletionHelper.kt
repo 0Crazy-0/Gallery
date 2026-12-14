@@ -44,11 +44,6 @@ data class NonMediaFiles(
     val sampleNames: List<String>
 )
 
-data class RecycleBinScan(
-    val binnedPaths: Set<String>,
-    val skippedPaths: Set<String>
-)
-
 fun getSpecialDirectoryNames(): List<String> = buildList {
     add(Environment.DIRECTORY_DCIM)
     add(Environment.DIRECTORY_PICTURES)
@@ -239,30 +234,23 @@ fun inspectFoldersForDeletion(
 
 // true when a direct child of the folders is deleted for good instead of being moved to the bin, so it is meant for
 // folders without subfolders. A folder that can't be listed counts as true, as its content is unknown
-fun RecycleBinScan.leavesFilesOut(folders: List<File>): Boolean {
+fun leavesFilesOutOfBin(folders: List<File>, binnedPaths: Set<String>): Boolean {
     return folders.any { folder ->
-        // skipped folders and files are left intact, so nothing is lost with them
-        folder.absolutePath !in skippedPaths && folder.listFiles()?.any {
-            it.absolutePath !in binnedPaths && it.absolutePath !in skippedPaths
-        } != false
+        folder.listFiles()?.any { it.absolutePath !in binnedPaths } != false
     }
 }
 
-// non-media files that would be deleted for good. keptPaths are left intact by the deletion, and locked
-// subfolders are left out so the names of their files are not revealed
-fun findNonMediaFiles(context: Context, folders: List<File>, keptPaths: Set<String>): NonMediaFiles {
+// non-media files that would be deleted for good. Locked subfolders are left out so the names of their files are
+// not revealed
+fun findNonMediaFiles(context: Context, folders: List<File>): NonMediaFiles {
     var count = 0
     var countCapped = false
     val sampleNames = ArrayList<String>(MAX_SAMPLE_NAMES)
-    val queue = ArrayDeque(deduplicateRootFolders(folders).filterNot { it.absolutePath in keptPaths })
+    val queue = ArrayDeque(deduplicateRootFolders(folders))
 
     while (queue.isNotEmpty() && !countCapped) {
         val children = queue.removeFirst().listFiles() ?: continue
         for (child in children) {
-            if (child.absolutePath in keptPaths) {
-                continue
-            }
-
             if (isSafeSubdirectory(child)) {
                 if (!context.config.isFolderProtected(child.absolutePath)) {
                     queue.addLast(child)

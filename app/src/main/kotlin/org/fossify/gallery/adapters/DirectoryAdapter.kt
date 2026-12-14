@@ -127,7 +127,7 @@ import org.fossify.gallery.helpers.findNonMediaFiles
 import org.fossify.gallery.helpers.getStorageRoots
 import org.fossify.gallery.helpers.inspectFoldersForDeletion
 import org.fossify.gallery.helpers.isProtectedSystemPath
-import org.fossify.gallery.helpers.leavesFilesOut
+import org.fossify.gallery.helpers.leavesFilesOutOfBin
 import org.fossify.gallery.interfaces.DirectoryOperationsListener
 import org.fossify.gallery.models.AlbumCover
 import org.fossify.gallery.models.Directory
@@ -1167,12 +1167,12 @@ class DirectoryAdapter(
                         // with the recycle bin on, a flat ordinary folder needs the second confirmation only
                         // when some of its files would be deleted for good instead of being moved there
                         val useRecycleBin = config.useRecycleBin && !config.tempSkipRecycleBin
-                        val binScan = if (useRecycleBin) listener?.scanRecycleBinMove(folderFiles) else null
+                        val binnedPaths = if (useRecycleBin) listener?.scanRecycleBinMove(folderFiles) else null
                         val needsConfirmation = inspection.requiresSecondConfirmation ||
-                            (useRecycleBin && binScan?.leavesFilesOut(folderFiles) != false)
+                            (useRecycleBin && (binnedPaths == null || leavesFilesOutOfBin(folderFiles, binnedPaths)))
                         // only the confirmation dialog lists them, so they are null and not searched for without it
                         val nonMediaFiles = if (needsConfirmation) {
-                            findNonMediaFiles(activity, folderFiles, binScan?.skippedPaths.orEmpty())
+                            findNonMediaFiles(activity, folderFiles)
                         } else {
                             null
                         }
