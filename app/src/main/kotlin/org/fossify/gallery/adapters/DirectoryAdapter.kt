@@ -1170,12 +1170,17 @@ class DirectoryAdapter(
                         val binScan = if (useRecycleBin) listener?.scanRecycleBinMove(folderFiles) else null
                         val needsConfirmation = inspection.requiresSecondConfirmation ||
                             (useRecycleBin && binScan?.leavesFilesOut(folderFiles) != false)
-                        val nonMediaFiles = findNonMediaFiles(activity, folderFiles, binScan?.skippedPaths.orEmpty())
+                        // only the confirmation dialog lists them, so they are null and not searched for without it
+                        val nonMediaFiles = if (needsConfirmation) {
+                            findNonMediaFiles(activity, folderFiles, binScan?.skippedPaths.orEmpty())
+                        } else {
+                            null
+                        }
                         activity.runOnUiThread {
                             if (activity.isFinishing || activity.isDestroyed) {
                                 return@runOnUiThread
                             }
-                            if (needsConfirmation) {
+                            if (nonMediaFiles != null) {
                                 ConfirmFolderDeletionDetailsDialog(activity, inspection, nonMediaFiles, useRecycleBin) {
                                     finishActMode()
                                     runSpecialActions { listener?.deleteFolders(folderFiles, selectedMedia, originatingSpaceId) }
