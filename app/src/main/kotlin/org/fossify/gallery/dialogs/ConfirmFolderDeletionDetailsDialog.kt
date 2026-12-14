@@ -15,10 +15,12 @@ import org.fossify.gallery.R
 import org.fossify.gallery.databinding.DialogConfirmFolderDeletionDetailsBinding
 import org.fossify.gallery.helpers.FOLDER_SCAN_ITEM_LIMIT
 import org.fossify.gallery.helpers.FolderDeletionInspection
+import org.fossify.gallery.helpers.NonMediaFiles
 
 class ConfirmFolderDeletionDetailsDialog(
     private val activity: Activity,
     private val inspection: FolderDeletionInspection,
+    private val nonMediaFiles: NonMediaFiles,
     private val useRecycleBin: Boolean,
     private val callback: () -> Unit
 ) {
@@ -38,10 +40,20 @@ class ConfirmFolderDeletionDetailsDialog(
             binding.subfoldersSummary.beVisible()
         }
 
+        val nonMediaText = buildNonMediaText()
+        if (nonMediaText != null) {
+            if (summaryText == null) {
+                (binding.nonMediaSummary.layoutParams as? ViewGroup.MarginLayoutParams)?.topMargin = 0
+            }
+            binding.nonMediaSummary.text = nonMediaText
+            binding.nonMediaSummary.beVisible()
+        }
+
         val hasSpecialFolders = inspection.specialFolders.isNotEmpty()
+        val hasSummary = summaryText != null || nonMediaText != null
         if (hasSpecialFolders) {
             val errorColor = resolveThemeErrorColor(activity)
-            if (summaryText == null) {
+            if (!hasSummary) {
                 (binding.specialFoldersHeader.layoutParams as? ViewGroup.MarginLayoutParams)?.topMargin = 0
             }
             binding.specialFoldersHeader.setTextColor(errorColor)
@@ -56,7 +68,7 @@ class ConfirmFolderDeletionDetailsDialog(
         }
 
         if (useRecycleBin) {
-            if (summaryText == null && !hasSpecialFolders) {
+            if (!hasSummary && !hasSpecialFolders) {
                 (binding.recycleBinNote.layoutParams as? ViewGroup.MarginLayoutParams)?.topMargin = 0
             }
             binding.recycleBinNote.beVisible()
@@ -96,19 +108,11 @@ class ConfirmFolderDeletionDetailsDialog(
                 )
             }
 
-            val joinedNames = inspection.sampleSubfolderNames.joinToString(", ")
-            val namesSummary = when {
-                inspection.subfolderCountCapped -> {
-                    activity.getString(R.string.subfolder_names_capped, joinedNames)
-                }
-
-                inspection.subfolderCount > inspection.sampleSubfolderNames.size -> {
-                    val remaining = inspection.subfolderCount - inspection.sampleSubfolderNames.size
-                    activity.getString(R.string.subfolder_names_more, joinedNames, remaining)
-                }
-
-                else -> joinedNames
-            }
+            val namesSummary = formatSampleNames(
+                names = inspection.sampleSubfolderNames,
+                totalCount = inspection.subfolderCount,
+                countCapped = inspection.subfolderCountCapped
+            )
 
             return if (filesText != null) {
                 activity.getString(R.string.delete_subfolders_and_files_warning, subfoldersText, namesSummary, filesText)
@@ -122,6 +126,36 @@ class ConfirmFolderDeletionDetailsDialog(
         }
 
         return null
+    }
+
+    private fun buildNonMediaText(): String? {
+        if (nonMediaFiles.count == 0) {
+            return null
+        }
+
+        val filesText = if (nonMediaFiles.countCapped) {
+            activity.getString(R.string.more_than_non_media_files, FOLDER_SCAN_ITEM_LIMIT)
+        } else {
+            activity.resources.getQuantityString(
+                R.plurals.non_media_files_count,
+                nonMediaFiles.count,
+                nonMediaFiles.count
+            )
+        }
+        val namesSummary = formatSampleNames(nonMediaFiles.sampleNames, nonMediaFiles.count, nonMediaFiles.countCapped)
+        return activity.getString(R.string.delete_non_media_files_warning, filesText, namesSummary)
+    }
+
+    private fun formatSampleNames(names: List<String>, totalCount: Int, countCapped: Boolean): String {
+        val joinedNames = names.joinToString(", ")
+        return when {
+            countCapped -> activity.getString(R.string.subfolder_names_capped, joinedNames)
+            totalCount > names.size -> {
+                activity.getString(R.string.subfolder_names_more, joinedNames, totalCount - names.size)
+            }
+
+            else -> joinedNames
+        }
     }
 
     private fun formatFilesText(): String? {

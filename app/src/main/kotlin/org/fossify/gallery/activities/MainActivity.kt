@@ -173,6 +173,7 @@ import org.fossify.gallery.helpers.PICKED_DESTINATION_PATH
 import org.fossify.gallery.helpers.PICKED_PATHS
 import org.fossify.gallery.helpers.PICK_SOURCE_TARGET_PATH
 import org.fossify.gallery.helpers.RECYCLE_BIN
+import org.fossify.gallery.helpers.RecycleBinScan
 import org.fossify.gallery.helpers.RESPECT_ACTIVE_SPACE
 import org.fossify.gallery.helpers.RESULT_PICK_SOURCE_CANCELLED
 import org.fossify.gallery.helpers.RESULT_PICK_SOURCE_NAVIGATE_BACK
@@ -1314,6 +1315,17 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         resolveLockedSubfolders(safeFolders) { keptPaths ->
             deleteSafeFolders(safeFolders, spaceMedia, originatingSpaceId, keptPaths)
         }
+    }
+
+    // what moving these folders to the recycle bin takes and what it leaves intact, collected the same way the
+    // deletion does it
+    override fun scanRecycleBinMove(folders: List<File>): RecycleBinScan {
+        val fileDirItems = folders.map { FileDirItem(it.absolutePath, it.name, true) }
+        val skippedPaths = HashSet<String>()
+        val binnedPaths = collectFolderMediaItems(
+            fileDirItems, emptyList(), includeAllMedia = false, keptPaths = emptySet(), skippedPaths = skippedPaths
+        ).mapTo(HashSet()) { it.path }
+        return RecycleBinScan(binnedPaths, skippedPaths)
     }
 
     private fun deleteSafeFolders(

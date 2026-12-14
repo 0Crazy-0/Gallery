@@ -6,6 +6,7 @@ import android.os.Environment
 import org.fossify.commons.extensions.getStorageDirectories
 import org.fossify.commons.extensions.internalStoragePath
 import org.fossify.commons.extensions.isAStorageRootFolder
+import org.fossify.commons.extensions.isMediaFile
 import org.fossify.commons.extensions.otgPath
 import org.fossify.commons.extensions.sdCardPath
 import org.fossify.gallery.extensions.config
@@ -15,7 +16,7 @@ import java.nio.file.Files
 import java.util.Locale
 
 const val FOLDER_SCAN_ITEM_LIMIT = 500
-private const val MAX_SAMPLE_SUBFOLDER_NAMES = 3
+private const val MAX_SAMPLE_NAMES = 3
 
 data class SpecialFolderMatch(
     val path: String,
@@ -36,6 +37,17 @@ data class FolderDeletionInspection(
     val requiresSecondConfirmation: Boolean
         get() = subfolderCount > 0 || specialFolders.isNotEmpty()
 }
+
+data class NonMediaFiles(
+    val count: Int,
+    val countCapped: Boolean,
+    val sampleNames: List<String>
+)
+
+data class RecycleBinScan(
+    val binnedPaths: Set<String>,
+    val skippedPaths: Set<String>
+)
 
 fun getSpecialDirectoryNames(): List<String> = buildList {
     add(Environment.DIRECTORY_DCIM)
@@ -158,7 +170,7 @@ fun inspectFoldersForDeletion(
     var fileCount = 0
     var fileCountCapped = false
     var fileCountIncomplete = false
-    val sampleSubfolderNames = ArrayList<String>(MAX_SAMPLE_SUBFOLDER_NAMES)
+    val sampleSubfolderNames = ArrayList<String>(MAX_SAMPLE_NAMES)
     val queue = ArrayDeque<File>()
 
     uniqueRoots.forEach { root ->
@@ -167,7 +179,7 @@ fun inspectFoldersForDeletion(
             if (isSafeSubdirectory(child)) {
                 if (subfolderCount < FOLDER_SCAN_ITEM_LIMIT) {
                     subfolderCount++
-                    if (sampleSubfolderNames.size < MAX_SAMPLE_SUBFOLDER_NAMES && child.name !in sampleSubfolderNames) {
+                    if (sampleSubfolderNames.size < MAX_SAMPLE_NAMES && child.name !in sampleSubfolderNames) {
                         sampleSubfolderNames.add(child.name)
                     }
                     queue.addLast(child)
@@ -192,7 +204,7 @@ fun inspectFoldersForDeletion(
             if (isSafeSubdirectory(child)) {
                 if (subfolderCount < FOLDER_SCAN_ITEM_LIMIT) {
                     subfolderCount++
-                    if (sampleSubfolderNames.size < MAX_SAMPLE_SUBFOLDER_NAMES && child.name !in sampleSubfolderNames) {
+                    if (sampleSubfolderNames.size < MAX_SAMPLE_NAMES && child.name !in sampleSubfolderNames) {
                         sampleSubfolderNames.add(child.name)
                     }
                     queue.addLast(child)
@@ -223,6 +235,53 @@ fun inspectFoldersForDeletion(
         specialFolders = specialMatches.values.toList(),
         fileCountIncomplete = fileCountIncomplete
     )
+}
+
+// true when a direct child of the folders is deleted for good instead of being moved to the bin, so it is meant for
+// folders without subfolders. A folder that can't be listed counts as true, as its content is unknown
+fun RecycleBinScan.leavesFilesOut(folders: List<File>): Boolean {
+    return folders.any { folder ->
+        // skipped folders and files are left intact, so nothing is lost with them
+        folder.absolutePath !in skippedPaths && folder.listFiles()?.any {
+            it.absolutePath !in binnedPaths && it.absolutePath !in skippedPaths
+        } != false
+    }
+}
+
+// non-media files that would be deleted for good. keptPaths are left intact by the deletion, and locked
+// subfolders are left out so the names of their files are not revealed
+fun findNonMediaFiles(context: Context, folders: List<File>, keptPaths: Set<String>): NonMediaFiles {
+    var count = 0
+    var countCapped = false
+    val sampleNames = ArrayList<String>(MAX_SAMPLE_NAMES)
+    val queue = ArrayDeque(deduplicateRootFolders(folders).filterNot { it.absolutePath in keptPaths })
+
+    while (queue.isNotEmpty() && !countCapped) {
+        val children = queue.removeFirst().listFiles() ?: continue
+        for (child in children) {
+            if (child.absolutePath in keptPaths) {
+                continue
+            }
+
+            if (isSafeSubdirectory(child)) {
+                if (!context.config.isFolderProtected(child.absolutePath)) {
+                    queue.addLast(child)
+                }
+            } else if (!child.isDirectory && !child.absolutePath.isMediaFile()) {
+                if (count == FOLDER_SCAN_ITEM_LIMIT) {
+                    countCapped = true
+                    break
+                }
+
+                count++
+                if (sampleNames.size < MAX_SAMPLE_NAMES && child.name !in sampleNames) {
+                    sampleNames.add(child.name)
+                }
+            }
+        }
+    }
+
+    return NonMediaFiles(count, countCapped, sampleNames)
 }
 
 private fun isSafeSubdirectory(file: File): Boolean {

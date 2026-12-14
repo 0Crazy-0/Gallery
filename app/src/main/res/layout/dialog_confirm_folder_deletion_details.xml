@@ -21,6 +21,14 @@
             android:textSize="@dimen/bigger_text_size"
             android:visibility="gone" />
 
+        <org.fossify.commons.views.MyTextView
+            android:id="@+id/non_media_summary"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/normal_margin"
+            android:textSize="@dimen/bigger_text_size"
+            android:visibility="gone" />
+
         <TextView
             android:id="@+id/special_folders_header"
             android:layout_width="match_parent"
