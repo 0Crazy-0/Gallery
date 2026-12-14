@@ -1368,8 +1368,11 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                             // only copied files still have a source, a file now at a renamed path is a different one
                             val renamed = renamedPaths.toHashSet()
                             val remainingItems = itemsToDelete.filterTo(ArrayList()) { it.path !in renamed }
+                            // a selected folder that was skipped, or sits inside a kept one, is left intact, the
+                            // other selected folders are still deleted
+                            val foldersToRemove = safeFolders.filterNotTo(ArrayList()) { it.isEqualOrBeneath(effectiveKeptPaths) }
                             deleteFilteredFileDirItems(
-                                remainingItems, safeFolders, spaceMedia, originatingSpaceId, true,
+                                remainingItems, foldersToRemove, spaceMedia, originatingSpaceId, true,
                                 removeFolders = canRemoveFolders, keptPaths = effectiveKeptPaths,
                                 sourcePaths = itemsToDelete.map { it.path }
                             )
@@ -1816,6 +1819,14 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                     ) { ok -> onFolderDone(ok) }
                 }
             }
+        }
+    }
+
+    private fun File.isEqualOrBeneath(paths: Set<String>): Boolean {
+        val path = absolutePath.trimEnd('/')
+        return paths.any { kept ->
+            val keptPath = kept.trimEnd('/')
+            path == keptPath || path.startsWith("$keptPath/")
         }
     }
 
