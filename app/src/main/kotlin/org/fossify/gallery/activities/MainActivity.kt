@@ -113,6 +113,7 @@ import org.fossify.gallery.extensions.checkRecycleBinAccepts
 import org.fossify.gallery.extensions.config
 import org.fossify.gallery.extensions.createDirectoryFromMedia
 import org.fossify.gallery.extensions.createMediumFromPath
+import org.fossify.gallery.extensions.deleteMediumWithPath
 import org.fossify.gallery.extensions.directoryDB
 import org.fossify.gallery.extensions.getCachedDirectories
 import org.fossify.gallery.extensions.getCachedMedia
@@ -1692,14 +1693,13 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
                 deletedFolderPaths.forEach { path ->
                     directoryDB.deleteDirPath(path)
-                    if (!useRecycleBin) {
-                        val normalized = path.trimEnd('/')
-                        val escaped = normalized
-                            .replace("\\", "\\\\")
-                            .replace("%", "\\%")
-                            .replace("_", "\\_")
-                        mediaDB.deleteMediaInDirectory(normalized, "$escaped/%")
-                    }
+                    // the folder is gone, so are its live rows. Recycle bin records are not matched by this query
+                    val normalized = path.trimEnd('/')
+                    val escaped = normalized
+                        .replace("\\", "\\\\")
+                        .replace("%", "\\%")
+                        .replace("_", "\\_")
+                    mediaDB.deleteMediaInDirectory(normalized, "$escaped/%")
                 }
 
                 if (!removeFolders && !useRecycleBin) {
@@ -1960,6 +1960,9 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 deleteFromMediaStore(child.absolutePath)
                 if (isSubfolder) {
                     removedSubfolders.add(child.absolutePath)
+                } else {
+                    // only the live row is at this path, a recycle bin record is stored under its own one
+                    deleteMediumWithPath(child.absolutePath)
                 }
             }
         }
