@@ -997,7 +997,20 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                         path
                     ), Toast.LENGTH_LONG
                 )
-                tryDeleteFileDirItem(folder.toFileDirItem(applicationContext), true, true)
+                tryDeleteFileDirItem(folder.toFileDirItem(applicationContext), true, true) { wasSuccess ->
+                    if (wasSuccess) {
+                        ensureBackgroundThread {
+                            if (config.removeDeletedFoldersFromSpaces(listOf(path))) {
+                                runOnUiThread {
+                                    // this can also run while the activity is being destroyed
+                                    if (!isDestroyed && !isFinishing) {
+                                        onSpaceFoldersChanged()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -2035,20 +2048,28 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             CreateNewFolderDialog(this, parentPath) { newFolderPath ->
                 config.tempFolderPath = newFolderPath
                 config.addAppCreatedFolder(newFolderPath)
-                val fetchIdentity = captureDirectoryFetchIdentity()
-                val respectActiveSpace = true
-                val baseDirs = synchronized(mDirsFetchLock) {
-                    if (mDirs.isNotEmpty()) {
-                        ArrayList(mDirs)
-                    } else {
-                        getCurrentlyDisplayedDirs()
+
+                // a folder created outside of the active space would stay hidden, so add it to the space.
+                // folders created inside an already included folder are part of the space, nothing to add
+                val activeSpace = config.getActiveSpace()
+                if (activeSpace != null && config.addFolderToSpace(activeSpace.id, newFolderPath)) {
+                    onFoldersAddedToSpace(activeSpace.id, listOf(newFolderPath))
+                } else {
+                    val fetchIdentity = captureDirectoryFetchIdentity()
+                    val respectActiveSpace = true
+                    val baseDirs = synchronized(mDirsFetchLock) {
+                        if (mDirs.isNotEmpty()) {
+                            ArrayList(mDirs)
+                        } else {
+                            getCurrentlyDisplayedDirs()
+                        }
                     }
-                }
-                ensureBackgroundThread {
-                    gotDirectories(
-                        addTempFolderIfNeeded(baseDirs, respectActiveSpace = respectActiveSpace),
-                        fetchIdentity
-                    )
+                    ensureBackgroundThread {
+                        gotDirectories(
+                            addTempFolderIfNeeded(baseDirs, respectActiveSpace = respectActiveSpace),
+                            fetchIdentity
+                        )
+                    }
                 }
             }
         }
