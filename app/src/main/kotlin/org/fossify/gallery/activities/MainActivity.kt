@@ -112,6 +112,7 @@ import org.fossify.gallery.extensions.captureScrollPosition
 import org.fossify.gallery.extensions.checkRecycleBinAccepts
 import org.fossify.gallery.extensions.config
 import org.fossify.gallery.extensions.createDirectoryFromMedia
+import org.fossify.gallery.extensions.createMediumFromPath
 import org.fossify.gallery.extensions.directoryDB
 import org.fossify.gallery.extensions.getCachedDirectories
 import org.fossify.gallery.extensions.getCachedMedia
@@ -1353,9 +1354,12 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 // folders hidden by a .nomedia file, folders and media files that start with a dot are not binned,
                 // so they have to stay out of the folder deletion too
                 val skippedPaths = HashSet<String>()
+                val portraitCoverPaths = HashSet<String>()
                 val itemsToDelete = collectFolderMediaItems(
-                    fileDirItems, spaceMedia, includeAllMedia = false, keptPaths = keptPaths, skippedPaths = skippedPaths
+                    fileDirItems, spaceMedia, includeAllMedia = false, keptPaths = keptPaths,
+                    skippedPaths = skippedPaths, portraitCoverPaths = portraitCoverPaths
                 )
+                markPortraitCovers(portraitCoverPaths)
                 val effectiveKeptPaths = keptPaths + skippedPaths
                 val pathsToDelete = ArrayList<String>(itemsToDelete.size)
                 itemsToDelete.mapTo(pathsToDelete) { it.path }
@@ -1496,7 +1500,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         spaceMedia: List<Medium>,
         includeAllMedia: Boolean,
         keptPaths: Set<String>,
-        skippedPaths: MutableSet<String> = HashSet()
+        skippedPaths: MutableSet<String> = HashSet(),
+        portraitCoverPaths: MutableSet<String> = HashSet()
     ): ArrayList<FileDirItem> {
         val itemsToDelete = ArrayList<FileDirItem>()
         val seenPaths = HashSet<String>()
@@ -1558,6 +1563,9 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 }
             }
             val isVisiblePortrait = portraitCover != null
+            if (portraitCover != null) {
+                portraitCoverPaths.add(portraitCover.absolutePath)
+            }
 
             files.forEach { file ->
                 if (!includeAllMedia && !showHidden && file.name.startsWith('.')) {
@@ -1598,6 +1606,27 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             }
         }
         return itemsToDelete
+    }
+
+    // The bin lists a file by the type that was saved with it, so a visible portrait cover has to be saved as a portrait
+    // before it is binned. Otherwise it is hidden from the bin when only Portraits is enabled.
+    private fun markPortraitCovers(paths: Collection<String>) {
+        paths.forEach { path ->
+            try {
+                val existing = mediaDB.getMediaFromFullPaths(listOf(path)).firstOrNull()
+                if (existing == null) {
+                    val file = File(path)
+                    if (file.exists()) {
+                        val medium = createMediumFromPath(path, file.lastModified(), file.lastModified())
+                        medium.type = TYPE_PORTRAITS
+                        mediaDB.insert(medium)
+                    }
+                } else if (existing.type != TYPE_PORTRAITS) {
+                    mediaDB.updateType(path, TYPE_PORTRAITS)
+                }
+            } catch (ignored: Exception) {
+            }
+        }
     }
 
     private fun ensureSpaceMediaInDB(spaceMedia: List<Medium>) {
