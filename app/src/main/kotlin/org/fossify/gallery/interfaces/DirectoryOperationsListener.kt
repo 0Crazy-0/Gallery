@@ -7,10 +7,16 @@ import java.io.File
 interface DirectoryOperationsListener {
     fun refreshItems()
 
-    fun deleteFolders(folders: ArrayList<File>, spaceMedia: List<Medium>, originatingSpaceId: String?)
+    // showHidden must be the value the confirmation was built with, it decides what is binned and what is lost
+    fun deleteFolders(
+        folders: ArrayList<File>,
+        spaceMedia: List<Medium>,
+        originatingSpaceId: String?,
+        showHidden: Boolean
+    )
 
     // must be called off the main thread
-    fun scanRecycleBinMove(folders: List<File>): Set<String>
+    fun scanRecycleBinMove(folders: List<File>, showHidden: Boolean): Set<String>
 
     fun recheckPinnedFolders()
 

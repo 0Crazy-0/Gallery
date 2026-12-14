@@ -1304,7 +1304,12 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         refreshMenuItems()
     }
 
-    override fun deleteFolders(folders: ArrayList<File>, spaceMedia: List<Medium>, originatingSpaceId: String?) {
+    override fun deleteFolders(
+        folders: ArrayList<File>,
+        spaceMedia: List<Medium>,
+        originatingSpaceId: String?,
+        showHidden: Boolean
+    ) {
         val storageRoots = getStorageRoots(this)
         val safeFolders = folders.filterTo(ArrayList()) {
             it.isDirectory && !isProtectedSystemPath(it.absolutePath, storageRoots, this)
@@ -1312,23 +1317,25 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
         // the selected folders were already unlocked by the caller, the locked ones inside them were not
         resolveLockedSubfolders(safeFolders) { keptPaths ->
-            deleteSafeFolders(safeFolders, spaceMedia, originatingSpaceId, keptPaths)
+            deleteSafeFolders(safeFolders, spaceMedia, originatingSpaceId, keptPaths, showHidden)
         }
     }
 
     // what moving these folders to the recycle bin takes, collected the same way the deletion does it. Anything
     // else inside them is deleted permanently
-    override fun scanRecycleBinMove(folders: List<File>): Set<String> {
+    override fun scanRecycleBinMove(folders: List<File>, showHidden: Boolean): Set<String> {
         val fileDirItems = folders.map { FileDirItem(it.absolutePath, it.name, true) }
-        return collectFolderMediaItems(fileDirItems, emptyList(), includeAllMedia = false, keptPaths = emptySet())
-            .mapTo(HashSet()) { it.path }
+        return collectFolderMediaItems(
+            fileDirItems, emptyList(), includeAllMedia = false, keptPaths = emptySet(), showHidden = showHidden
+        ).mapTo(HashSet()) { it.path }
     }
 
     private fun deleteSafeFolders(
         safeFolders: ArrayList<File>,
         spaceMedia: List<Medium>,
         originatingSpaceId: String?,
-        keptPaths: Set<String>
+        keptPaths: Set<String>,
+        showHidden: Boolean
     ) {
         // a selected folder inside a subtree that stayed locked is left intact like the rest of that subtree
         safeFolders.removeAll { it.absolutePath.isPathInSpace(keptPaths) }
@@ -1376,7 +1383,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 val portraitCoverPaths = HashSet<String>()
                 val itemsToDelete = collectFolderMediaItems(
                     fileDirItems, spaceMedia, includeAllMedia = false, keptPaths = keptPaths,
-                    portraitCoverPaths = portraitCoverPaths
+                    showHidden = showHidden, portraitCoverPaths = portraitCoverPaths
                 )
                 markPortraitCovers(portraitCoverPaths)
                 val pathsToDelete = ArrayList<String>(itemsToDelete.size)
@@ -1422,7 +1429,9 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             }
         } else if (isRPlus() && !isExternalStorageManager()) {
             ensureBackgroundThread {
-                val itemsToDelete = collectFolderMediaItems(fileDirItems, spaceMedia, includeAllMedia = true, keptPaths = keptPaths)
+                val itemsToDelete = collectFolderMediaItems(
+                    fileDirItems, spaceMedia, includeAllMedia = true, keptPaths = keptPaths, showHidden = showHidden
+                )
                 runOnUiThread {
                     deleteFilteredFileDirItems(
                         itemsToDelete, safeFolders, spaceMedia, originatingSpaceId, false,
@@ -1515,6 +1524,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         spaceMedia: List<Medium>,
         includeAllMedia: Boolean,
         keptPaths: Set<String>,
+        showHidden: Boolean,
         portraitCoverPaths: MutableSet<String> = HashSet()
     ): ArrayList<FileDirItem> {
         val itemsToDelete = ArrayList<FileDirItem>()
@@ -1522,7 +1532,6 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         val filter = config.filterMedia
         // with includeAllMedia every media file is already a candidate and nothing is deleted recursively
         val showPortraits = !includeAllMedia && filter and TYPE_PORTRAITS != 0
-        val showHidden = config.shouldShowHidden
         // the same visibility the gallery uses, a subfolder with a .nomedia file hides its media and its own subfolders.
         // Deleting through scoped storage (includeAllMedia) is not limited to what the gallery shows.
         val hidesNoMediaFolders = !includeAllMedia && !showHidden

@@ -13,7 +13,6 @@ import org.fossify.commons.extensions.getAlertDialogBuilder
 import org.fossify.commons.extensions.setupDialogStuff
 import org.fossify.gallery.R
 import org.fossify.gallery.databinding.DialogConfirmFolderDeletionDetailsBinding
-import org.fossify.gallery.extensions.config
 import org.fossify.gallery.helpers.FOLDER_SCAN_ITEM_LIMIT
 import org.fossify.gallery.helpers.FolderDeletionInspection
 import org.fossify.gallery.helpers.NonMediaFiles
@@ -23,6 +22,7 @@ class ConfirmFolderDeletionDetailsDialog(
     private val inspection: FolderDeletionInspection,
     private val nonMediaFiles: NonMediaFiles,
     private val useRecycleBin: Boolean,
+    private val showHidden: Boolean,
     private val callback: () -> Unit
 ) {
     companion object {
@@ -73,7 +73,7 @@ class ConfirmFolderDeletionDetailsDialog(
                 (binding.recycleBinNote.layoutParams as? ViewGroup.MarginLayoutParams)?.topMargin = 0
             }
             // with hidden items shown, they are binned like any other media
-            if (activity.config.shouldShowHidden) {
+            if (showHidden) {
                 binding.recycleBinNote.setText(R.string.delete_recycle_bin_hidden_shown_warning)
             }
             binding.recycleBinNote.beVisible()
