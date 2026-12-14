@@ -8,6 +8,7 @@ import android.view.Menu
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
+import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.content.res.AppCompatResources
 import androidx.core.view.allViews
@@ -676,6 +677,8 @@ class MediaAdapter(
                     selectedKeys.removeAll(requestedKeys)
                     if (selectedKeys.isEmpty()) {
                         finishActMode()
+                    } else {
+                        refreshActionMode()
                     }
                     currentMediaHash = media.hashCode()
                 }
@@ -689,6 +692,15 @@ class MediaAdapter(
                 }
             }
         }
+    }
+
+    // the base class only updates its title when the selection is toggled, so it is refreshed here after the
+    // selection was changed from the outside. The title view is the custom view the base class puts on the mode
+    private fun refreshActionMode() {
+        val mode = actMode ?: return
+        val selectableCount = getSelectableItemCount()
+        (mode.customView as? TextView)?.text = "${minOf(selectedKeys.size, selectableCount)} / $selectableCount"
+        mode.invalidate()
     }
 
     private fun getSelectedItems() = selectedKeys.mapNotNull { getItemWithKey(it) } as ArrayList<Medium>
