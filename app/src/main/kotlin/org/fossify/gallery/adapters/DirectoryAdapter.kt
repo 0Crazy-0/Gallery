@@ -127,7 +127,7 @@ import org.fossify.gallery.helpers.findNonMediaFiles
 import org.fossify.gallery.helpers.getStorageRoots
 import org.fossify.gallery.helpers.inspectFoldersForDeletion
 import org.fossify.gallery.helpers.isProtectedSystemPath
-import org.fossify.gallery.helpers.leavesFilesOut
+import org.fossify.gallery.helpers.leavesFilesOutOfBin
 import org.fossify.gallery.interfaces.DirectoryOperationsListener
 import org.fossify.gallery.models.AlbumCover
 import org.fossify.gallery.models.Directory
@@ -1152,11 +1152,14 @@ class DirectoryAdapter(
 
                 handleLockedFolderOpeningForFolders(foldersToDelete.map { it.absolutePath }) { unlockedFolders ->
                     val folderFiles = unlockedFolders.map { File(it) }.toMutableList() as ArrayList<File>
+                    // read once, so the confirmation and the deletion agree even if the temporary setting expires
+                    // in between. The adapter's config keeps the value from when it was created, so read a new one
+                    val showHidden = activity.config.shouldShowHidden
                     if (folderFiles.isEmpty()) {
                         finishActMode()
                         runSpecialActions {
                             if (selectedMedia.isNotEmpty()) {
-                                listener?.deleteFolders(folderFiles, selectedMedia, originatingSpaceId)
+                                listener?.deleteFolders(folderFiles, selectedMedia, originatingSpaceId, showHidden)
                             }
                         }
                         return@handleLockedFolderOpeningForFolders
@@ -1167,12 +1170,13 @@ class DirectoryAdapter(
                         // with the recycle bin on, a flat ordinary folder needs the second confirmation only
                         // when some of its files would be deleted for good instead of being moved there
                         val useRecycleBin = config.useRecycleBin && !config.tempSkipRecycleBin
-                        val binScan = if (useRecycleBin) listener?.scanRecycleBinMove(folderFiles) else null
+                        val binnedPaths =
+                            if (useRecycleBin) listener?.scanRecycleBinMove(folderFiles, showHidden) else null
                         val needsConfirmation = inspection.requiresSecondConfirmation ||
-                            (useRecycleBin && binScan?.leavesFilesOut(folderFiles) != false)
+                            (useRecycleBin && (binnedPaths == null || leavesFilesOutOfBin(folderFiles, binnedPaths)))
                         // only the confirmation dialog lists them, so they are null and not searched for without it
                         val nonMediaFiles = if (needsConfirmation) {
-                            findNonMediaFiles(activity, folderFiles, binScan?.skippedPaths.orEmpty())
+                            findNonMediaFiles(activity, folderFiles)
                         } else {
                             null
                         }
@@ -1181,13 +1185,21 @@ class DirectoryAdapter(
                                 return@runOnUiThread
                             }
                             if (nonMediaFiles != null) {
-                                ConfirmFolderDeletionDetailsDialog(activity, inspection, nonMediaFiles, useRecycleBin) {
+                                ConfirmFolderDeletionDetailsDialog(
+                                    activity, inspection, nonMediaFiles, useRecycleBin, showHidden
+                                ) {
                                     finishActMode()
-                                    runSpecialActions { listener?.deleteFolders(folderFiles, selectedMedia, originatingSpaceId) }
+                                    runSpecialActions {
+                                        listener?.deleteFolders(
+                                            folderFiles, selectedMedia, originatingSpaceId, showHidden
+                                        )
+                                    }
                                 }
                             } else {
                                 finishActMode()
-                                runSpecialActions { listener?.deleteFolders(folderFiles, selectedMedia, originatingSpaceId) }
+                                runSpecialActions {
+                                    listener?.deleteFolders(folderFiles, selectedMedia, originatingSpaceId, showHidden)
+                                }
                             }
                         }
                     }

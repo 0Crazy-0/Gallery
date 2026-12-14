@@ -22,6 +22,7 @@ class ConfirmFolderDeletionDetailsDialog(
     private val inspection: FolderDeletionInspection,
     private val nonMediaFiles: NonMediaFiles,
     private val useRecycleBin: Boolean,
+    private val showHidden: Boolean,
     private val callback: () -> Unit
 ) {
     companion object {
@@ -70,6 +71,10 @@ class ConfirmFolderDeletionDetailsDialog(
         if (useRecycleBin) {
             if (!hasSummary && !hasSpecialFolders) {
                 (binding.recycleBinNote.layoutParams as? ViewGroup.MarginLayoutParams)?.topMargin = 0
+            }
+            // with hidden items shown, they are binned like any other media
+            if (showHidden) {
+                binding.recycleBinNote.setText(R.string.delete_recycle_bin_hidden_shown_warning)
             }
             binding.recycleBinNote.beVisible()
         }
