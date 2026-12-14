@@ -713,6 +713,11 @@ fun BaseSimpleActivity.revertRecycleBinCopies(
                         mediaDB.updateDeleted(binPath, System.currentTimeMillis(), source)
                         failed.add(source)
                     }
+                } else if (binCopyPresent) {
+                    // the bin file isn't the copy this operation made, so it is left untouched. Only the record goes
+                    // back to the source, and the rollback is reported as incomplete
+                    mediaDB.updateDeleted(source, 0, "$RECYCLE_BIN$source")
+                    failed.add(source)
                 }
             } catch (e: Exception) {
                 // the copy and its record are kept when in doubt
