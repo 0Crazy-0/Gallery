@@ -1000,7 +1000,14 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 tryDeleteFileDirItem(folder.toFileDirItem(applicationContext), true, true) { wasSuccess ->
                     if (wasSuccess) {
                         ensureBackgroundThread {
-                            config.removeDeletedFoldersFromSpaces(listOf(path))
+                            if (config.removeDeletedFoldersFromSpaces(listOf(path))) {
+                                runOnUiThread {
+                                    // this can also run while the activity is being destroyed
+                                    if (!isDestroyed && !isFinishing) {
+                                        onSpaceFoldersChanged()
+                                    }
+                                }
+                            }
                         }
                     }
                 }
