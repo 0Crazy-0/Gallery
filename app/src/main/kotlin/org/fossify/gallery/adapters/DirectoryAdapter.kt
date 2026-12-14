@@ -6,6 +6,7 @@ import android.content.pm.ShortcutManager
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Icon
 import android.text.TextUtils
+import android.util.Log
 import android.view.Menu
 import android.view.MotionEvent
 import android.view.View
@@ -147,6 +148,7 @@ class DirectoryAdapter(
     RecyclerViewFastScroller.OnPopupTextUpdate {
 
     companion object {
+        private const val TAG = "DirectoryAdapter"
         private const val ITEM_DIR = 0
         private const val ITEM_SPACE_MEDIA_PHOTO = 1
         private const val ITEM_SPACE_MEDIA_VIDEO = 2
@@ -1115,11 +1117,13 @@ class DirectoryAdapter(
                                     try {
                                         activity.mediaDB.clearFavorites()
                                     } catch (e: Exception) {
+                                        Log.e(TAG, "Failed to clear favorites from the media table", e)
                                         failed = true
                                     }
                                     try {
                                         activity.favoritesDB.clearFavorites()
                                     } catch (e: Exception) {
+                                        Log.e(TAG, "Failed to clear the favorites table", e)
                                         failed = true
                                     }
                                     listener?.refreshItems()
