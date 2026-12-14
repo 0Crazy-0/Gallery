@@ -7,7 +7,7 @@ import java.io.File
 interface DirectoryOperationsListener {
     fun refreshItems()
 
-    fun deleteFolders(folders: ArrayList<File>, spaceMedia: List<Medium> = emptyList())
+    fun deleteFolders(folders: ArrayList<File>, spaceMedia: List<Medium>, originatingSpaceId: String?)
 
     fun recheckPinnedFolders()
 

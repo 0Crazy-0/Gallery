@@ -104,6 +104,7 @@ import org.fossify.gallery.dialogs.DeleteWithRememberDialog
 import org.fossify.gallery.dialogs.SaveAsDialog
 import org.fossify.gallery.dialogs.SelectSpaceDialog
 import org.fossify.gallery.dialogs.SlideshowDialog
+import org.fossify.gallery.extensions.checkRecycleBinAccepts
 import org.fossify.gallery.extensions.config
 import org.fossify.gallery.extensions.favoritesDB
 import org.fossify.gallery.extensions.fixDateTaken
@@ -121,6 +122,7 @@ import org.fossify.gallery.extensions.movePathsInRecycleBin
 import org.fossify.gallery.extensions.openEditor
 import org.fossify.gallery.extensions.openPath
 import org.fossify.gallery.extensions.restoreRecycleBinPath
+import org.fossify.gallery.extensions.revertRecycleBinCopies
 import org.fossify.gallery.extensions.saveRotatedImageToFile
 import org.fossify.gallery.extensions.setAs
 import org.fossify.gallery.extensions.shareMediumPath
@@ -1246,34 +1248,42 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
                     return@checkManageMediaOrHandleSAFDialogSdk30
                 }
 
-                mIgnoredPaths.add(fileDirItem.path)
-                val media = mMediaFiles.filter { !mIgnoredPaths.contains(it.path) } as ArrayList<Medium>
-                if (media.isNotEmpty()) {
-                    runOnUiThread {
-                        refreshUI(media, false)
-                    }
-                }
-
-                if (media.size == 1) {
-                    onPageSelected(0)
-                }
-
-                movePathsInRecycleBin(arrayListOf(path)) { moved ->
-                    if (moved) {
-                        tryDeleteFileDirItem(fileDirItem, false, false) {
-                            mIgnoredPaths.remove(fileDirItem.path)
-                            if (media.isEmpty()) {
-                                deleteDirectoryIfEmpty()
-                                finish()
-                            }
-                        }
-                    } else {
-                        toast(org.fossify.commons.R.string.unknown_error_occurred)
-                    }
-                }
+                checkRecycleBinAccepts(listOf(path)) { moveToRecycleBin(fileDirItem) }
             }
         } else {
             handleDeletion(fileDirItem)
+        }
+    }
+
+    private fun moveToRecycleBin(fileDirItem: FileDirItem) {
+        val removedIndex = mMediaFiles.indexOfFirst { it.path == fileDirItem.path }
+        val removedMedium = mMediaFiles.getOrNull(removedIndex)
+        mIgnoredPaths.add(fileDirItem.path)
+        val media = mMediaFiles.filter { !mIgnoredPaths.contains(it.path) } as ArrayList<Medium>
+        if (media.isNotEmpty()) {
+            runOnUiThread {
+                refreshUI(media, false)
+            }
+        }
+
+        if (media.size == 1) {
+            onPageSelected(0)
+        }
+
+        movePathsInRecycleBin(arrayListOf(fileDirItem.path)) { moved ->
+            if (moved) {
+                tryDeleteFileDirItem(fileDirItem, false, false) {
+                    // finishDeletion also covers a source that is still there after a failed rollback
+                    revertRecycleBinCopies(
+                        listOf(fileDirItem.path),
+                        onFailed = { finishDeletion(fileDirItem, removedMedium, removedIndex) }
+                    ) {
+                        finishDeletion(fileDirItem, removedMedium, removedIndex)
+                    }
+                }
+            } else {
+                finishDeletion(fileDirItem, removedMedium, removedIndex)
+            }
         }
     }
 
@@ -1283,6 +1293,8 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
                 return@checkManageMediaOrHandleSAFDialogSdk30
             }
 
+            val removedIndex = mMediaFiles.indexOfFirst { it.path == fileDirItem.path }
+            val removedMedium = mMediaFiles.getOrNull(removedIndex)
             mIgnoredPaths.add(fileDirItem.path)
             val media = mMediaFiles.filter { !mIgnoredPaths.contains(it.path) } as ArrayList<Medium>
             if (media.isNotEmpty()) {
@@ -1296,8 +1308,27 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
             }
 
             tryDeleteFileDirItem(fileDirItem, false, true) {
+                finishDeletion(fileDirItem, removedMedium, removedIndex)
+            }
+        }
+    }
+
+    // The files that are still there decide what the viewer shows, not the list that was taken before the deletion.
+    // A file that survived goes back into the pager, the viewer only closes when no photo is left to show.
+    private fun finishDeletion(fileDirItem: FileDirItem, removedMedium: Medium?, removedIndex: Int) {
+        ensureBackgroundThread {
+            val stillExists = getDoesFilePathExist(fileDirItem.path, config.OTGPath)
+            runOnUiThread {
                 mIgnoredPaths.remove(fileDirItem.path)
-                if (media.isEmpty()) {
+                if (stillExists) {
+                    toast(org.fossify.commons.R.string.unknown_error_occurred)
+                    if (removedMedium != null && mMediaFiles.none { it.path == removedMedium.path }) {
+                        val restored = ArrayList(mMediaFiles)
+                        restored.add(removedIndex.coerceIn(0, restored.size), removedMedium)
+                        mPos = restored.indexOfFirst { it.path == removedMedium.path }
+                        refreshUI(restored, false)
+                    }
+                } else if (mMediaFiles.none { it.path != fileDirItem.path && !mIgnoredPaths.contains(it.path) }) {
                     deleteDirectoryIfEmpty()
                     finish()
                 }
@@ -1414,7 +1445,13 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
             if (!fileDirItem.isDownloadsFolder() && fileDirItem.isDirectory) {
                 ensureBackgroundThread {
                     if (fileDirItem.getProperFileCount(this, true) == 0) {
-                        tryDeleteFileDirItem(fileDirItem, true, true)
+                        tryDeleteFileDirItem(fileDirItem, true, true) { wasSuccess ->
+                            if (wasSuccess) {
+                                ensureBackgroundThread {
+                                    config.removeDeletedFoldersFromSpaces(listOf(mDirectory))
+                                }
+                            }
+                        }
                         scanPathRecursively(mDirectory)
                     }
                 }

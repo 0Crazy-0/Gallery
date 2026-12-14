@@ -33,31 +33,34 @@ object SpacesBackupHelper {
 
         val sanitized = sanitizeSpaces(activity, parsedSpaces)
         val config = activity.config
-        val mergedSpaces = ArrayList(config.getSpaces())
         val conflicts = ArrayList<Space>()
         val idMapping = HashMap<String, String>()
 
-        sanitized.forEach { imported ->
-            val nameCollides = mergedSpaces.any {
-                it.name.trim().equals(imported.name, ignoreCase = true)
-            }
-            if (nameCollides) {
-                conflicts.add(imported)
-            } else {
-                val idCollides = mergedSpaces.any { it.id == imported.id }
-                val spaceToAdd = if (idCollides) {
-                    val newId = UUID.randomUUID().toString()
-                    idMapping[imported.id] = newId
-                    imported.copy(id = newId)
-                } else {
-                    idMapping[imported.id] = imported.id
-                    imported
-                }
-                mergedSpaces.add(spaceToAdd)
-            }
-        }
+        Config.withSpacesLock {
+            val mergedSpaces = ArrayList(config.getSpaces())
 
-        config.saveSpaces(mergedSpaces)
+            sanitized.forEach { imported ->
+                val nameCollides = mergedSpaces.any {
+                    it.name.trim().equals(imported.name, ignoreCase = true)
+                }
+                if (nameCollides) {
+                    conflicts.add(imported)
+                } else {
+                    val idCollides = mergedSpaces.any { it.id == imported.id }
+                    val spaceToAdd = if (idCollides) {
+                        val newId = UUID.randomUUID().toString()
+                        idMapping[imported.id] = newId
+                        imported.copy(id = newId)
+                    } else {
+                        idMapping[imported.id] = imported.id
+                        imported
+                    }
+                    mergedSpaces.add(spaceToAdd)
+                }
+            }
+
+            config.saveSpaces(mergedSpaces)
+        }
 
         if (conflicts.isEmpty()) {
             applyImportedActiveSpace(activity, resolveActiveSpaceId(importedActiveSpaceId, idMapping))
@@ -216,34 +219,36 @@ object SpacesBackupHelper {
         idMapping: MutableMap<String, String>
     ) {
         val config = activity.config
-        val spaces = config.getSpaces()
-        val existingIndex = spaces.indexOfFirst {
-            it.name.trim().equals(imported.name, ignoreCase = true)
-        }
-        if (existingIndex == -1) {
-            return
-        }
+        Config.withSpacesLock {
+            val spaces = config.getSpaces()
+            val existingIndex = spaces.indexOfFirst {
+                it.name.trim().equals(imported.name, ignoreCase = true)
+            }
+            if (existingIndex == -1) {
+                return
+            }
 
-        val existing = spaces[existingIndex]
-        val isReplacedActive = config.activeSpaceId == existing.id
-        val finalId = if (isReplacedActive && importedActiveSpaceId == null) {
-            existing.id
-        } else {
-            imported.id
-        }
+            val existing = spaces[existingIndex]
+            val isReplacedActive = config.activeSpaceId == existing.id
+            val finalId = if (isReplacedActive && importedActiveSpaceId == null) {
+                existing.id
+            } else {
+                imported.id
+            }
 
-        val idTakenByOther = spaces.any { it.id == finalId && it !== existing }
-        val safeId = if (idTakenByOther) existing.id else finalId
-        spaces[existingIndex] = imported.copy(id = safeId)
-        config.saveSpaces(spaces)
-        config.removeSpaceBrowsingState(existing.id)
-        if (safeId != existing.id) {
-            config.removeSpaceBrowsingState(safeId)
+            val idTakenByOther = spaces.any { it.id == finalId && it !== existing }
+            val safeId = if (idTakenByOther) existing.id else finalId
+            spaces[existingIndex] = imported.copy(id = safeId)
+            config.saveSpaces(spaces)
+            config.removeSpaceBrowsingState(existing.id)
+            if (safeId != existing.id) {
+                config.removeSpaceBrowsingState(safeId)
+            }
+            if (isReplacedActive) {
+                config.activeSpaceId = safeId
+            }
+            idMapping[imported.id] = safeId
         }
-        if (isReplacedActive) {
-            config.activeSpaceId = safeId
-        }
-        idMapping[imported.id] = safeId
     }
 
     private fun keepExistingSpace(

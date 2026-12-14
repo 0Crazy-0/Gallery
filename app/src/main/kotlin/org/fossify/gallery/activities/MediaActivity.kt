@@ -107,6 +107,7 @@ import org.fossify.gallery.extensions.normalizeSpacePath
 import org.fossify.gallery.extensions.removeMovedFilesFromSpace
 import org.fossify.gallery.extensions.restoreRecycleBinPaths
 import org.fossify.gallery.extensions.restoreScrollPosition
+import org.fossify.gallery.extensions.revertRecycleBinCopies
 import org.fossify.gallery.extensions.shouldKeepFolderWithoutMedia
 import org.fossify.gallery.extensions.showRecycleBinEmptyingDialog
 import org.fossify.gallery.extensions.showRestoreConfirmationDialog
@@ -1336,18 +1337,30 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
 
     private fun emptyRecycleBin() {
         showRecycleBinEmptyingDialog {
-            emptyTheRecycleBin {
-                clearLastOpenedDirectoryIfNeeded()
-                finish()
+            emptyTheRecycleBin { success ->
+                onRecycleBinEmptied(success)
             }
         }
     }
 
     private fun emptyAndDisableRecycleBin() {
         showRecycleBinEmptyingDialog {
-            emptyAndDisableTheRecycleBin {
-                clearLastOpenedDirectoryIfNeeded()
-                finish()
+            emptyAndDisableTheRecycleBin { success ->
+                onRecycleBinEmptied(success)
+            }
+        }
+    }
+
+    private fun onRecycleBinEmptied(success: Boolean) {
+        if (success) {
+            clearLastOpenedDirectoryIfNeeded()
+            finish()
+        } else {
+            // part of the bin may be gone already, reload so those files leave the grid
+            runOnUiThread {
+                // the old grid would stay on screen if the reload finds nothing left
+                binding.mediaGrid.adapter = null
+                refreshItems()
             }
         }
     }
@@ -1435,7 +1448,13 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             if (!fileDirItem.isDownloadsFolder() && fileDirItem.isDirectory) {
                 ensureBackgroundThread {
                     if (fileDirItem.getProperFileCount(this, true) == 0) {
-                        tryDeleteFileDirItem(fileDirItem, true, true)
+                        tryDeleteFileDirItem(fileDirItem, true, true) { wasSuccess ->
+                            if (wasSuccess) {
+                                ensureBackgroundThread {
+                                    config.removeDeletedFoldersFromSpaces(listOf(fileDirItem.path))
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1914,9 +1933,11 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
 
             movePathsInRecycleBin(filtered.map { it.path } as ArrayList<String>) {
                 if (it) {
-                    deleteFilteredFiles(filtered)
+                    deleteFilteredFiles(filtered, copiedToBin = true)
                 } else {
                     toast(org.fossify.commons.R.string.unknown_error_occurred)
+                    // the adapter already dropped the items, the files are still there so the grid is loaded again
+                    refreshItems()
                 }
             }
         } else {
@@ -1934,34 +1955,52 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         return intent.getBooleanExtra(SKIP_AUTHENTICATION, false)
     }
 
-    private fun deleteFilteredFiles(filtered: ArrayList<FileDirItem>) {
+    private fun deleteFilteredFiles(filtered: ArrayList<FileDirItem>, copiedToBin: Boolean = false) {
         deleteFiles(filtered) { success ->
-            if (!success) {
+            // success can be reported when only some files were deleted
+            val copiedPaths = if (copiedToBin) filtered.map { it.path } else emptyList()
+            // the screen must not refresh or close before the revert is done
+            revertRecycleBinCopies(copiedPaths, onFailed = {
+                // a file whose rollback failed is still there, the grid has to be loaded again
                 toast(org.fossify.commons.R.string.unknown_error_occurred)
-                return@deleteFiles
-            }
+                refreshItems()
+            }) {
+                ensureBackgroundThread {
+                    // the result alone can't tell which files are gone, only the files themselves can
+                    val otgPath = config.OTGPath
+                    val deletedPaths = filtered.map { it.path }.filter { !getDoesFilePathExist(it, otgPath) }.toHashSet()
+                    val hasSurvivors = deletedPaths.size < filtered.size
 
-            mMedia.removeAll { item -> filtered.map { file -> file.path }.contains((item as? Medium)?.path) }
-
-            ensureBackgroundThread {
-                val useRecycleBin = config.useRecycleBin
-                filtered.forEach { file ->
-                    if (file.path.startsWith(recycleBinPath) || !useRecycleBin) {
-                        deleteDBPath(file.path)
+                    val useRecycleBin = config.useRecycleBin
+                    deletedPaths.forEach { path ->
+                        if (path.startsWith(recycleBinPath) || !useRecycleBin) {
+                            deleteDBPath(path)
+                        }
                     }
-                }
-            }
 
-            if (mMedia.isEmpty()) {
-                if (shouldKeepFolderWithoutMedia(mPath)) {
                     runOnUiThread {
-                        setupAdapter()
+                        mMedia.removeAll { item -> (item as? Medium)?.path in deletedPaths }
+                        if (!success || hasSurvivors) {
+                            toast(org.fossify.commons.R.string.unknown_error_occurred)
+                        }
+
+                        if (hasSurvivors) {
+                            // the files that are still there were already dropped from the grid
+                            refreshItems()
+                            return@runOnUiThread
+                        }
+
+                        if (mMedia.isEmpty()) {
+                            if (shouldKeepFolderWithoutMedia(mPath)) {
+                                setupAdapter()
+                            } else {
+                                deleteDirectoryIfEmpty()
+                                deleteDBDirectory()
+                                clearLastOpenedDirectoryIfNeeded()
+                                finish()
+                            }
+                        }
                     }
-                } else {
-                    deleteDirectoryIfEmpty()
-                    deleteDBDirectory()
-                    clearLastOpenedDirectoryIfNeeded()
-                    finish()
                 }
             }
         }

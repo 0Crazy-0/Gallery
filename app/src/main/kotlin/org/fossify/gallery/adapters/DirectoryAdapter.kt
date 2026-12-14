@@ -6,6 +6,7 @@ import android.content.pm.ShortcutManager
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Icon
 import android.text.TextUtils
+import android.util.Log
 import android.view.Menu
 import android.view.MotionEvent
 import android.view.View
@@ -81,6 +82,7 @@ import org.fossify.gallery.databinding.PhotoItemListBinding
 import org.fossify.gallery.databinding.VideoItemGridBinding
 import org.fossify.gallery.databinding.VideoItemListBinding
 import org.fossify.gallery.dialogs.ConfirmDeleteFolderDialog
+import org.fossify.gallery.dialogs.ConfirmFolderDeletionDetailsDialog
 import org.fossify.gallery.dialogs.ExcludeFolderDialog
 import org.fossify.gallery.dialogs.PickMediumDialog
 import org.fossify.gallery.dialogs.SelectSpaceDialog
@@ -121,6 +123,9 @@ import org.fossify.gallery.helpers.TYPE_IMAGES
 import org.fossify.gallery.helpers.TYPE_RAWS
 import org.fossify.gallery.helpers.TYPE_SVGS
 import org.fossify.gallery.helpers.TYPE_VIDEOS
+import org.fossify.gallery.helpers.getStorageRoots
+import org.fossify.gallery.helpers.inspectFoldersForDeletion
+import org.fossify.gallery.helpers.isProtectedSystemPath
 import org.fossify.gallery.interfaces.DirectoryOperationsListener
 import org.fossify.gallery.models.AlbumCover
 import org.fossify.gallery.models.Directory
@@ -143,6 +148,7 @@ class DirectoryAdapter(
     RecyclerViewFastScroller.OnPopupTextUpdate {
 
     companion object {
+        private const val TAG = "DirectoryAdapter"
         private const val ITEM_DIR = 0
         private const val ITEM_SPACE_MEDIA_PHOTO = 1
         private const val ITEM_SPACE_MEDIA_VIDEO = 2
@@ -162,6 +168,9 @@ class DirectoryAdapter(
     private var startReorderDragListener: StartReorderDragListener? = null
     var isPickSourceMode = false
     private var pickedSourcePaths: Set<String> = emptySet()
+
+    // the Space the selection was made in, the active one can change while the selection is still open
+    private var selectionSpaceId: String? = null
 
     private var showMediaCount = config.showFolderMediaCount
     private var folderStyle = config.folderStyle
@@ -361,7 +370,9 @@ class DirectoryAdapter(
         }
     }
 
-    override fun onActionModeCreated() {}
+    override fun onActionModeCreated() {
+        selectionSpaceId = config.getActiveSpace()?.id
+    }
 
     override fun onActionModeDestroyed() {
         if (isDragAndDropping) {
@@ -574,14 +585,28 @@ class DirectoryAdapter(
         }
     }
 
-    private fun emptyRecycleBin() {
+    private fun emptyRecycleBin(onDone: ((success: Boolean) -> Unit)? = null) {
         activity.handleLockedFolderOpening(RECYCLE_BIN) { success ->
             if (success) {
-                activity.emptyTheRecycleBin {
+                activity.emptyTheRecycleBin { emptied ->
                     listener?.refreshItems()
+                    activity.runOnUiThread { onDone?.invoke(emptied) }
                 }
+            } else {
+                // the unlock was declined, so the bin stays as it is, but whoever waits for this has to go on
+                onDone?.invoke(false)
             }
         }
+    }
+
+    // runs the actions one after the other, onDone only follows once all of them completed
+    private fun runSequentially(actions: List<(() -> Unit) -> Unit>, onDone: () -> Unit, index: Int = 0) {
+        if (index >= actions.size) {
+            onDone()
+            return
+        }
+        val action = actions[index]
+        action { runSequentially(actions, onDone, index + 1) }
     }
 
     private fun emptyAndDisableRecycleBin() {
@@ -953,6 +978,16 @@ class DirectoryAdapter(
             return
         }
 
+        val storageRoots = getStorageRoots(activity)
+        val hasAnyDeletableSelection = selectedMedia.isNotEmpty() || selectedDirs.any {
+            it.areFavorites() || it.isRecycleBin() || !isProtectedSystemPath(it.path, storageRoots, activity)
+        }
+        if (!hasAnyDeletableSelection) {
+            activity.toast(R.string.cannot_delete_system_root_folder)
+            finishActMode()
+            return
+        }
+
         when {
             config.isDeletePasswordProtectionOn -> activity.handleDeletePasswordProtection {
                 deleteSelectedItems(selectedDirs, selectedMedia)
@@ -1029,8 +1064,22 @@ class DirectoryAdapter(
             return
         }
 
-        val allPaths = ArrayList<String>(selectedDirs.size + selectedMedia.size)
-        selectedDirs.mapTo(allPaths) { it.path }
+        // read before any async step, a new selection would overwrite it
+        val originatingSpaceId = selectionSpaceId
+        val storageRoots = getStorageRoots(activity)
+        val (protectedDirs, deletableDirs) = selectedDirs.partition {
+            !it.areFavorites() && !it.isRecycleBin() && isProtectedSystemPath(it.path, storageRoots, activity)
+        }
+        if (protectedDirs.isNotEmpty()) {
+            activity.toast(R.string.cannot_delete_system_root_folder)
+        }
+        if (deletableDirs.isEmpty() && selectedMedia.isEmpty()) {
+            finishActMode()
+            return
+        }
+
+        val allPaths = ArrayList<String>(deletableDirs.size + selectedMedia.size)
+        deletableDirs.mapTo(allPaths) { it.path }
         selectedMedia.mapTo(allPaths) { it.path }
 
         val safPath = allPaths.firstOrNull { activity.needsStupidWritePermissions(it) }
@@ -1047,31 +1096,91 @@ class DirectoryAdapter(
                     return@handleSAFDialogSdk30
                 }
 
-                val foldersToDelete = ArrayList<File>(selectedDirs.size)
-                selectedDirs.forEach {
+                // emptying the recycle bin and clearing favorites can't be undone, so they wait for the
+                // folder deletion details dialog when one is shown. They also finish before the folders
+                // are deleted, otherwise the bin could be emptied while the folders' media is moved into it
+                val specialActions = ArrayList<(() -> Unit) -> Unit>(2)
+                val foldersToDelete = ArrayList<File>(deletableDirs.size)
+                deletableDirs.forEach {
                     if (it.areFavorites() || it.isRecycleBin()) {
                         if (it.isRecycleBin()) {
-                            tryEmptyRecycleBin(false)
+                            // a failed cleanup was already reported to the user and must not
+                            // hold back the rest of the selection, so the chain goes on either way
+                            specialActions.add { onDone -> emptyRecycleBin { _ -> onDone() } }
                         } else {
-                            ensureBackgroundThread {
-                                activity.mediaDB.clearFavorites()
-                                activity.favoritesDB.clearFavorites()
-                                listener?.refreshItems()
+                            specialActions.add { onDone ->
+                                ensureBackgroundThread {
+                                    // like the recycle bin, a failed cleanup is reported and must not hold back the
+                                    // rest of the selection. Each call is tried on its own and the list is refreshed
+                                    // either way, so a partial change shows up
+                                    var failed = false
+                                    try {
+                                        activity.mediaDB.clearFavorites()
+                                    } catch (e: Exception) {
+                                        Log.e(TAG, "Failed to clear favorites from the media table", e)
+                                        failed = true
+                                    }
+                                    try {
+                                        activity.favoritesDB.clearFavorites()
+                                    } catch (e: Exception) {
+                                        Log.e(TAG, "Failed to clear the favorites table", e)
+                                        failed = true
+                                    }
+                                    listener?.refreshItems()
+                                    activity.runOnUiThread {
+                                        if (failed) {
+                                            activity.toast(org.fossify.commons.R.string.unknown_error_occurred)
+                                        }
+                                        onDone()
+                                    }
+                                }
                             }
                         }
                     } else {
                         foldersToDelete.add(File(it.path))
                     }
                 }
+                fun runSpecialActions(onDone: () -> Unit) = runSequentially(specialActions, onDone)
 
                 if (foldersToDelete.isEmpty() && selectedMedia.isEmpty()) {
                     finishActMode()
+                    runSpecialActions {}
                     return@handleSAFDialogSdk30
                 }
 
                 handleLockedFolderOpeningForFolders(foldersToDelete.map { it.absolutePath }) { unlockedFolders ->
                     val folderFiles = unlockedFolders.map { File(it) }.toMutableList() as ArrayList<File>
-                    listener?.deleteFolders(folderFiles, selectedMedia)
+                    if (folderFiles.isEmpty()) {
+                        finishActMode()
+                        runSpecialActions {
+                            if (selectedMedia.isNotEmpty()) {
+                                listener?.deleteFolders(folderFiles, selectedMedia, originatingSpaceId)
+                            }
+                        }
+                        return@handleLockedFolderOpeningForFolders
+                    }
+
+                    ensureBackgroundThread {
+                        val inspection = inspectFoldersForDeletion(activity, folderFiles, storageRoots)
+                        activity.runOnUiThread {
+                            if (activity.isFinishing || activity.isDestroyed) {
+                                return@runOnUiThread
+                            }
+                            // with the recycle bin on, only the visible media is moved there while the
+                            // rest of the folder is deleted for good, so even a flat ordinary folder
+                            // needs the second confirmation that spells this out
+                            val useRecycleBin = config.useRecycleBin && !config.tempSkipRecycleBin
+                            if (inspection.requiresSecondConfirmation || useRecycleBin) {
+                                ConfirmFolderDeletionDetailsDialog(activity, inspection, useRecycleBin) {
+                                    finishActMode()
+                                    runSpecialActions { listener?.deleteFolders(folderFiles, selectedMedia, originatingSpaceId) }
+                                }
+                            } else {
+                                finishActMode()
+                                runSpecialActions { listener?.deleteFolders(folderFiles, selectedMedia, originatingSpaceId) }
+                            }
+                        }
+                    }
                 }
             }
         }

@@ -354,4 +354,33 @@
         <item quantity="one">¿Qué quieres hacer con el elemento seleccionado?</item>
         <item quantity="other">¿Qué quieres hacer con los %d elementos seleccionados?</item>
     </plurals>
+    <string name="cannot_delete_system_root_folder">No se pueden eliminar la raíz del almacenamiento ni las carpetas del sistema Android</string>
+    <string name="confirm_folder_deletion_title">Confirmar eliminación de carpeta</string>
+    <plurals name="subfolders_count">
+        <item quantity="one">%d subcarpeta</item>
+        <item quantity="many">%d subcarpetas</item>
+        <item quantity="other">%d subcarpetas</item>
+    </plurals>
+    <string name="more_than_subfolders">más de %d subcarpetas</string>
+    <plurals name="files_count">
+        <item quantity="one">%d archivo</item>
+        <item quantity="many">%d archivos</item>
+        <item quantity="other">%d archivos</item>
+    </plurals>
+    <string name="more_than_files">más de %d archivos</string>
+    <plurals name="at_least_files_count">
+        <item quantity="one">al menos %d archivo</item>
+        <item quantity="many">al menos %d archivos</item>
+        <item quantity="other">al menos %d archivos</item>
+    </plurals>
+    <string name="unknown_files_count">una cantidad desconocida de archivos</string>
+    <string name="subfolder_names_more">%1$s, +%2$d más</string>
+    <string name="subfolder_names_capped">%1$s, …</string>
+    <string name="delete_subfolders_and_files_warning">Se eliminarán también %1$s (%2$s) y %3$s.</string>
+    <string name="delete_subfolders_only_warning">Se eliminarán también %1$s (%2$s).</string>
+    <string name="delete_files_inside_special_folder_warning">Contiene %s que también se eliminarán.</string>
+    <string name="delete_special_folders_warning_header">Advertencia: Estás eliminando carpetas del sistema:</string>
+    <string name="system_folder_tag">carpeta del sistema</string>
+    <string name="recycle_bin_name_clash">No se borró. Restaura o vacía antes la papelera, ya contiene otro %s</string>
+    <string name="delete_recycle_bin_mixed_warning">La papelera está activada: los medios visibles (incluidos los de subcarpetas) se moverán a la papelera, pero los archivos ocultos, filtrados o que no son medios se eliminarán definitivamente.</string>
 </resources>

@@ -275,9 +275,11 @@ class SearchActivity : SimpleActivity(), MediaOperationsListener {
 
             movePathsInRecycleBin(filtered.map { it.path } as ArrayList<String>) {
                 if (it) {
-                    deleteFilteredFiles(filtered)
+                    deleteFilteredFiles(filtered, copiedToBin = true)
                 } else {
                     toast(org.fossify.commons.R.string.unknown_error_occurred)
+                    // the adapter already dropped the items, the files are still there so the grid is loaded again
+                    refreshItems()
                 }
             }
         } else {
@@ -287,20 +289,39 @@ class SearchActivity : SimpleActivity(), MediaOperationsListener {
         }
     }
 
-    private fun deleteFilteredFiles(filtered: ArrayList<FileDirItem>) {
+    private fun deleteFilteredFiles(filtered: ArrayList<FileDirItem>, copiedToBin: Boolean = false) {
         deleteFiles(filtered) { success ->
-            if (!success) {
+            // success can be reported when only some files were deleted
+            val copiedPaths = if (copiedToBin) filtered.map { it.path } else emptyList()
+            // the screen must not refresh or close before the revert is done
+            revertRecycleBinCopies(copiedPaths, onFailed = {
+                // a file whose rollback failed is still there, the grid has to be loaded again
                 toast(org.fossify.commons.R.string.unknown_error_occurred)
-                return@deleteFiles
-            }
+                refreshItems()
+            }) {
+                ensureBackgroundThread {
+                    // the result alone can't tell which files are gone, only the files themselves can
+                    val otgPath = config.OTGPath
+                    val deletedPaths = filtered.map { it.path }.filter { !getDoesFilePathExist(it, otgPath) }.toHashSet()
+                    val hasSurvivors = deletedPaths.size < filtered.size
 
-            mAllMedia.removeAll { item -> filtered.map { file -> file.path }.contains((item as? Medium)?.path) }
+                    val useRecycleBin = config.useRecycleBin
+                    deletedPaths.forEach { path ->
+                        if (path.startsWith(recycleBinPath) || !useRecycleBin) {
+                            deleteDBPath(path)
+                        }
+                    }
 
-            ensureBackgroundThread {
-                val useRecycleBin = config.useRecycleBin
-                filtered.forEach { file ->
-                    if (file.path.startsWith(recycleBinPath) || !useRecycleBin) {
-                        deleteDBPath(file.path)
+                    runOnUiThread {
+                        mAllMedia.removeAll { item -> (item as? Medium)?.path in deletedPaths }
+                        if (!success || hasSurvivors) {
+                            toast(org.fossify.commons.R.string.unknown_error_occurred)
+                        }
+
+                        if (hasSurvivors) {
+                            // the files that are still there were already dropped from the grid
+                            refreshItems()
+                        }
                     }
                 }
             }

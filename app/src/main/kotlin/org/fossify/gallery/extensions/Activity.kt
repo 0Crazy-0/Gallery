@@ -14,7 +14,6 @@ import android.graphics.drawable.LayerDrawable
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
-import android.provider.MediaStore.Files
 import android.provider.MediaStore.Images
 import android.provider.Settings
 import android.util.DisplayMetrics
@@ -50,8 +49,12 @@ import org.fossify.gallery.helpers.RECYCLE_BIN
 import org.fossify.gallery.helpers.TEMP_FOLDER_NAME
 import org.fossify.gallery.models.DateTaken
 import java.io.*
+import java.nio.file.Files
+import java.nio.file.attribute.BasicFileAttributes
 import java.text.SimpleDateFormat
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import androidx.core.net.toUri
 
 fun Activity.sharePath(path: String) {
@@ -252,11 +255,11 @@ fun BaseSimpleActivity.addNoMedia(path: String, callback: () -> Unit) {
 fun BaseSimpleActivity.addNoMediaIntoMediaStore(path: String) {
     try {
         val content = ContentValues().apply {
-            put(Files.FileColumns.TITLE, NOMEDIA)
-            put(Files.FileColumns.DATA, path)
-            put(Files.FileColumns.MEDIA_TYPE, Files.FileColumns.MEDIA_TYPE_NONE)
+            put(MediaStore.Files.FileColumns.TITLE, NOMEDIA)
+            put(MediaStore.Files.FileColumns.DATA, path)
+            put(MediaStore.Files.FileColumns.MEDIA_TYPE, MediaStore.Files.FileColumns.MEDIA_TYPE_NONE)
         }
-        contentResolver.insert(Files.getContentUri("external"), content)
+        contentResolver.insert(MediaStore.Files.getContentUri("external"), content)
     } catch (e: Exception) {
         showErrorToast(e)
     }
@@ -388,81 +391,529 @@ fun BaseSimpleActivity.tryCopyMoveFilesTo(
     }
 }
 
+// isProtected marks files that must survive a folder delete, it is asked right before each local delete. It only covers
+// plain local folders: OTG, SAF and old SD card folders are still deleted by Commons, which can't be told about it.
 fun BaseSimpleActivity.tryDeleteFileDirItem(
     fileDirItem: FileDirItem, allowDeleteFolder: Boolean = false, deleteFromDatabase: Boolean,
+    isProtected: ((File) -> Boolean)? = null,
     callback: ((wasSuccess: Boolean) -> Unit)? = null
 ) {
-    deleteFile(fileDirItem, allowDeleteFolder, isDeletingMultipleFiles = false) {
-        if (deleteFromDatabase) {
+    // Commons' deleteFile stays silent after a successful recursive folder delete and when a SAF
+    // permission dialog is declined, so callers chaining work on the callback would stall. Report
+    // every terminal outcome here, exactly once.
+    val reported = AtomicBoolean(false)
+    val report = { success: Boolean, dropFromDatabase: Boolean ->
+        if (reported.compareAndSet(false, true)) {
             ensureBackgroundThread {
-                deleteDBPath(fileDirItem.path)
+                if (dropFromDatabase) {
+                    deleteDBPath(fileDirItem.path)
+                }
                 runOnUiThread {
-                    callback?.invoke(it)
+                    callback?.invoke(success)
                 }
             }
-        } else {
-            callback?.invoke(it)
+        }
+    }
+
+    ensureBackgroundThread {
+        val path = fileDirItem.path
+        val delegateToCommons = {
+            deleteFile(fileDirItem, allowDeleteFolder, isDeletingMultipleFiles = false) {
+                report(it, deleteFromDatabase)
+            }
+        }
+
+        val dir = File(path)
+        val isPlainFolder = allowDeleteFolder &&
+            !isPathOnOTG(path) &&
+            !isRestrictedSAFOnlyRoot(path) &&
+            dir.isDirectory &&
+            !Files.isSymbolicLink(dir.toPath())
+
+        if (!isPlainFolder) {
+            delegateToCommons()
+            return@ensureBackgroundThread
+        }
+
+        // Commons would run the same recursive delete itself and then never call back
+        if (deleteDirectoryTree(dir, isProtected)) {
+            report(true, deleteFromDatabase)
+            return@ensureBackgroundThread
+        }
+
+        // what is left is protected, and the fallbacks below delete recursively, so they would take it too
+        if (isProtected != null && dir.holdsProtected(isProtected)) {
+            report(false, false)
+            return@ensureBackgroundThread
+        }
+
+        // Still there: Commons falls back to SAF, where a declined permission dialog is not reported
+        val onPermission = { granted: Boolean ->
+            if (granted) {
+                delegateToCommons()
+            } else {
+                report(false, false)
+            }
+        }
+        when {
+            needsStupidWritePermissions(path) -> handleSAFDialog(path, onPermission)
+            isAccessibleWithSAFSdk30(path) && !canManageMedia() -> handleSAFDialogSdk30(path, callback = onPermission)
+            // a plain local folder that the delete above could not remove has nothing left that Commons could do
+            isProtected != null -> report(false, false)
+            else -> delegateToCommons()
         }
     }
 }
 
-fun BaseSimpleActivity.movePathsInRecycleBin(paths: ArrayList<String>, callback: ((wasSuccess: Boolean) -> Unit)?) {
+private fun File.holdsProtected(isProtected: (File) -> Boolean): Boolean {
+    val children = listFiles() ?: return false
+    return children.any { child ->
+        isProtected(child) ||
+            (child.isDirectory && !Files.isSymbolicLink(child.toPath()) && child.holdsProtected(isProtected))
+    }
+}
+
+// deletes the folder and everything below it without following symlinks
+private fun BaseSimpleActivity.deleteDirectoryTree(dir: File, isProtected: ((File) -> Boolean)? = null): Boolean {
+    if (dir.isDirectory && !Files.isSymbolicLink(dir.toPath())) {
+        dir.listFiles()?.forEach { child ->
+            // asked right before the delete, so a file that appeared after the walk started is kept as well
+            if (isProtected?.invoke(child) != true) {
+                deleteDirectoryTree(child, isProtected)
+            }
+        }
+    }
+
+    val deleted = dir.delete()
+    if (deleted) {
+        deleteFromMediaStore(dir.absolutePath)
+    }
+    return deleted
+}
+
+fun BaseSimpleActivity.movePathsInRecycleBin(
+    paths: ArrayList<String>,
+    tryMove: Boolean = false,
+    movedByRename: MutableList<String> = ArrayList(),
+    callback: ((wasSuccess: Boolean) -> Unit)?
+) {
     ensureBackgroundThread {
         var pathsCnt = paths.size
         val otgPath = config.OTGPath
+        // binned by copying, so the source is still there until the caller removes it
+        val copied = ArrayList<String>()
 
         for (source in paths) {
+            // only a copy made by this call may be rolled back, never one that an earlier call left behind
+            recycleBinCopies.remove(source)
+            unverifiableBinCopies.remove(source)
+            reusedBinEntries.remove(source)
             if (otgPath.isNotEmpty() && source.startsWith(otgPath)) {
                 var inputStream: InputStream? = null
                 var out: OutputStream? = null
+                var staging: File? = null
                 try {
-                    val destination = "$recycleBinPath/$source"
-                    val fileDocument = getSomeDocumentFile(source)
-                    inputStream = applicationContext.contentResolver.openInputStream(fileDocument?.uri!!)
-                    out = getFileOutputStreamSync(destination, source.getMimeType())
-
-                    var copiedSize = 0L
-                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                    var bytes = inputStream!!.read(buffer)
-                    while (bytes >= 0) {
-                        out!!.write(buffer, 0, bytes)
-                        copiedSize += bytes
-                        bytes = inputStream.read(buffer)
+                    val binFile = File("$recycleBinPath/$source")
+                    val fileDocument = getSomeDocumentFile(source)!!
+                    val sourceSize = fileDocument.getItemSize(true)
+                    val openSource = { applicationContext.contentResolver.openInputStream(fileDocument.uri)!! }
+                    if (isRefusedByRecycleBin(source)) {
+                        continue
                     }
 
-                    out?.flush()
+                    // an entry that is still here passed the check as identical, so it is reused and not ours to undo
+                    val reusedEntry = binFile.exists()
+                    // read before the record is replaced, a failed delete of the source puts it back
+                    val priorRecord = if (reusedEntry) mediaDB.getDeletedMediaFromFullPath("$RECYCLE_BIN$source") else null
 
-                    if (fileDocument.getItemSize(true) == copiedSize && getDoesFilePathExist(destination)) {
-                        mediaDB.updateDeleted("$RECYCLE_BIN$source", System.currentTimeMillis(), source)
-                        pathsCnt--
+                    if (reusedEntry) {
+                        // the payload is already in the bin, so it is kept as it is and nothing is copied over it
+                        copied.add(source)
+                        // without a record the file couldn't be restored, so the source must not be removed
+                        if (mediaDB.updateDeleted("$RECYCLE_BIN$source", System.currentTimeMillis(), source) > 0) {
+                            pathsCnt--
+                            reusedBinEntries[source] = ReusedBinEntry(priorRecord)
+                        }
+                    } else {
+                        staging = File.createTempFile("transfer", null, recycleBin)
+                        inputStream = openSource()
+                        out = staging.outputStream()
+
+                        var copiedSize = 0L
+                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                        var bytes = inputStream.read(buffer)
+                        while (bytes >= 0) {
+                            out.write(buffer, 0, bytes)
+                            copiedSize += bytes
+                            bytes = inputStream.read(buffer)
+                        }
+
+                        out.flush()
+                        binFile.parentFile?.mkdirs()
+
+                        if (sourceSize == copiedSize && staging.renameTo(binFile)) {
+                            copied.add(source)
+                            rememberRecycleBinCopy(source, binFile)
+                            // without a record the file couldn't be restored, so the source must not be removed
+                            if (mediaDB.updateDeleted("$RECYCLE_BIN$source", System.currentTimeMillis(), source) > 0) {
+                                pathsCnt--
+                            }
+                        }
                     }
                 } catch (e: Exception) {
                     showErrorToast(e)
+                    revertRecycleBinCopies(copied)
+                    runOnUiThread {
+                        callback?.invoke(false)
+                    }
                     return@ensureBackgroundThread
                 } finally {
                     inputStream?.close()
                     out?.close()
+                    staging?.delete()
                 }
             } else {
                 val file = File(source)
                 val internalFile = File(recycleBinPath, source)
                 val lastModified = file.lastModified()
                 try {
-                    if (file.copyRecursively(internalFile, true)) {
-                        mediaDB.updateDeleted("$RECYCLE_BIN$source", System.currentTimeMillis(), source)
-                        pathsCnt--
+                    // checked before anything is written, so the earlier file and its record stay as they are
+                    if (isRefusedByRecycleBin(source)) {
+                        continue
+                    }
 
-                        if (config.keepLastModified && lastModified != 0L) {
+                    // the bin lists its files from the database, so the record has to exist before the move
+                    val medium = findOrCreateMedium(source)
+                    if (medium == null) {
+                        continue
+                    }
+
+                    // an identical entry is already in the bin (checked above), so it is reused: its payload is left
+                    // untouched and the source stays in place, which means it can never be undone as our own copy
+                    val reusedEntry = file.exists() && internalFile.exists()
+                    // read before the record is replaced, a failed delete of the source puts it back
+                    val priorRecord = if (reusedEntry) mediaDB.getDeletedMediaFromFullPath("$RECYCLE_BIN$source") else null
+
+                    var renamed = false
+                    val moved = when {
+                        reusedEntry -> true
+                        tryMove -> {
+                            internalFile.parentFile?.mkdirs()
+                            if (file.renameTo(internalFile)) {
+                                renamed = true
+                                true
+                            } else {
+                                file.copyThroughStaging(internalFile, recycleBin)
+                            }
+                        }
+
+                        else -> file.copyThroughStaging(internalFile, recycleBin)
+                    }
+
+                    if (moved && commitRecycleBinMove(source, medium, file, internalFile, renamed, reusedEntry)) {
+                        pathsCnt--
+                        if (renamed) {
+                            movedByRename.add(source)
+                        } else {
+                            copied.add(source)
+                        }
+
+                        if (!reusedEntry && config.keepLastModified && lastModified != 0L) {
                             internalFile.setLastModified(lastModified)
+                        }
+
+                        if (reusedEntry) {
+                            reusedBinEntries[source] = ReusedBinEntry(priorRecord)
+                        } else if (!renamed) {
+                            rememberRecycleBinCopy(source, internalFile)
                         }
                     }
                 } catch (e: Exception) {
                     showErrorToast(e)
+                    revertRecycleBinCopies(copied)
+                    runOnUiThread {
+                        callback?.invoke(false)
+                    }
                     return@ensureBackgroundThread
                 }
             }
         }
-        callback?.invoke(pathsCnt == 0)
+
+        // callers remove no source after a failure
+        if (pathsCnt != 0) {
+            revertRecycleBinCopies(copied)
+        }
+
+        if (movedByRename.isNotEmpty()) {
+            rescanPaths(movedByRename) {
+                runOnUiThread {
+                    callback?.invoke(pathsCnt == 0)
+                }
+            }
+        } else {
+            runOnUiThread {
+                callback?.invoke(pathsCnt == 0)
+            }
+        }
+    }
+}
+
+// Undoes the bin copy and its record for every source that is still there. Sources that are gone keep both,
+// they are what the file gets restored from. onDone runs when every rollback went through, otherwise onFailed
+// gets the sources that could not be rolled back. Nothing retries them: their bin entry stays a valid, restorable
+// one, and the next move of the same source starts from scratch.
+fun BaseSimpleActivity.revertRecycleBinCopies(
+    paths: List<String>,
+    onFailed: (failedPaths: List<String>) -> Unit = {},
+    onDone: () -> Unit = {}
+) {
+    ensureBackgroundThread {
+        val failed = ArrayList<String>()
+        paths.forEach { source ->
+            try {
+                val binFile = File(recycleBinPath, source)
+                val sourceRemains = getDoesFilePathExist(source, config.OTGPath)
+                if (!sourceRemains) {
+                    recycleBinCopies.remove(source)
+                    unverifiableBinCopies.remove(source)
+                    reusedBinEntries.remove(source)
+                    return@forEach
+                }
+
+                // a reused entry keeps its payload, only the record this operation replaced is put back
+                val reusedEntry = reusedBinEntries[source]
+                if (reusedEntry != null) {
+                    mediaDB.updateDeleted(source, 0, "$RECYCLE_BIN$source")
+                    reusedEntry.priorRecord?.let { mediaDB.insert(it) }
+                    reusedBinEntries.remove(source, reusedEntry)
+                    return@forEach
+                }
+
+                // only the copy made by this operation is undone, a bin file that isn't it is an earlier deletion
+                val ownCopy = recycleBinCopies[source]
+                // the copy was made by this operation but its identity couldn't be read, so it can't be told from an
+                // earlier deletion: both it and its record are kept and the rollback is reported as incomplete
+                val binCopyPresent = ownCopy != null && binFile.exists()
+                // read once, so the check and the rollback act on the same answer
+                val binIdentity = if (binCopyPresent) binFile.copyIdentity() else null
+                val unverifiable = unverifiableBinCopies.remove(source) || (binCopyPresent && binIdentity == null)
+                if (unverifiable) {
+                    failed.add(source)
+                    return@forEach
+                }
+
+                if (binCopyPresent && binIdentity == ownCopy) {
+                    val binPath = "$RECYCLE_BIN$source"
+                    mediaDB.updateDeleted(source, 0, binPath)
+                    if (binFile.delete() || !binFile.exists()) {
+                        recycleBinCopies.remove(source, ownCopy)
+                    } else {
+                        // the copy is still there, so its record goes back to the bin to keep it restorable. It stays
+                        // registered as ours only until the next move of this source clears it, nothing retries it
+                        mediaDB.updateDeleted(binPath, System.currentTimeMillis(), source)
+                        failed.add(source)
+                    }
+                } else if (binCopyPresent) {
+                    // the bin file isn't the copy this operation made, so it is left untouched. Only the record goes
+                    // back to the source, and the rollback is reported as incomplete
+                    mediaDB.updateDeleted(source, 0, "$RECYCLE_BIN$source")
+                    failed.add(source)
+                }
+            } catch (e: Exception) {
+                // the copy and its record are kept when in doubt
+                showErrorToast(e)
+                failed.add(source)
+            }
+        }
+        runOnUiThread {
+            if (failed.isEmpty()) {
+                onDone()
+            } else {
+                onFailed(failed)
+            }
+        }
+    }
+}
+
+// for screens that drop files from view right away, they have to ask before doing that. A check that can't be done
+// is neither a clash nor an accept: onCheckFailed runs and onAccepted doesn't, so nothing is dropped and the
+// person can try again.
+fun BaseSimpleActivity.checkRecycleBinAccepts(
+    paths: List<String>,
+    onCheckFailed: () -> Unit = { toast(org.fossify.commons.R.string.unknown_error_occurred) },
+    onAccepted: () -> Unit
+) {
+    ensureBackgroundThread {
+        var refusedPath: String? = null
+        var checkFailed = false
+        try {
+            refusedPath = paths.firstOrNull { isRefusedByRecycleBin(it) }
+        } catch (e: Exception) {
+            checkFailed = true
+        }
+
+        val clashingPath = refusedPath
+        when {
+            checkFailed -> runOnUiThread { onCheckFailed() }
+            clashingPath != null -> runOnUiThread { showRecycleBinNameClashDialog(clashingPath.getFilenameFromPath()) }
+            else -> runOnUiThread { onAccepted() }
+        }
+    }
+}
+
+private fun BaseSimpleActivity.showRecycleBinNameClashDialog(filename: String) {
+    ConfirmationDialog(
+        activity = this,
+        message = getString(R.string.recycle_bin_name_clash, filename),
+        positive = org.fossify.commons.R.string.ok,
+        negative = 0
+    ) {}
+}
+
+// Identifies the bin file a move created, so a rollback can tell it from an earlier deletion of the same path
+// without comparing contents with a source that may have changed in the meantime.
+private data class RecycleBinCopy(val fileKey: Any?, val length: Long, val lastModified: Long)
+
+private val recycleBinCopies = ConcurrentHashMap<String, RecycleBinCopy>()
+
+// Sources whose bin copy was made by a move but whose identity couldn't be captured afterwards.
+private val unverifiableBinCopies: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+// An identical entry that was already in the bin and got reused by a move. Its payload is never touched, so only
+// the record needs undoing: priorRecord is what the move replaced, or null if the payload had no record.
+private data class ReusedBinEntry(val priorRecord: org.fossify.gallery.models.Medium?)
+
+private val reusedBinEntries = ConcurrentHashMap<String, ReusedBinEntry>()
+
+private fun File.copyIdentity(): RecycleBinCopy? {
+    return try {
+        val attributes = Files.readAttributes(toPath(), BasicFileAttributes::class.java)
+        RecycleBinCopy(attributes.fileKey(), attributes.size(), attributes.lastModifiedTime().toMillis())
+    } catch (e: Exception) {
+        null
+    }
+}
+
+private fun rememberRecycleBinCopy(source: String, binFile: File) {
+    val identity = binFile.copyIdentity()
+    if (identity != null) {
+        recycleBinCopies[source] = identity
+        unverifiableBinCopies.remove(source)
+    } else {
+        recycleBinCopies.remove(source)
+        unverifiableBinCopies.add(source)
+    }
+}
+
+private fun BaseSimpleActivity.isRefusedByRecycleBin(source: String): Boolean {
+    val binFile = File(recycleBinPath, source)
+    if (!binFile.exists()) {
+        return false
+    }
+
+    val otgPath = config.OTGPath
+    return if (otgPath.isNotEmpty() && source.startsWith(otgPath)) {
+        val document = getSomeDocumentFile(source) ?: return false
+        binFile.holdsOtherContent(document.getItemSize(true)) { contentResolver.openInputStream(document.uri)!! }
+    } else {
+        val file = File(source)
+        file.exists() && binFile.holdsOtherContent(file.length()) { file.inputStream() }
+    }
+}
+
+// The bin path is also the restore path, so the bin can only keep one file per original path.
+// An identical file may take its place, which keeps retrying a partly failed move possible.
+private fun File.holdsOtherContent(sourceSize: Long, openSource: () -> InputStream): Boolean {
+    if (length() != sourceSize) {
+        return true
+    }
+
+    DataInputStream(openSource()).use { source ->
+        inputStream().use { binned ->
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            var count = binned.read(buffer)
+            while (count >= 0) {
+                val expected = ByteArray(count).also { source.readFully(it) }
+                if (!buffer.copyOf(count).contentEquals(expected)) {
+                    return true
+                }
+                count = binned.read(buffer)
+            }
+        }
+    }
+    return false
+}
+
+// a failed or interrupted copy must not stay under the bin path, it would block that path from then on
+private fun File.copyThroughStaging(target: File, stagingDir: File): Boolean {
+    val staging = File.createTempFile("transfer", null, stagingDir)
+    return try {
+        copyTo(staging, overwrite = true)
+        target.parentFile?.mkdirs()
+        staging.renameTo(target)
+    } finally {
+        staging.delete()
+    }
+}
+
+private fun BaseSimpleActivity.findOrCreateMedium(path: String): org.fossify.gallery.models.Medium? {
+    return try {
+        val existing = mediaDB.getMediaFromFullPaths(listOf(path)).firstOrNull()
+        val file = File(path)
+        if (existing != null || !file.exists()) {
+            existing
+        } else {
+            createMediumFromPath(path, file.lastModified(), file.lastModified()).also { mediaDB.insert(it) }
+        }
+    } catch (e: Exception) {
+        null
+    }
+}
+
+// A file only counts as binned once its record is marked as deleted. If that fails the move is undone,
+// or, when the file can't be put back, a deleted record is written so it can still be restored.
+private fun BaseSimpleActivity.commitRecycleBinMove(
+    source: String,
+    medium: org.fossify.gallery.models.Medium,
+    file: File,
+    internalFile: File,
+    renamed: Boolean,
+    reusedEntry: Boolean
+): Boolean {
+    val binPath = "$RECYCLE_BIN$source"
+    val deletedTS = System.currentTimeMillis()
+    val recorded = try {
+        mediaDB.updateDeleted(binPath, deletedTS, source) > 0
+    } catch (e: Exception) {
+        false
+    }
+    if (recorded) {
+        return true
+    }
+
+    val sourceIntact = try {
+        if (renamed) {
+            file.parentFile?.mkdirs()
+            internalFile.renameTo(file) || (internalFile.copyRecursively(file, true) && internalFile.deleteRecursively())
+        } else {
+            // only a copy was made, the source is still in place; a reused entry was there before this move
+            if (!reusedEntry) {
+                internalFile.deleteRecursively()
+            }
+            true
+        }
+    } catch (e: Exception) {
+        !renamed
+    }
+    if (sourceIntact) {
+        return false
+    }
+
+    return try {
+        mediaDB.insert(medium.copy(id = null, path = binPath, deletedTS = deletedTS))
+        true
+    } catch (e: Exception) {
+        false
     }
 }
 
@@ -548,25 +999,38 @@ fun BaseSimpleActivity.restoreRecycleBinPaths(paths: ArrayList<String>, callback
     }
 }
 
-fun BaseSimpleActivity.emptyTheRecycleBin(callback: (() -> Unit)? = null) {
+fun BaseSimpleActivity.emptyTheRecycleBin(callback: ((success: Boolean) -> Unit)? = null) {
     ensureBackgroundThread {
-        try {
-            recycleBin.deleteRecursively()
-            mediaDB.clearRecycleBin()
-            directoryDB.deleteRecycleBin()
-            toast(org.fossify.commons.R.string.recycle_bin_emptied)
-            callback?.invoke()
+        val success = try {
+            // deleteRecursively reports most failures through its result instead of throwing
+            val allDeleted = recycleBin.deleteRecursively()
+            if (allDeleted) {
+                mediaDB.clearRecycleBin()
+                directoryDB.deleteRecycleBin()
+            }
+            allDeleted
         } catch (e: Exception) {
+            false
+        }
+
+        if (success) {
+            toast(org.fossify.commons.R.string.recycle_bin_emptied)
+        } else {
+            // forget only the files that are already gone, the remaining ones can still be restored
+            getUpdatedDeletedMedia().filterNot { File(it.path).exists() }.forEach { deleteDBPath(it.path) }
             toast(org.fossify.commons.R.string.unknown_error_occurred)
         }
+        callback?.invoke(success)
     }
 }
 
-fun BaseSimpleActivity.emptyAndDisableTheRecycleBin(callback: () -> Unit) {
+fun BaseSimpleActivity.emptyAndDisableTheRecycleBin(callback: (success: Boolean) -> Unit) {
     ensureBackgroundThread {
-        emptyTheRecycleBin {
-            config.useRecycleBin = false
-            callback()
+        emptyTheRecycleBin { success ->
+            if (success) {
+                config.useRecycleBin = false
+            }
+            callback(success)
         }
     }
 }

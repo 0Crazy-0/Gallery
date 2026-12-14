@@ -8,6 +8,7 @@ import android.view.Menu
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
+import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.content.res.AppCompatResources
 import androidx.core.view.allViews
@@ -57,6 +58,7 @@ import org.fossify.gallery.databinding.VideoItemGridBinding
 import org.fossify.gallery.databinding.VideoItemListBinding
 import org.fossify.gallery.dialogs.DeleteWithRememberDialog
 import org.fossify.gallery.dialogs.SelectSpaceDialog
+import org.fossify.gallery.extensions.checkRecycleBinAccepts
 import org.fossify.gallery.extensions.config
 import org.fossify.gallery.extensions.fixDateTaken
 import org.fossify.gallery.extensions.getShortcutImage
@@ -652,20 +654,53 @@ class MediaAdapter(
 
                 val fileDirItems = ArrayList<FileDirItem>(selectedKeys.size)
                 val removeMedia = ArrayList<Medium>(selectedKeys.size)
-                val positions = getSelectedItemPositions()
+                val requestedKeys = HashSet(selectedKeys)
 
                 selectedItems.forEach { medium ->
                     fileDirItems.add(medium.toFileDirItem())
                     removeMedia.add(medium)
                 }
 
-                media.removeAll(removeMedia.toSet())
-                listener?.tryDeleteFiles(fileDirItems, skipRecycleBin)
-                listener?.updateMediaGridDecoration(media)
-                removeSelectedItems(positions)
-                currentMediaHash = media.hashCode()
+                val removeFromView = {
+                    // the grid can change while the recycle bin is checked, so the positions come from the list as it is now
+                    val removedPaths = removeMedia.mapTo(HashSet()) { it.path }
+                    val positions = media.withIndex()
+                        .filter { (it.value as? Medium)?.path in removedPaths }
+                        .map { it.index }
+                        .sortedDescending()
+                    media.removeAll { (it as? Medium)?.path in removedPaths }
+                    listener?.tryDeleteFiles(fileDirItems, skipRecycleBin)
+                    listener?.updateMediaGridDecoration(media)
+                    positions.forEach { notifyItemRemoved(it) }
+
+                    // a selection that was started after the request is not part of it and stays
+                    selectedKeys.removeAll(requestedKeys)
+                    if (selectedKeys.isEmpty()) {
+                        finishActMode()
+                    } else {
+                        refreshActionMode()
+                    }
+                    currentMediaHash = media.hashCode()
+                }
+
+                val movesToBin = config.useRecycleBin && !skipRecycleBin &&
+                    !selectedPaths.first().startsWith(activity.recycleBinPath)
+                if (movesToBin) {
+                    activity.checkRecycleBinAccepts(selectedPaths) { removeFromView() }
+                } else {
+                    removeFromView()
+                }
             }
         }
+    }
+
+    // the base class only updates its title when the selection is toggled, so it is refreshed here after the
+    // selection was changed from the outside. The title view is the custom view the base class puts on the mode
+    private fun refreshActionMode() {
+        val mode = actMode ?: return
+        val selectableCount = getSelectableItemCount()
+        (mode.customView as? TextView)?.text = "${minOf(selectedKeys.size, selectableCount)} / $selectableCount"
+        mode.invalidate()
     }
 
     private fun getSelectedItems() = selectedKeys.mapNotNull { getItemWithKey(it) } as ArrayList<Medium>
