@@ -391,8 +391,11 @@ fun BaseSimpleActivity.tryCopyMoveFilesTo(
     }
 }
 
+// isProtected marks files that must survive a folder delete, it is asked right before each local delete. It only covers
+// plain local folders: OTG, SAF and old SD card folders are still deleted by Commons, which can't be told about it.
 fun BaseSimpleActivity.tryDeleteFileDirItem(
     fileDirItem: FileDirItem, allowDeleteFolder: Boolean = false, deleteFromDatabase: Boolean,
+    isProtected: ((File) -> Boolean)? = null,
     callback: ((wasSuccess: Boolean) -> Unit)? = null
 ) {
     // Commons' deleteFile stays silent after a successful recursive folder delete and when a SAF
@@ -433,8 +436,14 @@ fun BaseSimpleActivity.tryDeleteFileDirItem(
         }
 
         // Commons would run the same recursive delete itself and then never call back
-        if (deleteDirectoryTree(dir)) {
+        if (deleteDirectoryTree(dir, isProtected)) {
             report(true, deleteFromDatabase)
+            return@ensureBackgroundThread
+        }
+
+        // what is left is protected, and the fallbacks below delete recursively, so they would take it too
+        if (isProtected != null && dir.holdsProtected(isProtected)) {
+            report(false, false)
             return@ensureBackgroundThread
         }
 
@@ -449,15 +458,30 @@ fun BaseSimpleActivity.tryDeleteFileDirItem(
         when {
             needsStupidWritePermissions(path) -> handleSAFDialog(path, onPermission)
             isAccessibleWithSAFSdk30(path) && !canManageMedia() -> handleSAFDialogSdk30(path, callback = onPermission)
+            // a plain local folder that the delete above could not remove has nothing left that Commons could do
+            isProtected != null -> report(false, false)
             else -> delegateToCommons()
         }
     }
 }
 
+private fun File.holdsProtected(isProtected: (File) -> Boolean): Boolean {
+    val children = listFiles() ?: return false
+    return children.any { child ->
+        isProtected(child) ||
+            (child.isDirectory && !Files.isSymbolicLink(child.toPath()) && child.holdsProtected(isProtected))
+    }
+}
+
 // deletes the folder and everything below it without following symlinks
-private fun BaseSimpleActivity.deleteDirectoryTree(dir: File): Boolean {
+private fun BaseSimpleActivity.deleteDirectoryTree(dir: File, isProtected: ((File) -> Boolean)? = null): Boolean {
     if (dir.isDirectory && !Files.isSymbolicLink(dir.toPath())) {
-        dir.listFiles()?.forEach { deleteDirectoryTree(it) }
+        dir.listFiles()?.forEach { child ->
+            // asked right before the delete, so a file that appeared after the walk started is kept as well
+            if (isProtected?.invoke(child) != true) {
+                deleteDirectoryTree(child, isProtected)
+            }
+        }
     }
 
     val deleted = dir.delete()

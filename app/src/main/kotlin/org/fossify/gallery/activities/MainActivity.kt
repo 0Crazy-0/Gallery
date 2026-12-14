@@ -1800,6 +1800,11 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                     keptReplacement = deleteFolderContents(dir, keptPaths, emptiedPaths, removedSubfolders)
                 }
                 deleted = dir.delete()
+                // a file can appear at an emptied path after the walk above, and the recursive fallback would delete
+                // it. The folder is looked at again here, so such a replacement is kept like the ones found earlier
+                if (!deleted && !keptReplacement && !Files.isSymbolicLink(dir.toPath())) {
+                    keptReplacement = holdsEmptiedFile(dir, emptiedPaths)
+                }
                 onlyKeptSubtreesLeft = !deleted && (keepsLockedSubtree || keptReplacement) &&
                     holdsOnlyKeptSubtrees(dir, keptPaths + emptiedPaths)
             }
@@ -1812,11 +1817,27 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                     // deleted is a failure. The recursive fallback below must be skipped, it would delete them too
                     onFolderDone(onlyKeptSubtreesLeft)
                 } else {
+                    // a kept path, or a file at an emptied path, is never deleted by the recursive fallback
+                    val isProtected = { file: File ->
+                        keptPaths.contains(file.absolutePath) ||
+                            (!file.isDirectory && emptiedPaths.contains(file.absolutePath))
+                    }
                     tryDeleteFileDirItem(
                         fileDirItem = folder,
                         allowDeleteFolder = true,
-                        deleteFromDatabase = false
-                    ) { ok -> onFolderDone(ok) }
+                        deleteFromDatabase = false,
+                        isProtected = isProtected
+                    ) { ok ->
+                        if (ok) {
+                            onFolderDone(true)
+                        } else {
+                            // what stays on purpose is not a failure, anything else that is left is
+                            ensureBackgroundThread {
+                                val onlyKeptLeft = holdsOnlyKeptSubtrees(File(folder.path), keptPaths + emptiedPaths)
+                                runOnUiThread { onFolderDone(onlyKeptLeft) }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1861,6 +1882,22 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
         if (dir.delete()) {
             removedSubfolders.add(dir.absolutePath)
+        }
+    }
+
+    // true when a file is at one of the emptied paths, so it is not what was deleted but a replacement
+    private fun holdsEmptiedFile(dir: File, emptiedPaths: Set<String>): Boolean {
+        if (emptiedPaths.isEmpty()) {
+            return false
+        }
+
+        val children = dir.listFiles() ?: return false
+        return children.any { child ->
+            if (child.isDirectory) {
+                !Files.isSymbolicLink(child.toPath()) && holdsEmptiedFile(child, emptiedPaths)
+            } else {
+                emptiedPaths.contains(child.absolutePath)
+            }
         }
     }
 
