@@ -123,9 +123,11 @@ import org.fossify.gallery.helpers.TYPE_IMAGES
 import org.fossify.gallery.helpers.TYPE_RAWS
 import org.fossify.gallery.helpers.TYPE_SVGS
 import org.fossify.gallery.helpers.TYPE_VIDEOS
+import org.fossify.gallery.helpers.findNonMediaFiles
 import org.fossify.gallery.helpers.getStorageRoots
 import org.fossify.gallery.helpers.inspectFoldersForDeletion
 import org.fossify.gallery.helpers.isProtectedSystemPath
+import org.fossify.gallery.helpers.leavesFilesOut
 import org.fossify.gallery.interfaces.DirectoryOperationsListener
 import org.fossify.gallery.models.AlbumCover
 import org.fossify.gallery.models.Directory
@@ -1162,16 +1164,24 @@ class DirectoryAdapter(
 
                     ensureBackgroundThread {
                         val inspection = inspectFoldersForDeletion(activity, folderFiles, storageRoots)
+                        // with the recycle bin on, a flat ordinary folder needs the second confirmation only
+                        // when some of its files would be deleted for good instead of being moved there
+                        val useRecycleBin = config.useRecycleBin && !config.tempSkipRecycleBin
+                        val binScan = if (useRecycleBin) listener?.scanRecycleBinMove(folderFiles) else null
+                        val needsConfirmation = inspection.requiresSecondConfirmation ||
+                            (useRecycleBin && binScan?.leavesFilesOut(folderFiles) != false)
+                        // only the confirmation dialog lists them, so they are null and not searched for without it
+                        val nonMediaFiles = if (needsConfirmation) {
+                            findNonMediaFiles(activity, folderFiles, binScan?.skippedPaths.orEmpty())
+                        } else {
+                            null
+                        }
                         activity.runOnUiThread {
                             if (activity.isFinishing || activity.isDestroyed) {
                                 return@runOnUiThread
                             }
-                            // with the recycle bin on, only the visible media is moved there while the
-                            // rest of the folder is deleted for good, so even a flat ordinary folder
-                            // needs the second confirmation that spells this out
-                            val useRecycleBin = config.useRecycleBin && !config.tempSkipRecycleBin
-                            if (inspection.requiresSecondConfirmation || useRecycleBin) {
-                                ConfirmFolderDeletionDetailsDialog(activity, inspection, useRecycleBin) {
+                            if (nonMediaFiles != null) {
+                                ConfirmFolderDeletionDetailsDialog(activity, inspection, nonMediaFiles, useRecycleBin) {
                                     finishActMode()
                                     runSpecialActions { listener?.deleteFolders(folderFiles, selectedMedia, originatingSpaceId) }
                                 }

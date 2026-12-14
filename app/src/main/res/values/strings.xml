@@ -399,6 +399,12 @@
     <string name="delete_subfolders_and_files_warning">This will also delete %1$s (%2$s) and %3$s.</string>
     <string name="delete_subfolders_only_warning">This will also delete %1$s (%2$s).</string>
     <string name="delete_files_inside_special_folder_warning">Contains %s that will also be deleted.</string>
+    <plurals name="non_media_files_count">
+        <item quantity="one">%d non-media file</item>
+        <item quantity="other">%d non-media files</item>
+    </plurals>
+    <string name="more_than_non_media_files">more than %d non-media files</string>
+    <string name="delete_non_media_files_warning">This will permanently delete %1$s (%2$s).</string>
     <string name="delete_special_folders_warning_header">Warning: You are deleting system folders:</string>
     <string name="system_folder_tag">system folder</string>
     <string name="recycle_bin_name_clash">Not deleted. Restore or empty the recycle bin first, it already has another %s</string>
