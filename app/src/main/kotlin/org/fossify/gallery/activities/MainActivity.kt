@@ -548,10 +548,10 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             intent.removeExtra(SPACE_PARENT_SUBFOLDERS)
             val spaceChanged = mDisplayedSpaceId != currentSpaceId
             if (spaceChanged) {
-                // the media screen can switch spaces in place. The displayed space is synchronized here, so onResume
-                // does not take it as a space switch that restores the saved state (nothing is saved when
-                // rememberSpaceDirectory is off) and drops the requested subfolders
-                saveCurrentSpaceStateBeforeSwitch(targetSpaceId = currentSpaceId)
+                // the media screen can switch spaces in place and already saved the state of the space it left, so it is
+                // not saved again here. The displayed space is synchronized, so onResume does not take it as a space
+                // switch that restores the saved state (nothing is saved when rememberSpaceDirectory is off) and drops
+                // the requested subfolders
                 invalidateDirectoryFetch()
                 mDisplayedSpaceId = currentSpaceId
             }
