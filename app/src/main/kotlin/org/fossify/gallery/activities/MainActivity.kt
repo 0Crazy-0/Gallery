@@ -3455,8 +3455,14 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             return true
         }
 
-        // if the subtree cannot be read, only the media known from the listed folders can be taken into account
-        val hasSubfolderMedia = hasMediaInSubfolders(path, config.shouldShowHidden)
+        val subfolderMedia = hasMediaInSubfolders(path, config.shouldShowHidden)
+        if (subfolderMedia == null && isPathOnOTG(path)) {
+            // an unknown OTG subtree is not taken as empty, same as in fresh discovery
+            return false
+        }
+
+        // if a non-OTG subtree cannot be read, only the media known from the listed folders can be taken into account
+        val hasSubfolderMedia = subfolderMedia
             ?: dirs.any { it.mediaCnt > 0 && it.path.startsWith("$path/", true) }
         return !hasSubfolderMedia
     }
