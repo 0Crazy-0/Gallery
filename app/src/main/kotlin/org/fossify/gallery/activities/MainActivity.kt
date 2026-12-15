@@ -130,6 +130,7 @@ import org.fossify.gallery.extensions.isDirectoryValidForSpace
 import org.fossify.gallery.extensions.isExistingSpaceId
 import org.fossify.gallery.extensions.isFolderWithoutMediaFiles
 import org.fossify.gallery.extensions.isPathInSpace
+import org.fossify.gallery.extensions.keepEmptiedParentFolders
 import org.fossify.gallery.extensions.launchAbout
 import org.fossify.gallery.extensions.launchGesturePlayer
 import org.fossify.gallery.extensions.launchSettings
@@ -1701,6 +1702,9 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                         .replace("_", "\\_")
                     mediaDB.deleteMediaInDirectory(normalized, "$escaped/%")
                 }
+
+                // a parent that was only listed through its subfolders has to stay once all of them are gone
+                keepEmptiedParentFolders(deletedFolderPaths)
 
                 if (!removeFolders && !useRecycleBin) {
                     fileDirItems

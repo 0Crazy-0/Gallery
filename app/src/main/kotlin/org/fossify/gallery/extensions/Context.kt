@@ -797,6 +797,75 @@ fun Context.addTempFolderIfNeeded(
     }
 }
 
+/**
+ * A folder without media files of its own is only listed as the group of its subfolders, it has no row in the database.
+ * When all of those subfolders are deleted nothing keeps it in the list anymore, so the parents left in that situation
+ * are saved as empty folders, the same way any other folder that was emptied stays listed.
+ */
+fun Context.keepEmptiedParentFolders(deletedPaths: Collection<String>) {
+    if (deletedPaths.isEmpty()) {
+        return
+    }
+
+    val otgPath = config.OTGPath
+    val deleted = deletedPaths.mapTo(HashSet()) { it.trimEnd('/').lowercase() }
+    val parents = deletedPaths
+        .mapNotNull { File(it.trimEnd('/')).parent }
+        .distinctBy { it.lowercase() }
+        .filter { parent ->
+            !deleted.contains(parent.lowercase())
+                && shouldKeepFolderWithoutMedia(parent)
+                && getDoesFilePathExist(parent, otgPath)
+        }
+
+    if (parents.isEmpty()) {
+        return
+    }
+
+    try {
+        val storageRoots = getStorageRoots(this)
+        val savedPaths = directoryDB.getAll().map { it.path }
+        parents.forEach { parent ->
+            // folders that are already listed, or still listed through the subfolders that remain, are left as they are
+            val isListed = savedPaths.any { path ->
+                path.equals(parent, true)
+                    || (path.startsWith("$parent/", true) && getDoesFilePathExist(path, otgPath))
+            }
+
+            if (
+                isListed
+                || isProtectedSystemPath(parent, storageRoots, this)
+                || !isFolderWithoutMediaFiles(parent, fallback = true)
+            ) {
+                return@forEach
+            }
+
+            val lastModified = try {
+                File(parent).lastModified()
+            } catch (ignored: Exception) {
+                0L
+            }
+
+            directoryDB.insert(
+                Directory(
+                    id = null,
+                    path = parent,
+                    tmb = "",
+                    name = parent.getFilenameFromPath(),
+                    mediaCnt = 0,
+                    modified = lastModified,
+                    taken = lastModified,
+                    size = 0L,
+                    location = getPathLocation(parent),
+                    types = 0,
+                    sortValue = ""
+                )
+            )
+        }
+    } catch (ignored: Exception) {
+    }
+}
+
 fun Context.getPathLocation(path: String): Int {
     return when {
         isPathOnSD(path) -> LOCATION_SD
