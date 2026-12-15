@@ -2786,6 +2786,10 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             return
         }
 
+        if (activeSpace != null && !mIsThirdPartyIntent) {
+            listEmptySpaceFoldersAfterCleanup(dirs, fetchIdentity.generation)
+        }
+
         fallbackFromEmptySubfolderIfNeeded(dirs, activeSpace, fetchIdentity.generation)
 
         if (activeSpace == null && dirs.size > 50) {
@@ -2818,6 +2822,23 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             }
 
             mDirs = ArrayList(dirs)
+        }
+    }
+
+    // a stale cached subfolder hides an empty folder of the space, so look again once the list has been validated
+    private fun listEmptySpaceFoldersAfterCleanup(dirs: ArrayList<Directory>, fetchGeneration: Long) {
+        val updatedDirs = addTempFolderIfNeeded(dirs, respectActiveSpace = true)
+        if (updatedDirs.size == dirs.size) {
+            return
+        }
+
+        dirs.addAll(0, updatedDirs.take(updatedDirs.size - dirs.size))
+        val dirsToShow = ArrayList(dirs)
+        runOnUiThread {
+            if (isCurrentDirectoryFetch(fetchGeneration)) {
+                checkPlaceholderVisibility(dirsToShow)
+                setupAdapter(dirsToShow, fetchGeneration = fetchGeneration)
+            }
         }
     }
 
