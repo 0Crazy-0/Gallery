@@ -128,6 +128,7 @@ import org.fossify.gallery.extensions.handleExcludedFolderPasswordProtection
 import org.fossify.gallery.extensions.handleMediaManagementPrompt
 import org.fossify.gallery.extensions.isDirectoryValidForSpace
 import org.fossify.gallery.extensions.isExistingSpaceId
+import org.fossify.gallery.extensions.isFolderAddedToActiveSpace
 import org.fossify.gallery.extensions.isFolderWithoutMediaFiles
 import org.fossify.gallery.extensions.isPathInSpace
 import org.fossify.gallery.extensions.keepEmptiedParentFolders
@@ -3303,7 +3304,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
 
         // the files can be missing because of the active space or media filters, that does not make the folder empty
-        if (!config.keepEmptyFolders || curMedia.isNotEmpty() || config.filterMedia == 0) {
+        val keepsEmptyFolder = config.keepEmptyFolders || isFolderAddedToActiveSpace(path)
+        if (!keepsEmptyFolder || curMedia.isNotEmpty() || config.filterMedia == 0) {
             return false
         }
 
