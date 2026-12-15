@@ -124,9 +124,42 @@ class Config(context: Context) : BaseConfig(context) {
         get() = prefs.getStringSet(PINNED_FOLDERS, HashSet<String>())!!
         set(pinnedFolders) = prefs.edit().putStringSet(PINNED_FOLDERS, pinnedFolders).apply()
 
-    var showAll: Boolean
+    // "Show all folders content" of the home space, every other space keeps its own value in its Space entry
+    var homeShowAll: Boolean
         get() = prefs.getBoolean(SHOW_ALL, false)
-        set(showAll) = prefs.edit().putBoolean(SHOW_ALL, showAll).apply()
+        set(homeShowAll) = prefs.edit().putBoolean(SHOW_ALL, homeShowAll).apply()
+
+    // "Show all folders content" of the active space
+    var showAll: Boolean
+        get() = getSpaceShowAll()
+        set(showAll) = saveSpaceShowAll(getActiveSpace()?.id.orEmpty(), showAll)
+
+    fun getSpaceShowAll(space: Space? = getActiveSpace()): Boolean {
+        return space?.showAll ?: homeShowAll
+    }
+
+    fun getSpaceShowAll(spaceId: String): Boolean {
+        if (spaceId.isEmpty()) {
+            return homeShowAll
+        }
+        return getSpaces().firstOrNull { it.id == spaceId }?.showAll ?: homeShowAll
+    }
+
+    fun saveSpaceShowAll(spaceId: String, showAll: Boolean) {
+        withSpacesLock {
+            if (spaceId.isEmpty()) {
+                homeShowAll = showAll
+                return
+            }
+
+            val spaces = getSpaces()
+            val index = spaces.indexOfFirst { it.id == spaceId }
+            if (index != -1 && spaces[index].showAll != showAll) {
+                spaces[index] = spaces[index].copy(showAll = showAll)
+                saveSpaces(spaces)
+            }
+        }
+    }
 
     fun addPinnedFolders(paths: Set<String>) {
         val currPinnedFolders = HashSet<String>(pinnedFolders)

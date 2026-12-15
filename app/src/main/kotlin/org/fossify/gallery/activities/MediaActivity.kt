@@ -972,8 +972,9 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
 
     private fun switchToSpace(spaceId: String): Boolean {
         if (isPickMediaMode()) {
-            config.activeSpaceId = spaceId
+            // leaves "Show all folders content" in the space being left, the target space keeps its own state
             config.showAll = false
+            config.activeSpaceId = spaceId
             hideKeyboard()
             if (mIsPickSourceMode) {
                 setPickSourceNavigationResult()
@@ -984,7 +985,6 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
 
         saveSpaceStateBeforeSwitch(mDisplayedSpaceId, spaceId)
         config.activeSpaceId = spaceId
-        config.showAll = false
         hideKeyboard()
 
         if (!config.rememberSpaceDirectory) {
@@ -1003,7 +1003,12 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             savedState?.openedSubfolders ?: emptyList(),
             targetSpace
         )
-        val targetDir = resolveTargetDirectory(spaceId, targetSpace, savedState?.openedDirectory.orEmpty())
+        // a space left in "Show all folders content" opens through the main screen, which sends it back into that view
+        val targetDir = if (config.getSpaceShowAll(targetSpace)) {
+            ""
+        } else {
+            resolveTargetDirectory(spaceId, targetSpace, savedState?.openedDirectory.orEmpty())
+        }
         val targetScroll = if (targetDir.isNotEmpty()) savedState?.directoryScrollPosition else null
 
         if (config.rememberLastDirectory) {

@@ -317,7 +317,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             }
         } else if (result.resultCode == RESULT_OK && result.data != null) {
             handlePickMediaResult(result.data!!)
-        } else if (result.resultCode == RESULT_CANCELED && config.showAll) {
+        } else if (result.resultCode == RESULT_CANCELED && config.showAll && !mIsInPickMode) {
             finish()
         }
     }
@@ -329,7 +329,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         } else if (result.resultCode == RESULT_OK) {
             setResult(RESULT_OK)
             finish()
-        } else if (result.resultCode == RESULT_CANCELED && config.showAll) {
+        } else if (result.resultCode == RESULT_CANCELED && config.showAll && !mIsInPickMode) {
             finish()
         }
     }
@@ -3974,6 +3974,13 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
         config.activeSpaceId = spaceId
         mDisplayedSpaceId = spaceId
+
+        if (config.showAll && !mIsInPickMode) {
+            // "Show all folders content" is stored per space, so a space left in it opens in it again
+            mSpacesDrawerHelper?.refresh()
+            showAllMedia()
+            return true
+        }
 
         var directoryToOpen = ""
         var directoryScrollToOpen: ScrollPositionState? = null
