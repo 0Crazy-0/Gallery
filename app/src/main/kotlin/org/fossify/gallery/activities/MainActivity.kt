@@ -1667,6 +1667,25 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
     }
 
+    // the folders created from the app are tracked to keep them listed while they are empty, that has to end once
+    // they are deleted, together with the ones inside them
+    private fun forgetDeletedCreatedFolders(deletedPaths: Collection<String>) {
+        if (deletedPaths.isEmpty()) {
+            return
+        }
+
+        val isDeleted = { path: String ->
+            deletedPaths.any { path.equals(it, true) || path.startsWith("${it.trimEnd('/')}/", true) }
+        }
+
+        val tempFolderPath = config.tempFolderPath
+        if (tempFolderPath.isNotEmpty() && isDeleted(tempFolderPath)) {
+            config.tempFolderPath = ""
+        }
+
+        config.removeAppCreatedFolders(config.appCreatedFolders.filter(isDeleted))
+    }
+
     private fun deleteFilteredFileDirItems(
         fileDirItems: ArrayList<FileDirItem>,
         folders: ArrayList<File>,
@@ -1707,6 +1726,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
                 // a parent that was only listed through its subfolders has to stay once all of them are gone
                 keepEmptiedParentFolders(deletedFolderPaths)
+                forgetDeletedCreatedFolders(deletedFolderPaths)
 
                 if (!removeFolders && !useRecycleBin) {
                     fileDirItems

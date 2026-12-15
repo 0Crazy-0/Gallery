@@ -732,9 +732,17 @@ fun Context.addTempFolderIfNeeded(
     respectActiveSpace: Boolean = false,
     includeCreatedFolders: Boolean = true
 ): ArrayList<Directory> {
-    val tempFolderPath = config.tempFolderPath
+    var tempFolderPath = config.tempFolderPath
     val activeSpace = if (respectActiveSpace) config.getActiveSpace() else null
     val emptyFolderPaths = LinkedHashSet<String>()
+
+    // a folder that was deleted is not a folder created in this session anymore. An empty folder that cannot be
+    // listed is assumed to still be empty, so without this check it would be listed again as a folder without media
+    if (tempFolderPath.isNotEmpty() && !getDoesFilePathExist(tempFolderPath, config.OTGPath)) {
+        config.tempFolderPath = ""
+        tempFolderPath = ""
+    }
+
     if (tempFolderPath.isNotEmpty() && isFolderWithoutMediaFiles(tempFolderPath, fallback = true)) {
         emptyFolderPaths.add(tempFolderPath)
     }
