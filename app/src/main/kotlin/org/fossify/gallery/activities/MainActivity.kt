@@ -3444,9 +3444,14 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
 
         // without grouping, a folder with media only in its subfolders is not listed as an empty folder of its own
-        return config.keepEmptyFolders
-            || config.getSpaceGroupDirectSubfolders(config.getActiveSpace())
-            || !hasMediaInSubfolders(path, config.shouldShowHidden, dirs)
+        if (config.keepEmptyFolders || config.getSpaceGroupDirectSubfolders(config.getActiveSpace())) {
+            return true
+        }
+
+        // if the subtree cannot be read, only the media known from the listed folders can be taken into account
+        val hasSubfolderMedia = hasMediaInSubfolders(path, config.shouldShowHidden)
+            ?: dirs.any { it.mediaCnt > 0 && it.path.startsWith("$path/", true) }
+        return !hasSubfolderMedia
     }
 
     private fun checkInvalidDirectories(

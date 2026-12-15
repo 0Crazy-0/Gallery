@@ -880,18 +880,19 @@ private fun Context.getEmptyFoldersAddedToSpace(space: Space, dirs: List<Directo
             }
             // when the folder cannot be listed it is not known to be empty, so it is left out
             && isFolderWithoutMediaFiles(path, fallback = false)
-            && !hasMediaInSubfolders(path, shouldShowHidden)
+            // an unknown subtree is not taken as empty
+            && hasMediaInSubfolders(path, shouldShowHidden) == false
     }
 }
 
-// if the subtree cannot be walked, only the media known from [cachedDirs] can be taken into account
-fun Context.hasMediaInSubfolders(
-    path: String,
-    showHidden: Boolean,
-    cachedDirs: List<Directory> = emptyList()
-): Boolean {
-    if (isPathOnOTG(path) || (isRPlus() && !isExternalStorageManager())) {
-        return cachedDirs.any { it.mediaCnt > 0 && it.path.startsWith("$path/", true) }
+// returns null when the subtree cannot be read, so it is unknown whether there is media in it
+fun Context.hasMediaInSubfolders(path: String, showHidden: Boolean): Boolean? {
+    if (isPathOnOTG(path)) {
+        return hasMediaInOTGSubfolders(path, showHidden)
+    }
+
+    if (isRPlus() && !isExternalStorageManager()) {
+        return null
     }
 
     val root = File(path)
@@ -903,6 +904,31 @@ fun Context.hasMediaInSubfolders(
                 && (showHidden || !file.name.startsWith('.'))
                 && file.name.isMediaFile()
         }
+}
+
+private fun Context.hasMediaInOTGSubfolders(path: String, showHidden: Boolean): Boolean? {
+    val pending = getDocumentFile(path)?.let { mutableListOf(it) } ?: return null
+    while (pending.isNotEmpty()) {
+        val folder = pending.removeAt(pending.lastIndex)
+        if (!folder.canRead()) {
+            return null
+        }
+
+        for (child in folder.listFiles()) {
+            val name = child.name ?: return null
+            if (!showHidden && name.startsWith('.')) {
+                continue
+            }
+
+            if (child.isDirectory) {
+                pending.add(child)
+            } else if (!name.startsWith(".trashed-", ignoreCase = true) && name.isMediaFile()) {
+                return true
+            }
+        }
+    }
+
+    return false
 }
 
 /**
