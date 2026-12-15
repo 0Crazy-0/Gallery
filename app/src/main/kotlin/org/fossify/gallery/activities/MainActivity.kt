@@ -785,6 +785,13 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             updatePickedSourcePathsFromIntent(resultData)
         }
         val pathToOpen = resultData.getStringExtra(DIRECTORY_PATH).orEmpty()
+        // the media screen can switch spaces in place, the returned folder belongs to the space active now
+        val targetSpaceId = config.getActiveSpace()?.id.orEmpty()
+        if (mDisplayedSpaceId != targetSpaceId) {
+            showSubfolderOfSpace(targetSpaceId, pathToOpen)
+            return
+        }
+
         if (pathToOpen.isNotEmpty() && config.getSpaceGroupDirectSubfolders()) {
             if (!mCurrentPathPrefix.equals(pathToOpen, ignoreCase = true)) {
                 mCurrentPathPrefix = pathToOpen
@@ -796,6 +803,38 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 setupAdapter(mDirs, forceRecreate = true)
             }
         }
+    }
+
+    // only prepares the state, onResume runs right after the result and loads the folders of the new space
+    private fun showSubfolderOfSpace(spaceId: String, pathToOpen: String) {
+        if (binding.mainMenu.isSearchOpen) {
+            binding.mainMenu.closeSearch()
+        }
+        invalidateDirectoryFetch()
+
+        mDisplayedSpaceId = spaceId
+        val savedSubfolders = if (config.rememberSpaceDirectory) {
+            config.getSpaceBrowsingState(spaceId)?.openedSubfolders.orEmpty()
+        } else {
+            emptyList()
+        }
+        mOpenedSubfolders = validateSubfoldersForSpace(savedSubfolders, config.getActiveSpace())
+        if (
+            pathToOpen.isNotEmpty() &&
+            config.getSpaceGroupDirectSubfolders() &&
+            !mOpenedSubfolders.last().equals(pathToOpen, ignoreCase = true)
+        ) {
+            mOpenedSubfolders.add(pathToOpen)
+        }
+        mCurrentPathPrefix = mOpenedSubfolders.last()
+
+        // nothing from the previous space may be shown or captured as the scroll position of this one
+        mDirs = ArrayList()
+        mDirsIgnoringSearch = ArrayList()
+        binding.directoriesGrid.adapter = null
+        mPendingMainScrollRestore = null
+        mReloadDirsOnResume = true
+        saveMainActivityBrowsingState(mainScrollPosition = null)
     }
 
     private fun handlePickMediaResult(resultData: Intent) {
