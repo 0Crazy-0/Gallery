@@ -884,9 +884,14 @@ private fun Context.getEmptyFoldersAddedToSpace(space: Space, dirs: List<Directo
     }
 }
 
-private fun Context.hasMediaInSubfolders(path: String, showHidden: Boolean): Boolean {
+// if the subtree cannot be walked, only the media known from [cachedDirs] can be taken into account
+fun Context.hasMediaInSubfolders(
+    path: String,
+    showHidden: Boolean,
+    cachedDirs: List<Directory> = emptyList()
+): Boolean {
     if (isPathOnOTG(path) || (isRPlus() && !isExternalStorageManager())) {
-        return false
+        return cachedDirs.any { it.mediaCnt > 0 && it.path.startsWith("$path/", true) }
     }
 
     val root = File(path)

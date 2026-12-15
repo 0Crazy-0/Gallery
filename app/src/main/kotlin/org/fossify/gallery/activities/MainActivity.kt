@@ -127,6 +127,7 @@ import org.fossify.gallery.extensions.getOTGFolderChildrenNames
 import org.fossify.gallery.extensions.getSortedDirectories
 import org.fossify.gallery.extensions.handleExcludedFolderPasswordProtection
 import org.fossify.gallery.extensions.handleMediaManagementPrompt
+import org.fossify.gallery.extensions.hasMediaInSubfolders
 import org.fossify.gallery.extensions.isDirectoryValidForSpace
 import org.fossify.gallery.extensions.isExistingSpaceId
 import org.fossify.gallery.extensions.isFolderAddedToActiveSpace
@@ -2520,7 +2521,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                         getProperFileSize = getProperFileSize,
                         noMediaFolders = noMediaFolders
                     )
-                } else if (shouldKeepEmptyDirectory(directory, curMedia, tempFolderPath, createdFolders)) {
+                } else if (shouldKeepEmptyDirectory(directory, dirs, curMedia, tempFolderPath, createdFolders)) {
                     // the folder has no media files, but it has to stay in the list
                     directory.copy(
                         tmb = "",
@@ -3348,6 +3349,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
     private fun shouldKeepEmptyDirectory(
         directory: Directory,
+        dirs: List<Directory>,
         curMedia: List<Medium>,
         tempFolderPath: String,
         createdFolders: Set<String>
@@ -3377,7 +3379,14 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
         // if the folder cannot be listed, trust the media types it had the last time
         val hadMediaOfShownTypes = directory.types == 0 || directory.types and config.filterMedia != 0
-        return isFolderWithoutMediaFiles(path, fallback = hadMediaOfShownTypes)
+        if (!isFolderWithoutMediaFiles(path, fallback = hadMediaOfShownTypes)) {
+            return false
+        }
+
+        // without grouping, a folder with media only in its subfolders is not listed as an empty folder of its own
+        return config.keepEmptyFolders
+            || config.getSpaceGroupDirectSubfolders(config.getActiveSpace())
+            || !hasMediaInSubfolders(path, config.shouldShowHidden, dirs)
     }
 
     private fun checkInvalidDirectories(
