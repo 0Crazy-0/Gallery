@@ -544,18 +544,32 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         super.onNewIntent(intent)
         setIntent(intent)
         val currentSpaceId = config.getActiveSpace()?.id.orEmpty()
-        if (mDisplayedSpaceId == currentSpaceId) {
-            intent.getStringArrayListExtra(SPACE_PARENT_SUBFOLDERS)?.let { parentSubfolders ->
-                intent.removeExtra(SPACE_PARENT_SUBFOLDERS)
-                val valid = validateSubfoldersForSpace(parentSubfolders, config.getActiveSpace())
-                if (binding.mainMenu.isSearchOpen) {
-                    binding.mainMenu.closeSearch()
-                }
-                if (mOpenedSubfolders != valid || mCurrentPathPrefix != valid.last()) {
-                    mOpenedSubfolders = valid
-                    mCurrentPathPrefix = valid.last()
-                    mPendingMainScrollRestore = null
-                    mReloadDirsOnResume = true
+        intent.getStringArrayListExtra(SPACE_PARENT_SUBFOLDERS)?.let { parentSubfolders ->
+            intent.removeExtra(SPACE_PARENT_SUBFOLDERS)
+            val spaceChanged = mDisplayedSpaceId != currentSpaceId
+            if (spaceChanged) {
+                // the media screen can switch spaces in place. The displayed space is synchronized here, so onResume
+                // does not take it as a space switch that restores the saved state (nothing is saved when
+                // rememberSpaceDirectory is off) and drops the requested subfolders
+                saveCurrentSpaceStateBeforeSwitch(targetSpaceId = currentSpaceId)
+                invalidateDirectoryFetch()
+                mDisplayedSpaceId = currentSpaceId
+            }
+
+            val valid = validateSubfoldersForSpace(parentSubfolders, config.getActiveSpace())
+            if (binding.mainMenu.isSearchOpen) {
+                binding.mainMenu.closeSearch()
+            }
+            if (spaceChanged || mOpenedSubfolders != valid || mCurrentPathPrefix != valid.last()) {
+                mOpenedSubfolders = valid
+                mCurrentPathPrefix = valid.last()
+                mPendingMainScrollRestore = null
+                mReloadDirsOnResume = true
+                if (spaceChanged) {
+                    // nothing from the previous space may be shown or captured as the scroll position of this one
+                    mDirs = ArrayList()
+                    mDirsIgnoringSearch = ArrayList()
+                    binding.directoriesGrid.adapter = null
                 }
             }
         }
