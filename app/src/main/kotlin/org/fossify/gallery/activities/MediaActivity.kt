@@ -1414,8 +1414,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
                 if (mIsPickSourceMode) {
                     resultIntent.putStringArrayListExtra(PICKED_PATHS, ArrayList(mPickedSourcePaths))
                 }
-                setResult(RESULT_OPEN_SUBFOLDERS, resultIntent)
-                finish()
+                returnToSubfoldersView(resultIntent)
                 return@ChangeViewTypeDialog
             }
 
@@ -1626,7 +1625,65 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         CreateNewFolderDialog(this, mPath) {
             config.tempFolderPath = it
             config.addAppCreatedFolder(it)
+            openSubfoldersViewForNewFolder(it)
         }
+    }
+
+    // this screen only lists media, so the folder that was just created would stay out of sight until leaving and
+    // entering again. While grouping direct subfolders, the folder view is the one that lists it, so go there
+    private fun openSubfoldersViewForNewFolder(newFolderPath: String) {
+        val spaceId = if (mRespectActiveSpace) mDisplayedSpaceId else ""
+        val isHiddenFolder = newFolderPath.getFilenameFromPath().startsWith('.') && !config.shouldShowHidden
+        if (
+            mShowAll
+            || isTaskRoot
+            || isHiddenFolder
+            || mIsPickSourceMode
+            || isThirdPartyPickIntent()
+            || config.getFolderIncludeSubfolders(mPath)
+            || !config.getSpaceGroupDirectSubfolders(spaceId)
+        ) {
+            return
+        }
+
+        clearLastOpenedDirectoryIfNeeded()
+        val resultIntent = Intent().putExtra(DIRECTORY_PATH, mPath)
+        returnToSubfoldersView(resultIntent)
+    }
+
+    private fun returnToSubfoldersView(resultIntent: Intent) {
+        // a screen that was not started for a result, like the one restored after switching spaces from the task root,
+        // would have its result dropped, so the folder view has to be told where to go
+        if (callingActivity == null) {
+            openSubfoldersInMainActivity()
+        } else {
+            setResult(RESULT_OPEN_SUBFOLDERS, resultIntent)
+        }
+        finish()
+    }
+
+    private fun openSubfoldersInMainActivity() {
+        val subfolders = ArrayList(mParentSubfolders)
+        if (!subfolders.lastOrNull().equals(mPath, ignoreCase = true)) {
+            subfolders.add(mPath)
+        }
+
+        // saved too, as the folder view restores the saved state instead of reading the intent when the space changed
+        if (mRespectActiveSpace) {
+            if (config.rememberLastDirectory) {
+                config.saveLastOpenedSubfolders(subfolders)
+                config.lastMainScrollPosition = null
+            }
+            if (config.rememberSpaceDirectory && isExistingSpaceId(mDisplayedSpaceId)) {
+                config.saveSpaceBrowsingState(
+                    spaceId = mDisplayedSpaceId,
+                    openedDirectory = "",
+                    openedSubfolders = subfolders
+                )
+            }
+        }
+
+        startActivity(createMainSpaceIntent(subfolders))
     }
 
     private fun tryToggleTemporarilyShowHidden() {

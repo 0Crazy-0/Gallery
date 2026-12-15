@@ -20,6 +20,7 @@ import androidx.core.content.IntentCompat
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.Lifecycle
 import androidx.recyclerview.widget.RecyclerView
 import org.fossify.commons.dialogs.CreateNewFolderDialog
 import org.fossify.commons.dialogs.FilePickerDialog
@@ -126,8 +127,10 @@ import org.fossify.gallery.extensions.getOTGFolderChildrenNames
 import org.fossify.gallery.extensions.getSortedDirectories
 import org.fossify.gallery.extensions.handleExcludedFolderPasswordProtection
 import org.fossify.gallery.extensions.handleMediaManagementPrompt
+import org.fossify.gallery.extensions.hasMediaInSubfolders
 import org.fossify.gallery.extensions.isDirectoryValidForSpace
 import org.fossify.gallery.extensions.isExistingSpaceId
+import org.fossify.gallery.extensions.isFolderAddedToActiveSpace
 import org.fossify.gallery.extensions.isFolderWithoutMediaFiles
 import org.fossify.gallery.extensions.isPathInSpace
 import org.fossify.gallery.extensions.keepEmptiedParentFolders
@@ -291,6 +294,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     // used at "Group direct subfolders" for navigating Up with the back button
     private var mOpenedSubfolders = arrayListOf("")
     private var mShouldRefreshDirsOnStop = false
+    // the grid still shows the folder that was left, so its scroll position does not belong to the current one
+    private var mIsGridBehindNavigation = false
 
     private var mDateFormat = ""
     private var mTimeFormat = ""
@@ -539,18 +544,32 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         super.onNewIntent(intent)
         setIntent(intent)
         val currentSpaceId = config.getActiveSpace()?.id.orEmpty()
-        if (mDisplayedSpaceId == currentSpaceId) {
-            intent.getStringArrayListExtra(SPACE_PARENT_SUBFOLDERS)?.let { parentSubfolders ->
-                intent.removeExtra(SPACE_PARENT_SUBFOLDERS)
-                val valid = validateSubfoldersForSpace(parentSubfolders, config.getActiveSpace())
-                if (binding.mainMenu.isSearchOpen) {
-                    binding.mainMenu.closeSearch()
-                }
-                if (mOpenedSubfolders != valid || mCurrentPathPrefix != valid.last()) {
-                    mOpenedSubfolders = valid
-                    mCurrentPathPrefix = valid.last()
-                    mPendingMainScrollRestore = null
-                    mReloadDirsOnResume = true
+        intent.getStringArrayListExtra(SPACE_PARENT_SUBFOLDERS)?.let { parentSubfolders ->
+            intent.removeExtra(SPACE_PARENT_SUBFOLDERS)
+            val spaceChanged = mDisplayedSpaceId != currentSpaceId
+            if (spaceChanged) {
+                // the media screen can switch spaces in place and already saved the state of the space it left, so it is
+                // not saved again here. The displayed space is synchronized, so onResume does not take it as a space
+                // switch that restores the saved state (nothing is saved when rememberSpaceDirectory is off) and drops
+                // the requested subfolders
+                invalidateDirectoryFetch()
+                mDisplayedSpaceId = currentSpaceId
+            }
+
+            val valid = validateSubfoldersForSpace(parentSubfolders, config.getActiveSpace())
+            if (binding.mainMenu.isSearchOpen) {
+                binding.mainMenu.closeSearch()
+            }
+            if (spaceChanged || mOpenedSubfolders != valid || mCurrentPathPrefix != valid.last()) {
+                mOpenedSubfolders = valid
+                mCurrentPathPrefix = valid.last()
+                mPendingMainScrollRestore = null
+                mReloadDirsOnResume = true
+                if (spaceChanged) {
+                    // nothing from the previous space may be shown or captured as the scroll position of this one
+                    mDirs = ArrayList()
+                    mDirsIgnoringSearch = ArrayList()
+                    binding.directoriesGrid.adapter = null
                 }
             }
         }
@@ -736,7 +755,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             outState.putString(SAVED_ORIGINAL_ACTIVE_SPACE_ID, it)
         }
         val scrollToSave = mPendingMainScrollRestore ?: if (!mReloadDirsOnResume) {
-            binding.directoriesGrid.captureScrollPosition()
+            currentMainScrollPosition()
         } else {
             null
         }
@@ -782,6 +801,13 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             updatePickedSourcePathsFromIntent(resultData)
         }
         val pathToOpen = resultData.getStringExtra(DIRECTORY_PATH).orEmpty()
+        // the media screen can switch spaces in place, the returned folder belongs to the space active now
+        val targetSpaceId = config.getActiveSpace()?.id.orEmpty()
+        if (mDisplayedSpaceId != targetSpaceId) {
+            showSubfolderOfSpace(targetSpaceId, pathToOpen)
+            return
+        }
+
         if (pathToOpen.isNotEmpty() && config.getSpaceGroupDirectSubfolders()) {
             if (!mCurrentPathPrefix.equals(pathToOpen, ignoreCase = true)) {
                 mCurrentPathPrefix = pathToOpen
@@ -793,6 +819,38 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 setupAdapter(mDirs, forceRecreate = true)
             }
         }
+    }
+
+    // only prepares the state, onResume runs right after the result and loads the folders of the new space
+    private fun showSubfolderOfSpace(spaceId: String, pathToOpen: String) {
+        if (binding.mainMenu.isSearchOpen) {
+            binding.mainMenu.closeSearch()
+        }
+        invalidateDirectoryFetch()
+
+        mDisplayedSpaceId = spaceId
+        val savedSubfolders = if (config.rememberSpaceDirectory) {
+            config.getSpaceBrowsingState(spaceId)?.openedSubfolders.orEmpty()
+        } else {
+            emptyList()
+        }
+        mOpenedSubfolders = validateSubfoldersForSpace(savedSubfolders, config.getActiveSpace())
+        if (
+            pathToOpen.isNotEmpty() &&
+            config.getSpaceGroupDirectSubfolders() &&
+            !mOpenedSubfolders.last().equals(pathToOpen, ignoreCase = true)
+        ) {
+            mOpenedSubfolders.add(pathToOpen)
+        }
+        mCurrentPathPrefix = mOpenedSubfolders.last()
+
+        // nothing from the previous space may be shown or captured as the scroll position of this one
+        mDirs = ArrayList()
+        mDirsIgnoringSearch = ArrayList()
+        binding.directoriesGrid.adapter = null
+        mPendingMainScrollRestore = null
+        mReloadDirsOnResume = true
+        saveMainActivityBrowsingState(mainScrollPosition = null)
     }
 
     private fun handlePickMediaResult(resultData: Intent) {
@@ -1242,6 +1300,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 }
                 mCurrentPathPrefix = mOpenedSubfolders.last()
                 mShouldRefreshDirsOnStop = true
+                mIsGridBehindNavigation = true
                 itemClicked(currentPath)
             } else {
                 refreshMenuItems()
@@ -1665,6 +1724,25 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
     }
 
+    // the folders created from the app are tracked to keep them listed while they are empty, that has to end once
+    // they are deleted, together with the ones inside them
+    private fun forgetDeletedCreatedFolders(deletedPaths: Collection<String>) {
+        if (deletedPaths.isEmpty()) {
+            return
+        }
+
+        val isDeleted = { path: String ->
+            deletedPaths.any { path.equals(it, true) || path.startsWith("${it.trimEnd('/')}/", true) }
+        }
+
+        val tempFolderPath = config.tempFolderPath
+        if (tempFolderPath.isNotEmpty() && isDeleted(tempFolderPath)) {
+            config.tempFolderPath = ""
+        }
+
+        config.removeAppCreatedFolders(config.appCreatedFolders.filter(isDeleted))
+    }
+
     private fun deleteFilteredFileDirItems(
         fileDirItems: ArrayList<FileDirItem>,
         folders: ArrayList<File>,
@@ -1705,6 +1783,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
                 // a parent that was only listed through its subfolders has to stay once all of them are gone
                 keepEmptiedParentFolders(deletedFolderPaths)
+                forgetDeletedCreatedFolders(deletedFolderPaths)
 
                 if (!removeFolders && !useRecycleBin) {
                     fileDirItems
@@ -2498,7 +2577,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                         getProperFileSize = getProperFileSize,
                         noMediaFolders = noMediaFolders
                     )
-                } else if (shouldKeepEmptyDirectory(directory, curMedia, tempFolderPath, createdFolders)) {
+                } else if (shouldKeepEmptyDirectory(directory, dirs, curMedia, tempFolderPath, createdFolders)) {
                     // the folder has no media files, but it has to stay in the list
                     directory.copy(
                         tmb = "",
@@ -2724,6 +2803,10 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             return
         }
 
+        if (activeSpace != null && !mIsThirdPartyIntent) {
+            listEmptySpaceFoldersAfterCleanup(dirs, fetchIdentity.generation)
+        }
+
         fallbackFromEmptySubfolderIfNeeded(dirs, activeSpace, fetchIdentity.generation)
 
         if (activeSpace == null && dirs.size > 50) {
@@ -2756,6 +2839,23 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             }
 
             mDirs = ArrayList(dirs)
+        }
+    }
+
+    // a stale cached subfolder hides an empty folder of the space, so look again once the list has been validated
+    private fun listEmptySpaceFoldersAfterCleanup(dirs: ArrayList<Directory>, fetchGeneration: Long) {
+        val updatedDirs = addTempFolderIfNeeded(dirs, respectActiveSpace = true)
+        if (updatedDirs.size == dirs.size) {
+            return
+        }
+
+        dirs.addAll(0, updatedDirs.take(updatedDirs.size - dirs.size))
+        val dirsToShow = ArrayList(dirs)
+        runOnUiThread {
+            if (isCurrentDirectoryFetch(fetchGeneration)) {
+                checkPlaceholderVisibility(dirsToShow)
+                setupAdapter(dirsToShow, fetchGeneration = fetchGeneration)
+            }
         }
     }
 
@@ -2832,7 +2932,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     }
 
     private fun currentMainScrollPosition(): ScrollPositionState? {
-        return mPendingMainScrollRestore ?: binding.directoriesGrid.captureScrollPosition()
+        return mPendingMainScrollRestore
+            ?: if (mIsGridBehindNavigation) null else binding.directoriesGrid.captureScrollPosition()
     }
 
     private fun restoreSubfolderState() {
@@ -2863,6 +2964,46 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             putScrollPositionExtra(config.lastDirectoryScrollPosition)
             handleMediaIntent(this)
         }
+    }
+
+    // the folder grid with the loose media is only there to browse subfolders, and it uses the bigger folder tiles.
+    // Once the last subfolder is gone (deleted, moved) the folder is a regular one again, so it is opened in the
+    // regular media view, the same one that is used for any folder without subfolders
+    private fun openMediaViewIfWithoutSubfolders(dirs: ArrayList<Directory>, fetchGeneration: Long) {
+        val path = mCurrentPathPrefix
+        if (
+            path.isEmpty() ||
+            !isCurrentDirectoryFetch(fetchGeneration) ||
+            mIsThirdPartyIntent ||
+            binding.mainMenu.isSearchOpen ||
+            isFinishing ||
+            isDestroyed ||
+            !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) ||
+            !shouldShowFolderMediaLoose(path)
+        ) {
+            return
+        }
+
+        // a folder that is not listed itself is handled by the fallback to the parent folder
+        if (dirs.none { it.path.equals(path, true) } || dirs.any { it.path.startsWith("$path/", true) }) {
+            return
+        }
+
+        if (mOpenedSubfolders.size > 1) {
+            mOpenedSubfolders.removeAt(mOpenedSubfolders.lastIndex)
+            mCurrentPathPrefix = mOpenedSubfolders.last()
+        } else {
+            mOpenedSubfolders = arrayListOf("")
+            mCurrentPathPrefix = ""
+        }
+        // only the navigation state goes back to the parent, the adapter is left alone on purpose: repainting it now
+        // would flash the parent folder list before the media view opens on top. It is repainted once this screen is
+        // fully covered, so it is already the parent folder list when coming back
+        mPendingMainScrollRestore = null
+        mShouldRefreshDirsOnStop = true
+        mIsGridBehindNavigation = true
+        saveMainActivityBrowsingState()
+        itemClicked(path)
     }
 
     private fun fallbackFromEmptySubfolderIfNeeded(
@@ -2908,6 +3049,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 saveMainActivityBrowsingState()
                 setupAdapter(dirs, fetchGeneration = fetchGeneration)
             }
+
+            openMediaViewIfWithoutSubfolders(dirs, fetchGeneration)
         }
     }
 
@@ -3213,6 +3356,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
                     mDirsIgnoringSearch = dirs
                     binding.directoriesGrid.adapter = this
+                    mIsGridBehindNavigation = false
                     setupScrollDirection()
                     restoreMainScrollIfPending(textToSearch)
 
@@ -3254,6 +3398,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                     if (mIsPickSourceIntent) {
                         updatePickedSourcePaths(mPickedSourcePaths)
                     }
+                    mIsGridBehindNavigation = false
                 }
                 restoreMainScrollIfPending(textToSearch)
             }
@@ -3285,6 +3430,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
     private fun shouldKeepEmptyDirectory(
         directory: Directory,
+        dirs: List<Directory>,
         curMedia: List<Medium>,
         tempFolderPath: String,
         createdFolders: Set<String>
@@ -3303,7 +3449,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
 
         // the files can be missing because of the active space or media filters, that does not make the folder empty
-        if (!config.keepEmptyFolders || curMedia.isNotEmpty() || config.filterMedia == 0) {
+        val keepsEmptyFolder = config.keepEmptyFolders || isFolderAddedToActiveSpace(path)
+        if (!keepsEmptyFolder || curMedia.isNotEmpty() || config.filterMedia == 0) {
             return false
         }
 
@@ -3313,7 +3460,25 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
         // if the folder cannot be listed, trust the media types it had the last time
         val hadMediaOfShownTypes = directory.types == 0 || directory.types and config.filterMedia != 0
-        return isFolderWithoutMediaFiles(path, fallback = hadMediaOfShownTypes)
+        if (!isFolderWithoutMediaFiles(path, fallback = hadMediaOfShownTypes)) {
+            return false
+        }
+
+        // without grouping, a folder with media only in its subfolders is not listed as an empty folder of its own
+        if (config.keepEmptyFolders || config.getSpaceGroupDirectSubfolders(config.getActiveSpace())) {
+            return true
+        }
+
+        val subfolderMedia = hasMediaInSubfolders(path, config.shouldShowHidden)
+        if (subfolderMedia == null && isPathOnOTG(path)) {
+            // an unknown OTG subtree is not taken as empty, same as in fresh discovery
+            return false
+        }
+
+        // if a non-OTG subtree cannot be read, only the media known from the listed folders can be taken into account
+        val hasSubfolderMedia = subfolderMedia
+            ?: dirs.any { it.mediaCnt > 0 && it.path.startsWith("$path/", true) }
+        return !hasSubfolderMedia
     }
 
     private fun checkInvalidDirectories(

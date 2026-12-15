@@ -671,16 +671,39 @@ fun Context.isAppCreatedFolder(path: String): Boolean {
 }
 
 /**
+ * A folder that was added by hand to the active space. Only the folders saved in the space count, the ones inside
+ * an added folder are part of it and follow the regular rules.
+ */
+fun Context.isFolderAddedToActiveSpace(path: String): Boolean {
+    val space = config.getActiveSpace() ?: return false
+    val normalizedPath = path.normalizeSpacePath()
+    if (normalizedPath.isEmpty() || space.folders.isEmpty()) {
+        return false
+    }
+
+    if (space.folders.any { it.normalizeSpacePath().equals(normalizedPath, true) }) {
+        return true
+    }
+
+    val distinctPath = normalizedPath.getDistinctPath()
+    return space.folders.any { it.normalizeSpacePath().getDistinctPath() == distinctPath }
+}
+
+/**
  * Folders that have to stay in the folder list even though they have no media files at the moment:
  * the folder created in this session, the folders created from the app which are still empty,
- * and every folder that was already shown if the user wants to keep empty folders.
+ * the folders added by hand to the active space, and every folder that was already shown if the user wants to keep
+ * empty folders.
  */
 fun Context.shouldKeepFolderWithoutMedia(path: String): Boolean {
     if (path == RECYCLE_BIN || path == FAVORITES) {
         return false
     }
 
-    return config.keepEmptyFolders || path == config.tempFolderPath || isAppCreatedFolder(path)
+    return config.keepEmptyFolders
+        || path == config.tempFolderPath
+        || isAppCreatedFolder(path)
+        || isFolderAddedToActiveSpace(path)
 }
 
 /**
@@ -709,9 +732,17 @@ fun Context.addTempFolderIfNeeded(
     respectActiveSpace: Boolean = false,
     includeCreatedFolders: Boolean = true
 ): ArrayList<Directory> {
-    val tempFolderPath = config.tempFolderPath
+    var tempFolderPath = config.tempFolderPath
     val activeSpace = if (respectActiveSpace) config.getActiveSpace() else null
     val emptyFolderPaths = LinkedHashSet<String>()
+
+    // a folder that was deleted is not a folder created in this session anymore. An empty folder that cannot be
+    // listed is assumed to still be empty, so without this check it would be listed again as a folder without media
+    if (tempFolderPath.isNotEmpty() && !getDoesFilePathExist(tempFolderPath, config.OTGPath)) {
+        config.tempFolderPath = ""
+        tempFolderPath = ""
+    }
+
     if (tempFolderPath.isNotEmpty() && isFolderWithoutMediaFiles(tempFolderPath, fallback = true)) {
         emptyFolderPaths.add(tempFolderPath)
     }
@@ -763,6 +794,14 @@ fun Context.addTempFolderIfNeeded(
         }
     }
 
+    if (includeCreatedFolders && activeSpace != null) {
+        getEmptyFoldersAddedToSpace(activeSpace, dirs).forEach { path ->
+            if (emptyFolderPaths.none { it.equals(path, true) }) {
+                emptyFolderPaths.add(path)
+            }
+        }
+    }
+
     val newFolders = emptyFolderPaths.filter { path ->
         (activeSpace == null || path.isPathInSpace(activeSpace)) && dirs.none { it.path.equals(path, true) }
     }
@@ -795,6 +834,101 @@ fun Context.addTempFolderIfNeeded(
     } else {
         dirs
     }
+}
+
+/**
+ * The folders added by hand to the space that have no media at all, nothing else would list them. A folder that only
+ * has media in its subfolders is not one of them, it is listed as the group of those subfolders.
+ */
+private fun Context.getEmptyFoldersAddedToSpace(space: Space, dirs: List<Directory>): List<String> {
+    if (config.filterMedia == 0) {
+        return emptyList()
+    }
+
+    val otgPath = config.OTGPath
+    val candidates = space.folders
+        .map { it.normalizeSpacePath() }
+        .distinctBy { it.lowercase() }
+        .filter { path ->
+            path.isNotEmpty()
+                && dirs.none { it.path.equals(path, true) || it.path.startsWith("$path/", true) }
+                && getDoesFilePathExist(path, otgPath)
+        }
+
+    if (candidates.isEmpty()) {
+        return emptyList()
+    }
+
+    val storageRoots = getStorageRoots(this)
+    val shouldShowHidden = config.shouldShowHidden
+    val excludedPaths = if (config.temporarilyShowExcluded) HashSet() else config.excludedFolders
+    val includedPaths = config.includedFolders
+    val folderNoMediaStatuses = HashMap<String, Boolean>()
+    getNoMediaFoldersSync().forEach { folder ->
+        folderNoMediaStatuses["$folder/$NOMEDIA"] = true
+    }
+
+    return candidates.filter { path ->
+        !isProtectedSystemPath(path, storageRoots, this)
+            && path.shouldFolderBeVisible(
+                excludedPaths = excludedPaths,
+                includedPaths = includedPaths,
+                showHidden = shouldShowHidden,
+                folderNoMediaStatuses = folderNoMediaStatuses
+            ) { noMediaPath, hasNoMedia ->
+                folderNoMediaStatuses[noMediaPath] = hasNoMedia
+            }
+            // when the folder cannot be listed it is not known to be empty, so it is left out
+            && isFolderWithoutMediaFiles(path, fallback = false)
+            // an unknown subtree is not taken as empty
+            && hasMediaInSubfolders(path, shouldShowHidden) == false
+    }
+}
+
+// returns null when the subtree cannot be read, so it is unknown whether there is media in it
+fun Context.hasMediaInSubfolders(path: String, showHidden: Boolean): Boolean? {
+    if (isPathOnOTG(path)) {
+        return hasMediaInOTGSubfolders(path, showHidden)
+    }
+
+    if (isRPlus() && !isExternalStorageManager()) {
+        return null
+    }
+
+    val root = File(path)
+    return root.walkTopDown()
+        .onEnter { it == root || showHidden || !it.name.startsWith('.') }
+        .any { file ->
+            file.isFile
+                && !file.name.startsWith(".trashed-", ignoreCase = true)
+                && (showHidden || !file.name.startsWith('.'))
+                && file.name.isMediaFile()
+        }
+}
+
+private fun Context.hasMediaInOTGSubfolders(path: String, showHidden: Boolean): Boolean? {
+    val pending = getDocumentFile(path)?.let { mutableListOf(it) } ?: return null
+    while (pending.isNotEmpty()) {
+        val folder = pending.removeAt(pending.lastIndex)
+        if (!folder.canRead()) {
+            return null
+        }
+
+        for (child in folder.listFiles()) {
+            val name = child.name ?: return null
+            if (!showHidden && name.startsWith('.')) {
+                continue
+            }
+
+            if (child.isDirectory) {
+                pending.add(child)
+            } else if (!name.startsWith(".trashed-", ignoreCase = true) && name.isMediaFile()) {
+                return true
+            }
+        }
+    }
+
+    return false
 }
 
 /**

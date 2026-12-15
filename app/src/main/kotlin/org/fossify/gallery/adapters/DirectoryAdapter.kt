@@ -688,11 +688,10 @@ class DirectoryAdapter(
         }
     }
 
+    // the temp folder is an empty folder created by the user, it can be added like any other. If it ends up being
+    // deleted on exit, removeDeletedFoldersFromSpaces takes it out of the spaces again
     private fun getAddableSelectedPaths(selectedPaths: Collection<String>): List<String> {
-        val tempFolderPath = config.tempFolderPath
-        return selectedPaths.filter {
-            it != FAVORITES && it != RECYCLE_BIN && (tempFolderPath.isEmpty() || it != tempFolderPath)
-        }
+        return selectedPaths.filter { it != FAVORITES && it != RECYCLE_BIN }
     }
 
     private fun addSelectedFoldersToSpace() {
