@@ -1626,7 +1626,31 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         CreateNewFolderDialog(this, mPath) {
             config.tempFolderPath = it
             config.addAppCreatedFolder(it)
+            openSubfoldersViewForNewFolder(it)
         }
+    }
+
+    // this screen only lists media, so the folder that was just created would stay out of sight until leaving and
+    // entering again. While grouping direct subfolders, the folder view is the one that lists it, so go there
+    private fun openSubfoldersViewForNewFolder(newFolderPath: String) {
+        val spaceId = if (mRespectActiveSpace) mDisplayedSpaceId else ""
+        val isHiddenFolder = newFolderPath.getFilenameFromPath().startsWith('.') && !config.shouldShowHidden
+        if (
+            mShowAll
+            || isTaskRoot
+            || isHiddenFolder
+            || mIsPickSourceMode
+            || isThirdPartyPickIntent()
+            || config.getFolderIncludeSubfolders(mPath)
+            || !config.getSpaceGroupDirectSubfolders(spaceId)
+        ) {
+            return
+        }
+
+        clearLastOpenedDirectoryIfNeeded()
+        val resultIntent = Intent().putExtra(DIRECTORY_PATH, mPath)
+        setResult(RESULT_OPEN_SUBFOLDERS, resultIntent)
+        finish()
     }
 
     private fun tryToggleTemporarilyShowHidden() {

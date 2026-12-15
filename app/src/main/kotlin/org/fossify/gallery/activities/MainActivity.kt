@@ -20,6 +20,7 @@ import androidx.core.content.IntentCompat
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.Lifecycle
 import androidx.recyclerview.widget.RecyclerView
 import org.fossify.commons.dialogs.CreateNewFolderDialog
 import org.fossify.commons.dialogs.FilePickerDialog
@@ -2866,6 +2867,45 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
     }
 
+    // the folder grid with the loose media is only there to browse subfolders, and it uses the bigger folder tiles.
+    // Once the last subfolder is gone (deleted, moved) the folder is a regular one again, so it is opened in the
+    // regular media view, the same one that is used for any folder without subfolders
+    private fun openMediaViewIfWithoutSubfolders(dirs: ArrayList<Directory>, fetchGeneration: Long) {
+        val path = mCurrentPathPrefix
+        if (
+            path.isEmpty() ||
+            !isCurrentDirectoryFetch(fetchGeneration) ||
+            mIsThirdPartyIntent ||
+            binding.mainMenu.isSearchOpen ||
+            isFinishing ||
+            isDestroyed ||
+            !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) ||
+            !shouldShowFolderMediaLoose(path)
+        ) {
+            return
+        }
+
+        // a folder that is not listed itself is handled by the fallback to the parent folder
+        if (dirs.none { it.path.equals(path, true) } || dirs.any { it.path.startsWith("$path/", true) }) {
+            return
+        }
+
+        if (mOpenedSubfolders.size > 1) {
+            mOpenedSubfolders.removeAt(mOpenedSubfolders.lastIndex)
+            mCurrentPathPrefix = mOpenedSubfolders.last()
+        } else {
+            mOpenedSubfolders = arrayListOf("")
+            mCurrentPathPrefix = ""
+        }
+        // only the navigation state goes back to the parent, the adapter is left alone on purpose: repainting it now
+        // would flash the parent folder list before the media view opens on top. It is repainted once this screen is
+        // fully covered, so it is already the parent folder list when coming back
+        mPendingMainScrollRestore = null
+        mShouldRefreshDirsOnStop = true
+        saveMainActivityBrowsingState()
+        itemClicked(path)
+    }
+
     private fun fallbackFromEmptySubfolderIfNeeded(
         dirs: ArrayList<Directory>,
         activeSpace: Space?,
@@ -2909,6 +2949,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 saveMainActivityBrowsingState()
                 setupAdapter(dirs, fetchGeneration = fetchGeneration)
             }
+
+            openMediaViewIfWithoutSubfolders(dirs, fetchGeneration)
         }
     }
 
