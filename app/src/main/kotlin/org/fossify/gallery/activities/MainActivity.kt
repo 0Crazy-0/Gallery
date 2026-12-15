@@ -294,6 +294,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     // used at "Group direct subfolders" for navigating Up with the back button
     private var mOpenedSubfolders = arrayListOf("")
     private var mShouldRefreshDirsOnStop = false
+    // the grid still shows the folder that was left, so its scroll position does not belong to the current one
+    private var mIsGridBehindNavigation = false
 
     private var mDateFormat = ""
     private var mTimeFormat = ""
@@ -739,7 +741,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             outState.putString(SAVED_ORIGINAL_ACTIVE_SPACE_ID, it)
         }
         val scrollToSave = mPendingMainScrollRestore ?: if (!mReloadDirsOnResume) {
-            binding.directoriesGrid.captureScrollPosition()
+            currentMainScrollPosition()
         } else {
             null
         }
@@ -1284,6 +1286,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 }
                 mCurrentPathPrefix = mOpenedSubfolders.last()
                 mShouldRefreshDirsOnStop = true
+                mIsGridBehindNavigation = true
                 itemClicked(currentPath)
             } else {
                 refreshMenuItems()
@@ -2915,7 +2918,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     }
 
     private fun currentMainScrollPosition(): ScrollPositionState? {
-        return mPendingMainScrollRestore ?: binding.directoriesGrid.captureScrollPosition()
+        return mPendingMainScrollRestore
+            ?: if (mIsGridBehindNavigation) null else binding.directoriesGrid.captureScrollPosition()
     }
 
     private fun restoreSubfolderState() {
@@ -2983,6 +2987,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         // fully covered, so it is already the parent folder list when coming back
         mPendingMainScrollRestore = null
         mShouldRefreshDirsOnStop = true
+        mIsGridBehindNavigation = true
         saveMainActivityBrowsingState()
         itemClicked(path)
     }
@@ -3337,6 +3342,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
                     mDirsIgnoringSearch = dirs
                     binding.directoriesGrid.adapter = this
+                    mIsGridBehindNavigation = false
                     setupScrollDirection()
                     restoreMainScrollIfPending(textToSearch)
 
@@ -3378,6 +3384,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                     if (mIsPickSourceIntent) {
                         updatePickedSourcePaths(mPickedSourcePaths)
                     }
+                    mIsGridBehindNavigation = false
                 }
                 restoreMainScrollIfPending(textToSearch)
             }
