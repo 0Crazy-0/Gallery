@@ -232,6 +232,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         private const val SAVED_PENDING_MAIN_SCROLL_POSITION = "saved_pending_main_scroll_position"
         private const val SAVED_PENDING_MAIN_SCROLL_OFFSET = "saved_pending_main_scroll_offset"
         private const val SAVED_ORIGINAL_ACTIVE_SPACE_ID = "saved_original_active_space_id"
+        private const val SAVED_MEDIA_LAUNCHED_IN_SHOW_ALL = "saved_media_launched_in_show_all"
+        private const val SAVED_MEDIA_LAUNCH_SPACE_ID = "saved_media_launch_space_id"
         private const val SAVED_OWNS_PICK_DESTINATION_RECOVERY_STATE = "saved_owns_pick_destination_recovery_state"
     }
 
@@ -269,6 +271,11 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     private var mIsCopyOperation = false
     private var mOriginalActiveSpaceId: String? = null
     private var mOwnsPickDestinationRecoveryState = false
+
+    // "Show all folders content" and the active space at the moment the media screen was opened. A canceled result only
+    // means "backed out of the show all view" while the space is still the same, switching spaces also returns canceled
+    private var mMediaLaunchedInShowAll = false
+    private var mMediaLaunchSpaceId = ""
 
     // the destination picker (copy or move) and the media picker (fill an empty folder) are both launched from inside the app
     // and share the look, the spaces handling and the restoring of the originally active space
@@ -317,7 +324,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             }
         } else if (result.resultCode == RESULT_OK && result.data != null) {
             handlePickMediaResult(result.data!!)
-        } else if (result.resultCode == RESULT_CANCELED && config.showAll) {
+        } else if (result.resultCode == RESULT_CANCELED && shouldFinishOnCanceledMedia()) {
             finish()
         }
     }
@@ -329,7 +336,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         } else if (result.resultCode == RESULT_OK) {
             setResult(RESULT_OK)
             finish()
-        } else if (result.resultCode == RESULT_CANCELED && config.showAll) {
+        } else if (result.resultCode == RESULT_CANCELED && shouldFinishOnCanceledMedia()) {
             finish()
         }
     }
@@ -427,6 +434,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             mDisplayedSpaceId = savedInstanceState.getString(SAVED_DISPLAYED_SPACE_ID)
                 ?: config.getActiveSpace()?.id.orEmpty()
             mReloadDirsOnResume = savedInstanceState.getBoolean(SAVED_RELOAD_DIRS_ON_RESUME, false)
+            mMediaLaunchedInShowAll = savedInstanceState.getBoolean(SAVED_MEDIA_LAUNCHED_IN_SHOW_ALL, false)
+            mMediaLaunchSpaceId = savedInstanceState.getString(SAVED_MEDIA_LAUNCH_SPACE_ID).orEmpty()
             if (mIsPickSourceIntent) {
                 savedInstanceState.getStringArrayList(SAVED_PICKED_SOURCE_PATHS)?.let { paths ->
                     mPickedSourcePaths.clear()
@@ -747,6 +756,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         outState.putBoolean(SAVED_WAS_DEFAULT_FOLDER_CHECKED, mWasDefaultFolderChecked)
         outState.putString(SAVED_DISPLAYED_SPACE_ID, mDisplayedSpaceId)
         outState.putBoolean(SAVED_RELOAD_DIRS_ON_RESUME, mReloadDirsOnResume)
+        outState.putBoolean(SAVED_MEDIA_LAUNCHED_IN_SHOW_ALL, mMediaLaunchedInShowAll)
+        outState.putString(SAVED_MEDIA_LAUNCH_SPACE_ID, mMediaLaunchSpaceId)
         outState.putBoolean(SAVED_OWNS_PICK_DESTINATION_RECOVERY_STATE, mOwnsPickDestinationRecoveryState)
         if (mIsPickSourceIntent) {
             outState.putStringArrayList(SAVED_PICKED_SOURCE_PATHS, ArrayList(mPickedSourcePaths))
@@ -1279,6 +1290,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         config.showAll = true
         Intent(this, MediaActivity::class.java).apply {
             putExtra(DIRECTORY, "")
+            putExtra(SHOW_ALL, true)
 
             if (mIsThirdPartyIntent) {
                 handleMediaIntent(this)
@@ -2319,6 +2331,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
     private fun handleMediaIntent(intent: Intent, options: ActivityOptionsCompat? = null) {
         hideKeyboard()
+        mMediaLaunchedInShowAll = config.showAll
+        mMediaLaunchSpaceId = config.activeSpaceId
         intent.apply {
             putExtra(RESPECT_ACTIVE_SPACE, true)
             putStringArrayListExtra(SPACE_PARENT_SUBFOLDERS, ArrayList(mOpenedSubfolders))
@@ -3951,6 +3965,13 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
     }
 
+    private fun shouldFinishOnCanceledMedia(): Boolean {
+        return mMediaLaunchedInShowAll
+            && !mIsInPickMode
+            && config.activeSpaceId == mMediaLaunchSpaceId
+            && config.showAll
+    }
+
     private fun returnToSpaceRoot(): Boolean {
         if (binding.mainMenu.isSearchOpen) {
             binding.mainMenu.closeSearch()
@@ -3974,6 +3995,15 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
         config.activeSpaceId = spaceId
         mDisplayedSpaceId = spaceId
+
+        if (config.showAll && !mIsInPickMode) {
+            // "Show all folders content" is stored per space, so a space left in it opens in it again.
+            // The grid still shows the previous space, so onPause must not save its scroll and subfolders as this space's
+            mReloadDirsOnResume = true
+            mSpacesDrawerHelper?.refresh()
+            showAllMedia()
+            return true
+        }
 
         var directoryToOpen = ""
         var directoryScrollToOpen: ScrollPositionState? = null
