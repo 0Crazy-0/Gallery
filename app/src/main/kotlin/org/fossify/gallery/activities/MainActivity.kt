@@ -3969,6 +3969,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         return mMediaLaunchedInShowAll
             && !mIsInPickMode
             && config.activeSpaceId == mMediaLaunchSpaceId
+            && config.showAll
     }
 
     private fun returnToSpaceRoot(): Boolean {
