@@ -87,7 +87,6 @@ android {
     flavorDimensions.add("licensing")
     productFlavors {
         register("foss")
-        register("gplay")
     }
 
     splits {
