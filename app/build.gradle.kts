@@ -181,6 +181,10 @@ ksp {
     allWarningsAsErrors = true
 }
 
+composeCompiler {
+    includeComposeMappingFile.set(false)
+}
+
 dependencies {
     implementation(libs.fossify.commons)
     implementation(libs.androidx.activity.compose)
