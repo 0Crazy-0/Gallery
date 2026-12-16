@@ -37,6 +37,7 @@ import org.fossify.commons.models.FileDirItem
 import org.fossify.gallery.BuildConfig
 import org.fossify.gallery.R
 import org.fossify.gallery.activities.MediaActivity
+import org.fossify.gallery.activities.AboutActivity
 import org.fossify.gallery.activities.SettingsActivity
 import org.fossify.gallery.activities.SimpleActivity
 import org.fossify.gallery.activities.VideoPlayerActivity
@@ -147,7 +148,13 @@ fun SimpleActivity.launchAbout() {
         faqItems.removeIf { it.text == R.string.faq_8_text }
     }
 
-    startAboutActivity(R.string.app_name, licenses, BuildConfig.VERSION_NAME, faqItems, true)
+    Intent(applicationContext, AboutActivity::class.java).apply {
+        putExtra(APP_ICON_IDS, getAppIconIDs())
+        putExtra(APP_LAUNCHER_NAME, getAppLauncherName())
+        putExtra(APP_LICENSES, licenses)
+        putExtra(APP_FAQ, faqItems)
+        startActivity(this)
+    }
 }
 
 fun BaseSimpleActivity.handleMediaManagementPrompt(callback: () -> Unit) {
