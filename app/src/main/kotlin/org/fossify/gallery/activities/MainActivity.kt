@@ -1279,6 +1279,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         config.showAll = true
         Intent(this, MediaActivity::class.java).apply {
             putExtra(DIRECTORY, "")
+            putExtra(SHOW_ALL, true)
 
             if (mIsThirdPartyIntent) {
                 handleMediaIntent(this)

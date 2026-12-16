@@ -171,6 +171,10 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     private var mIsPickSourceMode = false
     private var mPickSourceTargetPath = ""
     private var mShowAll = false
+
+    // the screen mode this activity was launched in, kept apart from the saved "Show all folders content" preference of the
+    // space so that opening a folder, e.g. from a folder picker, never turns into the show all view
+    private var mIsShowAllScreen = false
     private var mLoadedInitialPhotos = false
     private var mShowLoadingIndicator = true
     private var mWasFullscreenViewOpen = false
@@ -256,6 +260,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         }
 
         intent.apply {
+            mIsShowAllScreen = getBooleanExtra(SHOW_ALL, false)
             mIsGetImageIntent = getBooleanExtra(GET_IMAGE_INTENT, false)
             mIsGetVideoIntent = getBooleanExtra(GET_VIDEO_INTENT, false)
             mIsGetAnyIntent = getBooleanExtra(GET_ANY_INTENT, false)
@@ -434,7 +439,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
 
     override fun onDestroy() {
         super.onDestroy()
-        if (config.showAll && !isChangingConfigurations) {
+        if (mIsShowAllScreen && !isChangingConfigurations) {
             config.temporarilyShowHidden = false
             config.tempSkipDeleteConfirmation = false
             config.tempSkipRecycleBin = false
@@ -471,7 +476,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             setPickSourceNavigationResult()
             return false
         }
-        if (config.showAll) {
+        if (mIsShowAllScreen) {
             appLockManager.lock()
         } else {
             clearLastOpenedDirectoryIfNeeded()
@@ -1040,6 +1045,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         mParentSubfolders = validSubfolders
         mPath = targetDir
         mShowAll = false
+        mIsShowAllScreen = false
         mWasFullscreenViewOpen = false
         mLastSearchedText = ""
         mPendingScrollRestore = targetScroll
@@ -1158,7 +1164,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             mStoredMarkFavoriteItems = markFavoriteItems
             mStoredThumbnailSpacing = thumbnailSpacing
             mStoredRoundedCorners = fileRoundedCorners
-            mShowAll = showAll && mPath != RECYCLE_BIN
+            mShowAll = mIsShowAllScreen && mPath != RECYCLE_BIN
         }
     }
 
