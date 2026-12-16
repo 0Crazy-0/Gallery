@@ -3976,7 +3976,9 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         mDisplayedSpaceId = spaceId
 
         if (config.showAll && !mIsInPickMode) {
-            // "Show all folders content" is stored per space, so a space left in it opens in it again
+            // "Show all folders content" is stored per space, so a space left in it opens in it again.
+            // The grid still shows the previous space, so onPause must not save its scroll and subfolders as this space's
+            mReloadDirsOnResume = true
             mSpacesDrawerHelper?.refresh()
             showAllMedia()
             return true
