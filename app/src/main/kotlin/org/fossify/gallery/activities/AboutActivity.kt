@@ -128,6 +128,11 @@ class AboutActivity : BaseComposeActivity() {
                         }
                     ) {
                         AboutListItem(
+                            text = stringResource(id = org.fossify.commons.R.string.privacy_policy),
+                            icon = org.fossify.commons.R.drawable.ic_policy_outline_vector,
+                            click = ::onPrivacyPolicyClick
+                        )
+                        AboutListItem(
                             text = stringResource(id = org.fossify.commons.R.string.third_party_licences),
                             icon = org.fossify.commons.R.drawable.ic_article_outline_vector,
                             click = ::onLicenseClick
@@ -185,6 +190,10 @@ class AboutActivity : BaseComposeActivity() {
         launchViewIntent(FORK_GITHUB_URL)
     }
 
+    private fun onPrivacyPolicyClick() {
+        launchViewIntent(PRIVACY_POLICY_URL)
+    }
+
     private fun onLicenseClick() {
         Intent(applicationContext, LicenseActivity::class.java).apply {
             putExtra(APP_ICON_IDS, intent.getIntegerArrayListExtra(APP_ICON_IDS) ?: arrayListOf<Int>())
@@ -214,6 +223,7 @@ class AboutActivity : BaseComposeActivity() {
 
     companion object {
         private const val FORK_GITHUB_URL = "https://github.com/0Crazy-0/Gallery"
+        private const val PRIVACY_POLICY_URL = "https://github.com/0Crazy-0/Gallery/blob/main/PRIVACY.md"
         private const val EASTER_EGG_TIME_LIMIT = 3000L
         private const val EASTER_EGG_REQUIRED_CLICKS = 3
     }
