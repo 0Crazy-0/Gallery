@@ -977,8 +977,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
 
     private fun switchToSpace(spaceId: String): Boolean {
         if (isPickMediaMode()) {
-            // leaves "Show all folders content" in the space being left, the target space keeps its own state
-            config.showAll = false
+            // "Show all folders content" is stored per space, so neither the space being left nor the target one is reset
             config.activeSpaceId = spaceId
             hideKeyboard()
             if (mIsPickSourceMode) {
