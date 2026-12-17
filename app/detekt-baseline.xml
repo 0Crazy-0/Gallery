@@ -230,7 +230,7 @@
     <ID>MaxLineLength:Config.kt:Config$fun getLastVideoPosition</ID>
     <ID>MaxLineLength:Config.kt:Config$normalized.startsWith("$oldNormalized/", true) -> newNormalized + normalized.substring(oldNormalized.length)</ID>
     <ID>MaxLineLength:Config.kt:Config$set(allowRotatingWithGestures) = prefs.edit().putBoolean(ALLOW_ROTATING_WITH_GESTURES, allowRotatingWithGestures).apply()</ID>
-    <ID>MaxLineLength:Config.kt:Config$set(avoidShowingAllFilesPrompt) = prefs.edit().putBoolean(AVOID_SHOWING_ALL_FILES_PROMPT, avoidShowingAllFilesPrompt).apply()</ID>
+    <ID>MaxLineLength:Config.kt:Config$set(avoidShowingAllFilesPrompt) = prefs.edit { putBoolean(AVOID_SHOWING_ALL_FILES_PROMPT, avoidShowingAllFilesPrompt) }</ID>
     <ID>MaxLineLength:Config.kt:Config$set(deleteNewEmptyFoldersOnExit) = prefs.edit().putBoolean(DELETE_NEW_EMPTY_FOLDERS_ON_EXIT, deleteNewEmptyFoldersOnExit).apply()</ID>
     <ID>MaxLineLength:Config.kt:Config$set(excludedFolders) = prefs.edit().remove(EXCLUDED_FOLDERS).putStringSet(EXCLUDED_FOLDERS, excludedFolders).apply()</ID>
     <ID>MaxLineLength:Config.kt:Config$set(includedFolders) = prefs.edit().remove(INCLUDED_FOLDERS).putStringSet(INCLUDED_FOLDERS, includedFolders).apply()</ID>
