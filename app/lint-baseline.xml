@@ -139,7 +139,7 @@
         errorLine1="androidx-activity-compose = &quot;1.12.4&quot;"
         errorLine2="                            ~~~~~~~~">
         <location
-            file="$HOME/Documents/dev/Gallery/gradle/libs.versions.toml"
+            file="../gradle/libs.versions.toml"
             line="10"
             column="29"/>
     </issue>
@@ -150,7 +150,7 @@
         errorLine1="androidx-compose = &quot;1.7.6&quot;"
         errorLine2="                   ~~~~~~~">
         <location
-            file="$HOME/Documents/dev/Gallery/gradle/libs.versions.toml"
+            file="../gradle/libs.versions.toml"
             line="11"
             column="20"/>
     </issue>
@@ -161,7 +161,7 @@
         errorLine1="androidx-compose = &quot;1.7.6&quot;"
         errorLine2="                   ~~~~~~~">
         <location
-            file="$HOME/Documents/dev/Gallery/gradle/libs.versions.toml"
+            file="../gradle/libs.versions.toml"
             line="11"
             column="20"/>
     </issue>
@@ -172,7 +172,7 @@
         errorLine1="androidx-compose-material3 = &quot;1.4.0&quot;"
         errorLine2="                             ~~~~~~~">
         <location
-            file="$HOME/Documents/dev/Gallery/gradle/libs.versions.toml"
+            file="../gradle/libs.versions.toml"
             line="12"
             column="30"/>
     </issue>
@@ -183,7 +183,7 @@
         errorLine1="androidx-lifecycle = &quot;2.10.0&quot;"
         errorLine2="                     ~~~~~~~~">
         <location
-            file="$HOME/Documents/dev/Gallery/gradle/libs.versions.toml"
+            file="../gradle/libs.versions.toml"
             line="13"
             column="22"/>
     </issue>
@@ -194,7 +194,7 @@
         errorLine1="androidx-constraintlayout = &quot;2.2.1&quot;"
         errorLine2="                            ~~~~~~~">
         <location
-            file="$HOME/Documents/dev/Gallery/gradle/libs.versions.toml"
+            file="../gradle/libs.versions.toml"
             line="16"
             column="29"/>
     </issue>
@@ -205,7 +205,7 @@
         errorLine1="media3Exoplayer = &quot;1.10.1&quot;"
         errorLine2="                  ~~~~~~~~">
         <location
-            file="$HOME/Documents/dev/Gallery/gradle/libs.versions.toml"
+            file="../gradle/libs.versions.toml"
             line="37"
             column="19"/>
     </issue>
@@ -227,7 +227,7 @@
         errorLine1="kotlin = &quot;2.3.10&quot;"
         errorLine2="         ~~~~~~~~">
         <location
-            file="$HOME/Documents/dev/Gallery/gradle/libs.versions.toml"
+            file="../gradle/libs.versions.toml"
             line="3"
             column="10"/>
     </issue>
@@ -238,7 +238,7 @@
         errorLine1="androidGifDrawable = &quot;1.2.31&quot;"
         errorLine2="                     ~~~~~~~~">
         <location
-            file="$HOME/Documents/dev/Gallery/gradle/libs.versions.toml"
+            file="../gradle/libs.versions.toml"
             line="27"
             column="22"/>
     </issue>
@@ -249,7 +249,7 @@
         errorLine1="glideCompiler = &quot;5.0.7&quot;"
         errorLine2="                ~~~~~~~">
         <location
-            file="$HOME/Documents/dev/Gallery/gradle/libs.versions.toml"
+            file="../gradle/libs.versions.toml"
             line="30"
             column="17"/>
     </issue>
@@ -260,7 +260,7 @@
         errorLine1="glideCompiler = &quot;5.0.7&quot;"
         errorLine2="                ~~~~~~~">
         <location
-            file="$HOME/Documents/dev/Gallery/gradle/libs.versions.toml"
+            file="../gradle/libs.versions.toml"
             line="30"
             column="17"/>
     </issue>
@@ -271,7 +271,7 @@
         errorLine1="zjupureWebpdecoder = &quot;2.7.4.16.0&quot;"
         errorLine2="                     ~~~~~~~~~~~~">
         <location
-            file="$HOME/Documents/dev/Gallery/gradle/libs.versions.toml"
+            file="../gradle/libs.versions.toml"
             line="31"
             column="22"/>
     </issue>
@@ -282,7 +282,7 @@
         errorLine1="okhttp = &quot;5.3.2&quot;"
         errorLine2="         ~~~~~~~">
         <location
-            file="$HOME/Documents/dev/Gallery/gradle/libs.versions.toml"
+            file="../gradle/libs.versions.toml"
             line="38"
             column="10"/>
     </issue>
@@ -293,7 +293,7 @@
         errorLine1="okio = &quot;3.17.0&quot;"
         errorLine2="       ~~~~~~~~">
         <location
-            file="$HOME/Documents/dev/Gallery/gradle/libs.versions.toml"
+            file="../gradle/libs.versions.toml"
             line="39"
             column="8"/>
     </issue>
