@@ -22,7 +22,7 @@
 
     <!-- Warnings -->
     <issue id="AllowBackup" severity="warning" />
-    <issue id="MissingTranslation" severity="warning" />
+    <issue id="MissingTranslation" severity="ignore" />
     <issue id="UnusedResources" severity="warning" />
     <issue id="UnusedQuantity" severity="warning" />
     <issue id="MissingQuantity" severity="warning" />
