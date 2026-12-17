@@ -1407,7 +1407,7 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
         if (refetchViewPagerPosition || mPos == -1) {
             mPos = getPositionInList(media)
             if (mPos == -1) {
-                min(mPos, media.lastIndex)
+                mPos = min(mPos, media.lastIndex)
             }
         }
 
