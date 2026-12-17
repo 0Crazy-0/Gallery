@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_launcher_name">Gallery</string>
     <string name="edit">Edit</string>
     <string name="hidden">(hidden)</string>
@@ -372,6 +372,7 @@
     <string name="choose_destination_folder">Choose a destination folder</string>
     <string name="pick_source_title">Select media</string>
     <string name="pick_source_add_media">Add media</string>
+    <string name="selected_items_counter" translatable="false">%1$d / %2$d</string>
     <string name="pick_source_into_folder">Add to %1$s</string>
     <plurals name="pick_source_action_message">
         <item quantity="one">What do you want to do with the selected item?</item>
@@ -383,18 +384,18 @@
         <item quantity="one">%d subfolder</item>
         <item quantity="other">%d subfolders</item>
     </plurals>
-    <string name="more_than_subfolders">more than %d subfolders</string>
+    <string name="more_than_subfolders" tools:ignore="PluralsCandidate">more than %d subfolders</string>
     <plurals name="files_count">
         <item quantity="one">%d file</item>
         <item quantity="other">%d files</item>
     </plurals>
-    <string name="more_than_files">more than %d files</string>
+    <string name="more_than_files" tools:ignore="PluralsCandidate">more than %d files</string>
     <plurals name="at_least_files_count">
         <item quantity="one">at least %d file</item>
         <item quantity="other">at least %d files</item>
     </plurals>
     <string name="unknown_files_count">an unknown number of files</string>
-    <string name="subfolder_names_more">%1$s, +%2$d more</string>
+    <string name="subfolder_names_more" tools:ignore="PluralsCandidate">%1$s, +%2$d more</string>
     <string name="subfolder_names_capped">%1$s, …</string>
     <string name="delete_subfolders_and_files_warning">This will also delete %1$s (%2$s) and %3$s.</string>
     <string name="delete_subfolders_only_warning">This will also delete %1$s (%2$s).</string>
@@ -403,7 +404,7 @@
         <item quantity="one">%d non-media file</item>
         <item quantity="other">%d non-media files</item>
     </plurals>
-    <string name="more_than_non_media_files">more than %d non-media files</string>
+    <string name="more_than_non_media_files" tools:ignore="PluralsCandidate">more than %d non-media files</string>
     <string name="delete_non_media_files_warning">This will permanently delete %1$s (%2$s).</string>
     <string name="delete_special_folders_warning_header">Warning: You are deleting system folders:</string>
     <string name="system_folder_tag">system folder</string>

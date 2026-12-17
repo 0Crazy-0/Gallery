@@ -30,6 +30,8 @@
     <issue id="VectorPath" severity="warning" />
     <issue id="IconDensities" severity="warning" />
     <issue id="GradleDependency" severity="warning" />
+    <issue id="NewerVersionAvailable" severity="warning" />
+    <issue id="OldTargetApi" severity="error" />
     <issue id="Overdraw" severity="warning" />
     <issue id="ExtraTranslation" severity="warning" />
 </lint>
