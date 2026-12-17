@@ -971,7 +971,7 @@ class EditActivity : BaseCropActivity() {
                 }
 
                 val quality = if (isCropCommit) 100 else 90
-                bitmap.compress(getCompressionFormatFromUri(uri), quality, out)
+                bitmap.compress(getCompressionFormatFromUri(uri, quality), quality, out)
                 out.flush()
                 writeExif(oldExif, uri)
 

@@ -243,7 +243,7 @@ class PhotoFragment : ViewPagerFragment() {
                         val file = File(appContext.externalCacheDir, requireNotNull(Uri.parse(originalPath).lastPathSegment))
                         out = FileOutputStream(file)
                         rotated.compress(Bitmap.CompressFormat.JPEG, 100, out)
-                        activity?.runOnUiThread {
+                        activity.runOnUiThread {
                             mIsPreparingFallbackFile = false
                             if (!isAdded) {
                                 return@runOnUiThread
@@ -253,9 +253,9 @@ class PhotoFragment : ViewPagerFragment() {
                             initExtendedDetails()
                         }
                     } catch (e: Exception) {
-                        activity?.runOnUiThread {
+                        activity.runOnUiThread {
                             mIsPreparingFallbackFile = false
-                            activity?.toast(org.fossify.commons.R.string.unknown_error_occurred)
+                            activity.toast(org.fossify.commons.R.string.unknown_error_occurred)
                         }
                     } finally {
                         out?.close()
@@ -585,8 +585,6 @@ class PhotoFragment : ViewPagerFragment() {
 
             if (mCurrentRotationDegrees != 0) {
                 picasso.rotate(mCurrentRotationDegrees.toFloat())
-            } else {
-                degreesForRotation(mImageOrientation).toFloat()
             }
 
             picasso.into(binding.gesturesView, object : Callback {

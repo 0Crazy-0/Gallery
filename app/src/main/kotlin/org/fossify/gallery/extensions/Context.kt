@@ -1918,11 +1918,18 @@ fun Context.getFileDateTaken(path: String): Long {
     return 0L
 }
 
-fun Context.getCompressionFormatFromUri(uri: Uri): CompressFormat {
+@Suppress("DEPRECATION")
+fun Context.getCompressionFormatFromUri(uri: Uri, quality: Int): CompressFormat {
     val type = getMimeTypeFromUri(uri)
     return when {
         type.equals("image/png", true) -> CompressFormat.PNG
-        type.equals("image/webp", true) -> CompressFormat.WEBP
+        type.equals("image/webp", true) -> if (isRPlus()) {
+            // Same behavior as the deprecated WEBP: lossless at quality 100, lossy otherwise.
+            if (quality == 100) CompressFormat.WEBP_LOSSLESS else CompressFormat.WEBP_LOSSY
+        } else {
+            CompressFormat.WEBP
+        }
+
         else -> CompressFormat.JPEG
     }
 }

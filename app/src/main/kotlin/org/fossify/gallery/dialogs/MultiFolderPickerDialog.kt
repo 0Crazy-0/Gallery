@@ -77,12 +77,12 @@ class MultiFolderPickerDialog(
             .map { it.normalizeSpacePath() }
             .filter { it.isNotEmpty() }
             .ifEmpty { null }
-            ?.let(::ArrayList),
+            ?.let { ArrayList(it) },
         files = existingFiles
             .map { it.normalizeSpacePath() }
             .filter { it.isNotEmpty() }
             .ifEmpty { null }
-            ?.let(::ArrayList)
+            ?.let { ArrayList(it) }
     )
     private val selectedFolderPaths = LinkedHashMap<String, String>()
     private val selectedFilePaths = LinkedHashMap<String, String>()
