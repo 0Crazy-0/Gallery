@@ -1,0 +1,881 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>ComplexCondition:Activity.kt:(hide &amp;&amp; filename.startsWith('.')) || (!hide &amp;&amp; !filename.startsWith('.'))</ID>
+    <ID>ComplexCondition:Config.kt:Config$openedDirectory.isEmpty() &amp;&amp; normalizedSubfolders.size == 1 &amp;&amp; normalizedMainScroll == null &amp;&amp; normalizedDirScroll == null</ID>
+    <ID>ComplexCondition:Config.kt:Config$path.isNotEmpty() &amp;&amp; path != SHOW_ALL &amp;&amp; path != FAVORITES &amp;&amp; path != RECYCLE_BIN</ID>
+    <ID>ComplexCondition:Config.kt:Config$state == null || state.position &lt; 0 || (state.position == 0 &amp;&amp; state.offset == 0)</ID>
+    <ID>ComplexCondition:Context.kt:activeSpace != null &amp;&amp; path != FAVORITES &amp;&amp; path != RECYCLE_BIN &amp;&amp; path != SPACE_FILES</ID>
+    <ID>ComplexCondition:Context.kt:animate &amp;&amp; roundCorners == ROUNDED_CORNERS_NONE &amp;&amp; (path.isGif() || path.isWebP())</ID>
+    <ID>ComplexCondition:DirectoryAdapter.kt:DirectoryAdapter$config.showThumbnailFileTypes &amp;&amp; (medium.isGIF() || medium.isRaw() || medium.isSVG())</ID>
+    <ID>ComplexCondition:MainActivity.kt:MainActivity$!config.wasOTGHandled &amp;&amp; hasPermission(getPermissionToRequest()) &amp;&amp; hasOTGConnected() &amp;&amp; config.OTGPath.isEmpty()</ID>
+    <ID>ComplexCondition:MainActivity.kt:MainActivity$!mIsInPickMode &amp;&amp; currentPath.isNotEmpty() &amp;&amp; config.getFolderIncludeSubfolders(currentPath) &amp;&amp; currentPath != config.tempFolderPath</ID>
+    <ID>ComplexCondition:MainActivity.kt:MainActivity$!mIsThirdPartyIntent &amp;&amp; !mIsInPickMode &amp;&amp; mWasDefaultFolderChecked &amp;&amp; !mReloadDirsOnResume</ID>
+    <ID>ComplexCondition:MainActivity.kt:MainActivity$(!defaultDir.exists() || !defaultDir.isDirectory) &amp;&amp; (config.defaultFolder != RECYCLE_BIN &amp;&amp; config.defaultFolder != FAVORITES)</ID>
+    <ID>ComplexCondition:MainActivity.kt:MainActivity$(!mIsInPickMode &amp;&amp; config.getFolderIncludeSubfolders(path)) || clickedDir.subfoldersCount == 1 || !config.getSpaceGroupDirectSubfolders(config.getActiveSpace())</ID>
+    <ID>ComplexCondition:MainActivity.kt:MainActivity$activeSpace == null &amp;&amp; config.showRecycleBinAtFolders &amp;&amp; !config.showRecycleBinLast &amp;&amp; !dirs.map { it.path }.contains(RECYCLE_BIN)</ID>
+    <ID>ComplexCondition:MainActivity.kt:MainActivity$isDestroyed || token != mFolderMediaFetchToken.get() || mCurrentPathPrefix != path || !shouldShowFolderMediaLoose(path, currentSpace) || requestedKey != getFolderMediaKey(path, currentSpace)</ID>
+    <ID>ComplexCondition:MainActivity.kt:MainActivity$isPathOnOTG(dir.path) || isRestrictedSAFOnlyRoot(dir.path) || Files.isSymbolicLink(dir.toPath()) || keptPaths.contains(dir.absolutePath)</ID>
+    <ID>ComplexCondition:MainActivity.kt:MainActivity$mIsPickImageIntent || mIsGetImageContentIntent || mIsPickVideoIntent || mIsGetVideoContentIntent || isGetAnyContentIntent(intent)</ID>
+    <ID>ComplexCondition:MainActivity.kt:MainActivity$path.isEmpty() || !isCurrentDirectoryFetch(fetchGeneration) || mIsThirdPartyIntent || binding.mainMenu.isSearchOpen || isFinishing || isDestroyed || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || !shouldShowFolderMediaLoose(path)</ID>
+    <ID>ComplexCondition:MediaActivity.kt:MediaActivity$mShowAll || isTaskRoot || isHiddenFolder || mIsPickSourceMode || isThirdPartyPickIntent() || config.getFolderIncludeSubfolders(mPath) || !config.getSpaceGroupDirectSubfolders(spaceId)</ID>
+    <ID>ComplexCondition:MediaActivity.kt:MediaActivity$wasIncludeSubfolders &amp;&amp; !isIncludeSubfolders &amp;&amp; config.getSpaceGroupDirectSubfolders(spaceId) &amp;&amp; hasSubdirectories &amp;&amp; !isTaskRoot</ID>
+    <ID>ComplexCondition:MediaAdapter.kt:MediaAdapter$showFileTypes &amp;&amp; (medium.isGIF() || medium.isRaw() || medium.isSVG())</ID>
+    <ID>ComplexCondition:MediaFetcher.kt:MediaFetcher$!isImage &amp;&amp; !isVideo &amp;&amp; !isGif &amp;&amp; !isRaw &amp;&amp; !isSvg</ID>
+    <ID>ComplexCondition:MediaFetcher.kt:MediaFetcher$(curPath == FAVORITES || curPath == SPACE_FILES) &amp;&amp; isRPlus() &amp;&amp; !isExternalStorageManager()</ID>
+    <ID>ComplexCondition:MediaFetcher.kt:MediaFetcher$curPath != FAVORITES &amp;&amp; curPath != RECYCLE_BIN &amp;&amp; curPath != SPACE_FILES &amp;&amp; isRPlus() &amp;&amp; !isExternalStorageManager()</ID>
+    <ID>ComplexCondition:MediaFetcher.kt:MediaFetcher$currentGrouping and GROUP_BY_LAST_MODIFIED_DAILY != 0 || currentGrouping and GROUP_BY_LAST_MODIFIED_MONTHLY != 0 || currentGrouping and GROUP_BY_DATE_TAKEN_DAILY != 0 || currentGrouping and GROUP_BY_DATE_TAKEN_MONTHLY != 0</ID>
+    <ID>ComplexCondition:MediaFetcher.kt:MediaFetcher$showPortraits &amp;&amp; file.name.startsWith("img_", true) &amp;&amp; file.isDirectory &amp;&amp; !config.isFolderProtected(path)</ID>
+    <ID>ComplexCondition:MediaSideScroll.kt:MediaSideScroll$(percent == 100 &amp;&amp; event.rawY &gt; mLastTouchY) || (percent == -100 &amp;&amp; event.rawY &lt; mLastTouchY)</ID>
+    <ID>ComplexCondition:PhotoFragment.kt:PhotoFragment$isRPlus() &amp;&amp; !isExternalStorageManager() &amp;&amp; mMedium.path.startsWith("/storage/") &amp;&amp; mMedium.isHidden()</ID>
+    <ID>ComplexCondition:PhotoFragment.kt:PhotoFragment$mIsFragmentVisible &amp;&amp; context?.config?.allowZoomingImages == true &amp;&amp; (mMedium.isImage() || mMedium.isPortrait()) &amp;&amp; !mIsSubsamplingVisible</ID>
+    <ID>ComplexCondition:PhotoFragment.kt:PhotoFragment$mStoredShowExtendedDetails &amp;&amp; isVisible() &amp;&amp; context != null &amp;&amp; resources != null</ID>
+    <ID>ComplexCondition:PhotoVideoActivity.kt:PhotoVideoActivity$realPath != mUri.toString() &amp;&amp; realPath.isNotEmpty() &amp;&amp; mUri!!.authority != "mms" &amp;&amp; filename.contains('.') &amp;&amp; getDoesFilePathExist(realPath)</ID>
+    <ID>ComplexCondition:PicassoRegionDecoder.kt:PicassoRegionDecoder$(sRect.width() &gt; sRect.height() &amp;&amp; screenWidth &gt; screenHeight) || (sRect.height() &gt; sRect.width() &amp;&amp; screenHeight &gt; screenWidth)</ID>
+    <ID>ComplexCondition:SpacesBackupHelper.kt:SpacesBackupHelper$trimmedName.isNotEmpty() &amp;&amp; !isHome &amp;&amp; isValidLength &amp;&amp; seenNames.add(lowerName)</ID>
+    <ID>ComplexCondition:VideoFragment.kt:VideoFragment$mStoredShowExtendedDetails &amp;&amp; isVisible() &amp;&amp; context != null &amp;&amp; resources != null</ID>
+    <ID>ComplexCondition:VideoPlayerActivity.kt:VideoPlayerActivity$config.allowDownGesture &amp;&amp; !mIgnoreCloseDown &amp;&amp; abs(diffY) &gt; abs(diffX) &amp;&amp; diffY &lt; -mCloseDownThreshold &amp;&amp; downGestureDuration &lt; MAX_CLOSE_DOWN_GESTURE_DURATION &amp;&amp; binding.videoSurfaceFrame.controller.state.zoom == 1f</ID>
+    <ID>ComplexCondition:VideoPlayerActivity.kt:VideoPlayerActivity$mIsDragged || (abs(diffX) &gt; mDragThreshold &amp;&amp; abs(diffX) &gt; abs( diffY )) &amp;&amp; binding.videoSurfaceFrame.controller.state.zoom == 1f</ID>
+    <ID>ComplexCondition:ViewPagerFragment.kt:ViewPagerFragment$!mIgnoreCloseDown &amp;&amp; (abs(diffY) &gt; abs(diffX)) &amp;&amp; (diffY &lt; -mCloseDownThreshold) &amp;&amp; downGestureDuration &lt; MAX_CLOSE_DOWN_GESTURE_DURATION &amp;&amp; context?.config?.allowDownGesture == true</ID>
+    <ID>CyclomaticComplexMethod:Activity.kt:fun AppCompatActivity.fixDateTaken</ID>
+    <ID>CyclomaticComplexMethod:Activity.kt:fun BaseSimpleActivity.movePathsInRecycleBin</ID>
+    <ID>CyclomaticComplexMethod:Activity.kt:fun BaseSimpleActivity.revertRecycleBinCopies</ID>
+    <ID>CyclomaticComplexMethod:Activity.kt:fun BaseSimpleActivity.tryDeleteFileDirItem</ID>
+    <ID>CyclomaticComplexMethod:Context.kt:@Suppress("UNCHECKED_CAST") fun Context.getSortedDirectories: ArrayList&lt;Directory&gt;</ID>
+    <ID>CyclomaticComplexMethod:Context.kt:fun Context.addTempFolderIfNeeded: ArrayList&lt;Directory&gt;</ID>
+    <ID>CyclomaticComplexMethod:Context.kt:fun Context.getCachedDirectories</ID>
+    <ID>CyclomaticComplexMethod:Context.kt:fun Context.getCachedMedia</ID>
+    <ID>CyclomaticComplexMethod:Context.kt:fun Context.getDirectParentSubfolders: ArrayList&lt;Directory&gt;</ID>
+    <ID>CyclomaticComplexMethod:DirectoryAdapter.kt:DirectoryAdapter$override fun actionItemPressed</ID>
+    <ID>CyclomaticComplexMethod:DirectoryAdapter.kt:DirectoryAdapter$override fun prepareActionMode</ID>
+    <ID>CyclomaticComplexMethod:DirectoryAdapter.kt:DirectoryAdapter$private fun copyMoveTo</ID>
+    <ID>CyclomaticComplexMethod:DirectoryAdapter.kt:DirectoryAdapter$private fun deleteSelectedItems</ID>
+    <ID>CyclomaticComplexMethod:DirectoryAdapter.kt:DirectoryAdapter$private fun renameDir</ID>
+    <ID>CyclomaticComplexMethod:DirectoryAdapter.kt:DirectoryAdapter$private fun setupSpaceMedium</ID>
+    <ID>CyclomaticComplexMethod:DirectoryAdapter.kt:DirectoryAdapter$private fun setupView</ID>
+    <ID>CyclomaticComplexMethod:EditActivity.kt:EditActivity$private fun initEditActivity</ID>
+    <ID>CyclomaticComplexMethod:EditActivity.kt:EditActivity$private fun updatePrimaryActionButtons</ID>
+    <ID>CyclomaticComplexMethod:FolderDeletionHelper.kt:fun inspectFoldersForDeletion: FolderDeletionInspection</ID>
+    <ID>CyclomaticComplexMethod:GetMediaAsynctask.kt:GetMediaAsynctask$private fun fetchMedia: ArrayList&lt;ThumbnailItem&gt;</ID>
+    <ID>CyclomaticComplexMethod:MainActivity.kt:MainActivity$override fun onCreate</ID>
+    <ID>CyclomaticComplexMethod:MainActivity.kt:MainActivity$override fun onResume</ID>
+    <ID>CyclomaticComplexMethod:MainActivity.kt:MainActivity$private fun checkInvalidDirectories</ID>
+    <ID>CyclomaticComplexMethod:MainActivity.kt:MainActivity$private fun collectFolderMediaItems: ArrayList&lt;FileDirItem&gt;</ID>
+    <ID>CyclomaticComplexMethod:MainActivity.kt:MainActivity$private fun deleteFilteredFileDirItems</ID>
+    <ID>CyclomaticComplexMethod:MainActivity.kt:MainActivity$private fun deleteFoldersSequentially</ID>
+    <ID>CyclomaticComplexMethod:MainActivity.kt:MainActivity$private fun deleteSafeFolders</ID>
+    <ID>CyclomaticComplexMethod:MainActivity.kt:MainActivity$private fun gotDirectories</ID>
+    <ID>CyclomaticComplexMethod:MainActivity.kt:MainActivity$private fun setupAdapter</ID>
+    <ID>CyclomaticComplexMethod:MainActivity.kt:MainActivity$private fun setupOptionsMenu</ID>
+    <ID>CyclomaticComplexMethod:MainActivity.kt:MainActivity$private fun shouldKeepEmptyDirectory: Boolean</ID>
+    <ID>CyclomaticComplexMethod:MainActivity.kt:MainActivity$private fun switchToSpace: Boolean</ID>
+    <ID>CyclomaticComplexMethod:ManageBottomActionsDialog.kt:ManageBottomActionsDialog$private fun dialogConfirmed</ID>
+    <ID>CyclomaticComplexMethod:MediaActivity.kt:MediaActivity$override fun onCreate</ID>
+    <ID>CyclomaticComplexMethod:MediaActivity.kt:MediaActivity$private fun setupAdapter</ID>
+    <ID>CyclomaticComplexMethod:MediaActivity.kt:MediaActivity$private fun setupOptionsMenu</ID>
+    <ID>CyclomaticComplexMethod:MediaAdapter.kt:MediaAdapter$override fun actionItemPressed</ID>
+    <ID>CyclomaticComplexMethod:MediaAdapter.kt:MediaAdapter$private fun setupThumbnail</ID>
+    <ID>CyclomaticComplexMethod:MediaFetcher.kt:MediaFetcher$fun getAndroid11FolderMedia: HashMap&lt;String, ArrayList&lt;Medium&gt;&gt;</ID>
+    <ID>CyclomaticComplexMethod:MediaFetcher.kt:MediaFetcher$fun getFilesFrom: ArrayList&lt;Medium&gt;</ID>
+    <ID>CyclomaticComplexMethod:MediaFetcher.kt:MediaFetcher$fun groupMedia: ArrayList&lt;ThumbnailItem&gt;</ID>
+    <ID>CyclomaticComplexMethod:MediaFetcher.kt:MediaFetcher$private fun getMediaInFolder: ArrayList&lt;Medium&gt;</ID>
+    <ID>CyclomaticComplexMethod:MediaFetcher.kt:MediaFetcher$private fun getMediaOnOTG: ArrayList&lt;Medium&gt;</ID>
+    <ID>CyclomaticComplexMethod:MediaSideScroll.kt:MediaSideScroll$override fun onTouchEvent: Boolean</ID>
+    <ID>CyclomaticComplexMethod:MultiFolderPickerDialog.kt:MultiFolderPickerDialog.FolderPickerAdapter.FolderViewHolder$fun bind</ID>
+    <ID>CyclomaticComplexMethod:NewPhotoFetcher.kt:NewPhotoFetcher$override fun onStartJob: Boolean</ID>
+    <ID>CyclomaticComplexMethod:PhotoFragment.kt:PhotoFragment$@SuppressLint("ClickableViewAccessibility") override fun onCreateView: View</ID>
+    <ID>CyclomaticComplexMethod:PhotoFragment.kt:PhotoFragment$override fun fullscreenToggled</ID>
+    <ID>CyclomaticComplexMethod:PhotoVideoActivity.kt:PhotoVideoActivity$private fun checkIntent</ID>
+    <ID>CyclomaticComplexMethod:PickDirectoryDialog.kt:PickDirectoryDialog$private fun gotDirectories</ID>
+    <ID>CyclomaticComplexMethod:SettingsActivity.kt:SettingsActivity$private fun parseFile</ID>
+    <ID>CyclomaticComplexMethod:SpacesDrawerLayout.kt:SpacesDrawerLayout$override fun onTouchEvent: Boolean</ID>
+    <ID>CyclomaticComplexMethod:String.kt:fun String.shouldFolderBeVisible: Boolean</ID>
+    <ID>CyclomaticComplexMethod:VideoFragment.kt:VideoFragment$override fun onCreateView: View</ID>
+    <ID>CyclomaticComplexMethod:VideoPlayerActivity.kt:VideoPlayerActivity$private fun handleEvent</ID>
+    <ID>CyclomaticComplexMethod:ViewPagerActivity.kt:ViewPagerActivity$fun refreshMenuItems</ID>
+    <ID>CyclomaticComplexMethod:ViewPagerActivity.kt:ViewPagerActivity$private fun initContinue</ID>
+    <ID>CyclomaticComplexMethod:ViewPagerActivity.kt:ViewPagerActivity$private fun setupOptionsMenu</ID>
+    <ID>CyclomaticComplexMethod:ViewPagerFragment.kt:ViewPagerFragment$fun getMediumExtendedDetails: String</ID>
+    <ID>DoubleMutabilityForCollection:Config.kt:Config$var excludedFolders: MutableSet&lt;String&gt; get() = prefs.getStringSet(EXCLUDED_FOLDERS, HashSet())!! set(excludedFolders) = prefs.edit().remove(EXCLUDED_FOLDERS).putStringSet(EXCLUDED_FOLDERS, excludedFolders).apply()</ID>
+    <ID>DoubleMutabilityForCollection:Config.kt:Config$var includedFolders: MutableSet&lt;String&gt; get() = prefs.getStringSet(INCLUDED_FOLDERS, HashSet&lt;String&gt;())!! set(includedFolders) = prefs.edit().remove(INCLUDED_FOLDERS).putStringSet(INCLUDED_FOLDERS, includedFolders).apply()</ID>
+    <ID>DoubleMutabilityForCollection:Context.kt:var filteredDirectories = directories.filter { val matchesSpace = activeSpace == null || it.path.isPathInSpace(activeSpace) matchesSpace &amp;&amp; it.path.shouldFolderBeVisible( excludedPaths = excludedPaths, includedPaths = includedPaths, showHidden = shouldShowHidden, folderNoMediaStatuses = folderNoMediaStatuses ) { path, hasNoMedia -&gt; folderNoMediaStatuses[path] = hasNoMedia } } as ArrayList&lt;Directory&gt;</ID>
+    <ID>DoubleMutabilityForCollection:Context.kt:var media = ArrayList&lt;Medium&gt;()</ID>
+    <ID>DoubleMutabilityForCollection:DirectoryAdapter.kt:DirectoryAdapter$private var lockedFolderPaths = ArrayList&lt;String&gt;()</ID>
+    <ID>DoubleMutabilityForCollection:EditorDrawCanvas.kt:EditorDrawCanvas$private var mPaths = LinkedHashMap&lt;Path, PaintOptions&gt;()</ID>
+    <ID>DoubleMutabilityForCollection:FilterThumbnailsManager.kt:FilterThumbnailsManager$private var filterThumbnails = ArrayList&lt;FilterItem&gt;(10)</ID>
+    <ID>DoubleMutabilityForCollection:FilterThumbnailsManager.kt:FilterThumbnailsManager$private var processedThumbnails = ArrayList&lt;FilterItem&gt;(10)</ID>
+    <ID>DoubleMutabilityForCollection:MainActivity.kt:MainActivity$// media placed directly inside the opened album while grouping direct subfolders, shown as loose items // instead of a fake album tile, and the space and album they were loaded for @Volatile private var mFolderMedia = ArrayList&lt;Medium&gt;()</ID>
+    <ID>DoubleMutabilityForCollection:MainActivity.kt:MainActivity$// used at "Group direct subfolders" for navigating Up with the back button private var mOpenedSubfolders = arrayListOf("")</ID>
+    <ID>DoubleMutabilityForCollection:MainActivity.kt:MainActivity$private var mDirs = ArrayList&lt;Directory&gt;()</ID>
+    <ID>DoubleMutabilityForCollection:MainActivity.kt:MainActivity$private var mDirsIgnoringSearch = ArrayList&lt;Directory&gt;()</ID>
+    <ID>DoubleMutabilityForCollection:MainActivity.kt:MainActivity$private var mSpaceMedia = ArrayList&lt;Medium&gt;()</ID>
+    <ID>DoubleMutabilityForCollection:MainActivity.kt:MainActivity$var dirsToShow = ArrayList(getDirsToShow( dirs = sortedDirs, allDirs = mDirs, currentPathPrefix = targetPathPrefix, activeSpace = activeSpace, includeCurrentFolder = !showFolderMedia ))</ID>
+    <ID>DoubleMutabilityForCollection:MainActivity.kt:MainActivity$var spaceMediaToShow = when { mIsPickDestinationIntent -&gt; ArrayList() showFolderMedia -&gt; getFolderMediaToShow(targetPathPrefix, activeSpace) else -&gt; getSpaceMediaToShow(activeSpace, targetPathPrefix) }</ID>
+    <ID>DoubleMutabilityForCollection:MediaActivity.kt:MediaActivity$private var mParentSubfolders = arrayListOf("")</ID>
+    <ID>DoubleMutabilityForCollection:MediaActivity.kt:MediaActivity.Companion$var mMedia = ArrayList&lt;ThumbnailItem&gt;()</ID>
+    <ID>DoubleMutabilityForCollection:MediaAdapter.kt:MediaAdapter$private var rotatedImagePaths = ArrayList&lt;String&gt;()</ID>
+    <ID>DoubleMutabilityForCollection:PickDirectoryDialog.kt:PickDirectoryDialog$private var allDirectories = ArrayList&lt;Directory&gt;()</ID>
+    <ID>DoubleMutabilityForCollection:PickDirectoryDialog.kt:PickDirectoryDialog$private var openedSubfolders = arrayListOf("")</ID>
+    <ID>DoubleMutabilityForCollection:PickDirectoryDialog.kt:PickDirectoryDialog$private var shownDirectories = ArrayList&lt;Directory&gt;()</ID>
+    <ID>DoubleMutabilityForCollection:PickDirectoryDialog.kt:PickDirectoryDialog$var dirsToShow = allDirectories</ID>
+    <ID>DoubleMutabilityForCollection:PickMediumDialog.kt:PickMediumDialog$private var shownMedia = ArrayList&lt;ThumbnailItem&gt;()</ID>
+    <ID>DoubleMutabilityForCollection:PortraitPhotosAdapter.kt:PortraitPhotosAdapter$var views = HashMap&lt;Int, View&gt;()</ID>
+    <ID>DoubleMutabilityForCollection:SearchActivity.kt:SearchActivity$private var mAllMedia = ArrayList&lt;ThumbnailItem&gt;()</ID>
+    <ID>DoubleMutabilityForCollection:SimpleActivity.kt:SimpleActivity$private var pendingCopyMoveOriginatingSpaceMediaPaths: ArrayList&lt;String&gt;? = null</ID>
+    <ID>DoubleMutabilityForCollection:SimpleActivity.kt:SimpleActivity$private var pendingCopyMovePaths: ArrayList&lt;String&gt;? = null</ID>
+    <ID>DoubleMutabilityForCollection:ViewPagerActivity.kt:ViewPagerActivity$private var mFavoritePaths = ArrayList&lt;String&gt;()</ID>
+    <ID>DoubleMutabilityForCollection:ViewPagerActivity.kt:ViewPagerActivity$private var mIgnoredPaths = ArrayList&lt;String&gt;()</ID>
+    <ID>DoubleMutabilityForCollection:ViewPagerActivity.kt:ViewPagerActivity$private var mMediaFiles = ArrayList&lt;Medium&gt;()</ID>
+    <ID>DoubleMutabilityForCollection:ViewPagerActivity.kt:ViewPagerActivity$private var mSlideshowMedia = mutableListOf&lt;Medium&gt;()</ID>
+    <ID>DoubleMutabilityForCollection:WidgetConfigureActivity.kt:WidgetConfigureActivity$private var mDirectories = ArrayList&lt;Directory&gt;()</ID>
+    <ID>EmptyCatchBlock:Activity.kt:{ }</ID>
+    <ID>EmptyCatchBlock:Context.kt:{ }</ID>
+    <ID>EmptyCatchBlock:MainActivity.kt:MainActivity${ }</ID>
+    <ID>EmptyCatchBlock:MediaActivity.kt:MediaActivity${ }</ID>
+    <ID>EmptyCatchBlock:MediaFetcher.kt:MediaFetcher${ }</ID>
+    <ID>EmptyCatchBlock:MyWidgetProvider.kt:MyWidgetProvider${ }</ID>
+    <ID>EmptyCatchBlock:PhotoVideoActivity.kt:PhotoVideoActivity${ }</ID>
+    <ID>EmptyCatchBlock:ViewPagerActivity.kt:ViewPagerActivity${ }</ID>
+    <ID>EmptyFunctionBlock:App.kt:App.&lt;no name provided&gt;${}</ID>
+    <ID>EmptyFunctionBlock:DefaultPageTransformer.kt:DefaultPageTransformer${}</ID>
+    <ID>EmptyFunctionBlock:ManageFoldersAdapter.kt:ManageFoldersAdapter${}</ID>
+    <ID>EmptyFunctionBlock:ManageHiddenFoldersAdapter.kt:ManageHiddenFoldersAdapter${}</ID>
+    <ID>EmptyFunctionBlock:MediaActivity.kt:MediaActivity.&lt;no name provided&gt;${}</ID>
+    <ID>EmptyFunctionBlock:MediaAdapter.kt:MediaAdapter${}</ID>
+    <ID>EmptyFunctionBlock:PhotoVideoActivity.kt:PhotoVideoActivity${}</ID>
+    <ID>EmptyFunctionBlock:RotateTransformation.kt:RotateTransformation${}</ID>
+    <ID>EmptyFunctionBlock:SearchActivity.kt:SearchActivity${}</ID>
+    <ID>EmptyFunctionBlock:VideoFragment.kt:VideoFragment${}</ID>
+    <ID>EmptyFunctionBlock:VideoPlayerActivity.kt:VideoPlayerActivity${}</ID>
+    <ID>EmptyFunctionBlock:ViewPagerActivity.kt:ViewPagerActivity${}</ID>
+    <ID>EmptyFunctionBlock:ViewPagerActivity.kt:ViewPagerActivity.&lt;no name provided&gt;${}</ID>
+    <ID>ForbiddenComment:PhotoFragment.kt:PhotoFragment$// TODO: Implement panorama using a FOSS library</ID>
+    <ID>ForbiddenComment:PhotoFragment.kt:PhotoFragment.&lt;no name provided&gt;$// TODO: Implement panorama using a FOSS library</ID>
+    <ID>ForbiddenComment:VideoFragment.kt:VideoFragment$// checkIfPanorama() TODO: Implement panorama using a FOSS library</ID>
+    <ID>HasPlatformType:Context.kt:fun Context.getOTGFolderChildren</ID>
+    <ID>IgnoredReturnValue:Context.kt:decode(Bitmap::class.java)</ID>
+    <ID>IgnoredReturnValue:Context.kt:decode(Drawable::class.java)</ID>
+    <ID>IgnoredReturnValue:Context.kt:dontAnimate()</ID>
+    <ID>IgnoredReturnValue:Context.kt:optionalTransform( WebpDrawable::class.java, MultiTransformation( WebpDrawableTransformation(CenterCrop()), WebpDrawableTransformation(roundedCornersTransform) ) )</ID>
+    <ID>IgnoredReturnValue:Context.kt:optionalTransform( WebpDrawable::class.java, WebpDrawableTransformation(CenterCrop()) )</ID>
+    <ID>IgnoredReturnValue:Context.kt:optionalTransform(CenterCrop())</ID>
+    <ID>IgnoredReturnValue:Context.kt:optionalTransform(FitCenter())</ID>
+    <ID>IgnoredReturnValue:Context.kt:optionalTransform(MultiTransformation(CenterCrop(), roundedCornersTransform))</ID>
+    <ID>IgnoredReturnValue:Context.kt:optionalTransform(WebpDrawable::class.java, WebpDrawableTransformation(FitCenter()))</ID>
+    <ID>IgnoredReturnValue:MyWidgetProvider.kt:MyWidgetProvider$centerCrop()</ID>
+    <ID>IgnoredReturnValue:MyWidgetProvider.kt:MyWidgetProvider$fitCenter()</ID>
+    <ID>ImplicitDefaultLocale:AboutActivity.kt:AboutActivity$String.format( getString(org.fossify.commons.R.string.share_text), getString(R.string.app_name), FORK_GITHUB_URL )</ID>
+    <ID>ImplicitDefaultLocale:AboutActivity.kt:AboutActivity$String.format( getString(org.fossify.commons.R.string.version_placeholder), BuildConfig.VERSION_NAME )</ID>
+    <ID>ImplicitDefaultLocale:Activity.kt:String.format( getString(org.fossify.commons.R.string.file_already_exists_overwrite), targetPath.getFilenameFromPath() )</ID>
+    <ID>ImplicitDefaultLocale:DirectoryAdapter.kt:DirectoryAdapter$String.format( resources.getString(R.string.delete_warning_mixed), foldersText, mediaText )</ID>
+    <ID>ImplicitDefaultLocale:DirectoryAdapter.kt:DirectoryAdapter$String.format(resources.getString(R.string.delete_warning_items), mediaText)</ID>
+    <ID>ImplicitDefaultLocale:DirectoryAdapter.kt:DirectoryAdapter$String.format(resources.getString(R.string.delete_warning_items), mixedItems)</ID>
+    <ID>ImplicitDefaultLocale:DirectoryAdapter.kt:DirectoryAdapter$String.format(resources.getString(baseString), items)</ID>
+    <ID>ImplicitDefaultLocale:ExportFavoritesDialog.kt:ExportFavoritesDialog$String.format( activity.getString(org.fossify.commons.R.string.file_already_exists_overwrite), newPath.getFilenameFromPath() )</ID>
+    <ID>ImplicitDefaultLocale:MainActivity.kt:MainActivity$String.format( getString(org.fossify.commons.R.string.deleting_folder), fileDirItems.first().name )</ID>
+    <ID>ImplicitDefaultLocale:MainActivity.kt:MainActivity$String.format( getString(org.fossify.commons.R.string.deleting_folder), path )</ID>
+    <ID>ImplicitDefaultLocale:MediaAdapter.kt:MediaAdapter$String.format(resources.getString(baseString), itemsAndSize)</ID>
+    <ID>ImplicitDefaultLocale:PlaybackSpeedFragment.kt:PlaybackSpeedFragment$String.format("%.2f", value)</ID>
+    <ID>ImplicitDefaultLocale:ResizeWithPathDialog.kt:ResizeWithPathDialog$String.format(activity.getString(org.fossify.commons.R.string.file_already_exists_overwrite), newFilename)</ID>
+    <ID>ImplicitDefaultLocale:SpacesBackupHelper.kt:SpacesBackupHelper$String.format( activity.getString(R.string.space_import_conflict_message), conflict.name )</ID>
+    <ID>ImplicitDefaultLocale:SpacesDrawerHelper.kt:SpacesDrawerHelper$String.format(activity.getString(R.string.delete_space_confirmation), space.name)</ID>
+    <ID>ImplicitDefaultLocale:ViewPagerActivity.kt:ViewPagerActivity$String.format(resources.getString(baseString), filenameAndSize)</ID>
+    <ID>InjectDispatcher:BaseCropActivity.kt:BaseCropActivity$Default</ID>
+    <ID>InstanceOfCheckForException:Activity.kt:e !is IOException</ID>
+    <ID>LargeClass:Config.kt:Config : BaseConfig</ID>
+    <ID>LargeClass:DirectoryAdapter.kt:DirectoryAdapter : MyRecyclerViewAdapterItemTouchHelperContractOnPopupTextUpdate</ID>
+    <ID>LargeClass:EditActivity.kt:EditActivity : BaseCropActivity</ID>
+    <ID>LargeClass:MainActivity.kt:MainActivity : SimpleActivityDirectoryOperationsListener</ID>
+    <ID>LargeClass:MediaActivity.kt:MediaActivity : SimpleActivityMediaOperationsListener</ID>
+    <ID>LargeClass:MediaAdapter.kt:MediaAdapter : MyRecyclerViewAdapterOnPopupTextUpdate</ID>
+    <ID>LargeClass:MediaFetcher.kt:MediaFetcher</ID>
+    <ID>LargeClass:PhotoFragment.kt:PhotoFragment : ViewPagerFragment</ID>
+    <ID>LargeClass:SettingsActivity.kt:SettingsActivity : SimpleActivity</ID>
+    <ID>LargeClass:VideoFragment.kt:VideoFragment : ViewPagerFragmentSurfaceTextureListenerOnSeekBarChangeListenerPlaybackSpeedListener</ID>
+    <ID>LargeClass:VideoPlayerActivity.kt:VideoPlayerActivity : BaseViewerActivityOnSeekBarChangeListenerSurfaceTextureListenerPlaybackSpeedListener</ID>
+    <ID>LargeClass:ViewPagerActivity.kt:ViewPagerActivity : BaseViewerActivityOnPageChangeListenerFragmentListener</ID>
+    <ID>LongMethod:Activity.kt:fun BaseSimpleActivity.movePathsInRecycleBin</ID>
+    <ID>LongMethod:Context.kt:fun Context.getCachedMedia</ID>
+    <ID>LongMethod:DirectoryAdapter.kt:DirectoryAdapter$private fun deleteSelectedItems</ID>
+    <ID>LongMethod:MainActivity.kt:MainActivity$override fun onCreate</ID>
+    <ID>LongMethod:MainActivity.kt:MainActivity$private fun gotDirectories</ID>
+    <ID>LongMethod:MainActivity.kt:MainActivity$private fun setupAdapter</ID>
+    <ID>LongMethod:MediaFetcher.kt:MediaFetcher$private fun getMediaInFolder: ArrayList&lt;Medium&gt;</ID>
+    <ID>LongMethod:SettingsActivity.kt:SettingsActivity$private fun parseFile</ID>
+    <ID>LongMethod:VideoFragment.kt:VideoFragment$override fun onCreateView: View</ID>
+    <ID>LongParameterList:MediaAdapter.kt:MediaAdapter</ID>
+    <ID>LongParameterList:MediaFetcher.kt:MediaFetcher$fun getFilesFrom: ArrayList&lt;Medium&gt;</ID>
+    <ID>LongParameterList:MediaFetcher.kt:MediaFetcher$fun getFilesFromFolders: ArrayList&lt;Medium&gt;</ID>
+    <ID>LongParameterList:MediaFetcher.kt:MediaFetcher$private fun getMediaInFolder: ArrayList&lt;Medium&gt;</ID>
+    <ID>LoopWithTooManyJumpStatements:Activity.kt:for</ID>
+    <ID>LoopWithTooManyJumpStatements:Context.kt:for</ID>
+    <ID>LoopWithTooManyJumpStatements:MainActivity.kt:MainActivity$for</ID>
+    <ID>LoopWithTooManyJumpStatements:MainActivity.kt:MainActivity$while</ID>
+    <ID>LoopWithTooManyJumpStatements:MediaFetcher.kt:MediaFetcher$for</ID>
+    <ID>LoopWithTooManyJumpStatements:String.kt:for</ID>
+    <ID>LoopWithTooManyJumpStatements:String.kt:while</ID>
+    <ID>MagicNumber:Activity.kt:360</ID>
+    <ID>MagicNumber:Activity.kt:90</ID>
+    <ID>MagicNumber:Context.kt:50</ID>
+    <ID>MagicNumber:Context.kt:8</ID>
+    <ID>MagicNumber:Context.kt:900</ID>
+    <ID>MagicNumber:EditActivity.kt:EditActivity$180</ID>
+    <ID>MagicNumber:EditActivity.kt:EditActivity$90</ID>
+    <ID>MagicNumber:EditorDrawCanvas.kt:EditorDrawCanvas$100f</ID>
+    <ID>MagicNumber:EditorDrawCanvas.kt:EditorDrawCanvas$40f</ID>
+    <ID>MagicNumber:IsoTypeReader.kt:IsoTypeReader$32</ID>
+    <ID>MagicNumber:MainActivity.kt:MainActivity$0.14f</ID>
+    <ID>MagicNumber:MainActivity.kt:MainActivity$0.16f</ID>
+    <ID>MagicNumber:MainActivity.kt:MainActivity$0.20f</ID>
+    <ID>MagicNumber:MainActivity.kt:MainActivity$0.5f</ID>
+    <ID>MagicNumber:MainActivity.kt:MainActivity$30</ID>
+    <ID>MagicNumber:MainActivity.kt:MainActivity$3000L</ID>
+    <ID>MagicNumber:MainActivity.kt:MainActivity$50</ID>
+    <ID>MagicNumber:MainActivity.kt:MainActivity$500</ID>
+    <ID>MagicNumber:MainActivity.kt:MainActivity$900</ID>
+    <ID>MagicNumber:MediaActivity.kt:MediaActivity$0.14f</ID>
+    <ID>MagicNumber:MediaActivity.kt:MediaActivity$0.16f</ID>
+    <ID>MagicNumber:MediaActivity.kt:MediaActivity$0.20f</ID>
+    <ID>MagicNumber:MediaActivity.kt:MediaActivity$0.5f</ID>
+    <ID>MagicNumber:MediaAdapter.kt:MediaAdapter$180</ID>
+    <ID>MagicNumber:MediaAdapter.kt:MediaAdapter$270</ID>
+    <ID>MagicNumber:MediaAdapter.kt:MediaAdapter$90</ID>
+    <ID>MagicNumber:MediaSideScroll.kt:MediaSideScroll$100</ID>
+    <ID>MagicNumber:MediaSideScroll.kt:MediaSideScroll$100f</ID>
+    <ID>MagicNumber:MediaSideScroll.kt:MediaSideScroll$70</ID>
+    <ID>MagicNumber:PhotoFragment.kt:PhotoFragment$100</ID>
+    <ID>MagicNumber:PhotoFragment.kt:PhotoFragment$10f</ID>
+    <ID>MagicNumber:PhotoFragment.kt:PhotoFragment$180</ID>
+    <ID>MagicNumber:PhotoFragment.kt:PhotoFragment$270</ID>
+    <ID>MagicNumber:PhotoFragment.kt:PhotoFragment$300</ID>
+    <ID>MagicNumber:PhotoFragment.kt:PhotoFragment$360</ID>
+    <ID>MagicNumber:PhotoFragment.kt:PhotoFragment$400</ID>
+    <ID>MagicNumber:PhotoFragment.kt:PhotoFragment$4096</ID>
+    <ID>MagicNumber:PhotoFragment.kt:PhotoFragment$50</ID>
+    <ID>MagicNumber:PhotoFragment.kt:PhotoFragment$7</ID>
+    <ID>MagicNumber:PhotoFragment.kt:PhotoFragment$90</ID>
+    <ID>MagicNumber:PhotoFragment.kt:PhotoFragment.&lt;no name provided&gt;$360</ID>
+    <ID>MagicNumber:ResizeMultipleImagesDialog.kt:ResizeMultipleImagesDialog$0.6f</ID>
+    <ID>MagicNumber:ResizeMultipleImagesDialog.kt:ResizeMultipleImagesDialog$10</ID>
+    <ID>MagicNumber:ResizeMultipleImagesDialog.kt:ResizeMultipleImagesDialog$90</ID>
+    <ID>MagicNumber:SetWallpaperActivity.kt:SetWallpaperActivity$90</ID>
+    <ID>MagicNumber:VideoPlayerActivity.kt:VideoPlayerActivity$100</ID>
+    <ID>MagicNumber:ViewPagerActivity.kt:ViewPagerActivity$180</ID>
+    <ID>MagicNumber:ViewPagerActivity.kt:ViewPagerActivity$5</ID>
+    <ID>MagicNumber:ViewPagerActivity.kt:ViewPagerActivity$90</ID>
+    <ID>MagicNumber:WidgetConfigureActivity.kt:WidgetConfigureActivity$100</ID>
+    <ID>MagicNumber:WidgetConfigureActivity.kt:WidgetConfigureActivity$100f</ID>
+    <ID>MagicNumber:WidgetConfigureActivity.kt:WidgetConfigureActivity$255f</ID>
+    <ID>MapGetWithNotNullAssertionOperator:Context.kt:folderNoMediaStatuses[noMediaPath]!!</ID>
+    <ID>MapGetWithNotNullAssertionOperator:MediaFetcher.kt:MediaFetcher$android11Files[curPath.lowercase(Locale.getDefault())]!!</ID>
+    <ID>MapGetWithNotNullAssertionOperator:MediaFetcher.kt:MediaFetcher$files[curPath.lowercase(Locale.getDefault())]!!</ID>
+    <ID>MapGetWithNotNullAssertionOperator:MediaFetcher.kt:MediaFetcher$mediumGroups[key]!!</ID>
+    <ID>MaxLineLength:AboutActivity.kt:AboutActivity$val fullVersion = "Version: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})\nPackage: $packageName"</ID>
+    <ID>MaxLineLength:Activity.kt:(realDisplayMetrics.widthPixels - displayMetrics.widthPixels &gt; 0) || (realDisplayMetrics.heightPixels - displayMetrics.heightPixels &gt; 0)</ID>
+    <ID>MaxLineLength:Activity.kt:LICENSE_PICASSO</ID>
+    <ID>MaxLineLength:Activity.kt:copyMoveFilesTo(itemsToTransfer, source.trimEnd('/'), destination, isCopyOperation, true, config.shouldShowHidden, callback)</ID>
+    <ID>MaxLineLength:Activity.kt:faqItems.add(0, FAQItem(R.string.faq_16_title, "${getString(R.string.faq_16_text)} ${getString(R.string.faq_16_text_extra)}"))</ID>
+    <ID>MaxLineLength:Activity.kt:fun</ID>
+    <ID>MaxLineLength:Activity.kt:internalFile.renameTo(file) || (internalFile.copyRecursively(file, true) &amp;&amp; internalFile.deleteRecursively())</ID>
+    <ID>MaxLineLength:Activity.kt:mediaDB.updateDeleted(destination.removePrefix(recycleBinPath), 0, "$RECYCLE_BIN${source.removePrefix(recycleBinPath)}")</ID>
+    <ID>MaxLineLength:Activity.kt:pickCopyMoveDestination(fileDirItems, isCopyOperation, originatingSpaceId, originatingSpaceMediaPaths, handleDestination)</ID>
+    <ID>MaxLineLength:Activity.kt:toast(if (didUpdateFile) R.string.dates_fixed_successfully else org.fossify.commons.R.string.unknown_error_occurred)</ID>
+    <ID>MaxLineLength:Activity.kt:val</ID>
+    <ID>MaxLineLength:Activity.kt:val navBarInsets = windowManager.currentWindowMetrics.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars())</ID>
+    <ID>MaxLineLength:Activity.kt:val priorRecord = if (reusedEntry) mediaDB.getDeletedMediaFromFullPath("$RECYCLE_BIN$source") else null</ID>
+    <ID>MaxLineLength:Activity.kt:}</ID>
+    <ID>MaxLineLength:AllFilesPermissionDialog.kt:AllFilesPermissionDialog$val activity: BaseSimpleActivity</ID>
+    <ID>MaxLineLength:ChangeFileThumbnailStyleDialog.kt:ChangeFileThumbnailStyleDialog$dialogFileStyleShowThumbnailFileTypesHolder.setOnClickListener { dialogFileStyleShowThumbnailFileTypes.toggle() }</ID>
+    <ID>MaxLineLength:ChangeFileThumbnailStyleDialog.kt:ChangeFileThumbnailStyleDialog$dialogFileStyleShowThumbnailVideoDurationHolder.setOnClickListener { dialogFileStyleShowThumbnailVideoDuration.toggle() }</ID>
+    <ID>MaxLineLength:ChangeFolderThumbnailStyleDialog.kt:ChangeFolderThumbnailStyleDialog$class</ID>
+    <ID>MaxLineLength:ChangeFolderThumbnailStyleDialog.kt:ChangeFolderThumbnailStyleDialog$val cornerRadius = root.resources.getDimension(org.fossify.commons.R.dimen.rounded_corner_radius_big).toInt()</ID>
+    <ID>MaxLineLength:ChangeFolderThumbnailStyleDialog.kt:ChangeFolderThumbnailStyleDialog$val useRoundedCornersLayout = binding.dialogRadioFolderStyle.checkedRadioButtonId == R.id.dialog_radio_folder_rounded_corners</ID>
+    <ID>MaxLineLength:ChangeViewTypeDialog.kt:ChangeViewTypeDialog$(!fromFoldersView &amp;&amp; (config.getFolderIncludeSubfolders(pathToUse) || (isGroupDirectSubfoldersEnabled &amp;&amp; hasSubdirectories)))</ID>
+    <ID>MaxLineLength:ChangeViewTypeDialog.kt:ChangeViewTypeDialog$config.saveSpaceGroupDirectSubfolders(spaceId, binding.changeViewTypeDialogGroupDirectSubfolders.isChecked)</ID>
+    <ID>MaxLineLength:ChangeViewTypeDialog.kt:ChangeViewTypeDialog$groupDirectSubfoldersDivider.beVisibleIf(canGroupDirectSubfolders || !fromFoldersView || canIncludeSubfolders)</ID>
+    <ID>MaxLineLength:ChangeViewTypeDialog.kt:ChangeViewTypeDialog$private val isValidFolderPath = path.isNotEmpty() &amp;&amp; path != SHOW_ALL &amp;&amp; path != FAVORITES &amp;&amp; path != RECYCLE_BIN &amp;&amp; path != SPACE_FILES</ID>
+    <ID>MaxLineLength:ChangeViewTypeDialog.kt:ChangeViewTypeDialog$val</ID>
+    <ID>MaxLineLength:Config.kt:Config$fun getFolderViewType</ID>
+    <ID>MaxLineLength:Config.kt:Config$fun getLastVideoPosition</ID>
+    <ID>MaxLineLength:Config.kt:Config$normalized.startsWith("$oldNormalized/", true) -&gt; newNormalized + normalized.substring(oldNormalized.length)</ID>
+    <ID>MaxLineLength:Config.kt:Config$set(allowRotatingWithGestures) = prefs.edit().putBoolean(ALLOW_ROTATING_WITH_GESTURES, allowRotatingWithGestures).apply()</ID>
+    <ID>MaxLineLength:Config.kt:Config$set(avoidShowingAllFilesPrompt) = prefs.edit().putBoolean(AVOID_SHOWING_ALL_FILES_PROMPT, avoidShowingAllFilesPrompt).apply()</ID>
+    <ID>MaxLineLength:Config.kt:Config$set(deleteNewEmptyFoldersOnExit) = prefs.edit().putBoolean(DELETE_NEW_EMPTY_FOLDERS_ON_EXIT, deleteNewEmptyFoldersOnExit).apply()</ID>
+    <ID>MaxLineLength:Config.kt:Config$set(excludedFolders) = prefs.edit().remove(EXCLUDED_FOLDERS).putStringSet(EXCLUDED_FOLDERS, excludedFolders).apply()</ID>
+    <ID>MaxLineLength:Config.kt:Config$set(includedFolders) = prefs.edit().remove(INCLUDED_FOLDERS).putStringSet(INCLUDED_FOLDERS, includedFolders).apply()</ID>
+    <ID>MaxLineLength:Config.kt:Config$set(isExcludedPasswordProtectionOn) = prefs.edit().putBoolean(EXCLUDED_PASSWORD_PROTECTION, isExcludedPasswordProtectionOn).apply()</ID>
+    <ID>MaxLineLength:Config.kt:Config$set(lastEditorCropAspectRatio) = prefs.edit().putInt(LAST_EDITOR_CROP_ASPECT_RATIO, lastEditorCropAspectRatio).apply()</ID>
+    <ID>MaxLineLength:Config.kt:Config$set(lastEditorCropOtherAspectRatioX) = prefs.edit().putFloat(LAST_EDITOR_CROP_OTHER_ASPECT_RATIO_X, lastEditorCropOtherAspectRatioX).apply()</ID>
+    <ID>MaxLineLength:Config.kt:Config$set(lastEditorCropOtherAspectRatioY) = prefs.edit().putFloat(LAST_EDITOR_CROP_OTHER_ASPECT_RATIO_Y, lastEditorCropOtherAspectRatioY).apply()</ID>
+    <ID>MaxLineLength:Config.kt:Config$set(lastExportedFavoritesFolder) = prefs.edit { putString(LAST_EXPORTED_FAVORITES_FOLDER, lastExportedFavoritesFolder) }</ID>
+    <ID>MaxLineLength:Config.kt:Config$set(searchAllFilesByDefault) = prefs.edit().putBoolean(SEARCH_ALL_FILES_BY_DEFAULT, searchAllFilesByDefault).apply()</ID>
+    <ID>MaxLineLength:Config.kt:Config$set(showRecycleBinAtFolders) = prefs.edit().putBoolean(SHOW_RECYCLE_BIN_AT_FOLDERS, showRecycleBinAtFolders).apply()</ID>
+    <ID>MaxLineLength:Config.kt:Config$set(showThumbnailVideoDuration) = prefs.edit().putBoolean(SHOW_THUMBNAIL_VIDEO_DURATION, showThumbnailVideoDuration).apply()</ID>
+    <ID>MaxLineLength:Config.kt:Config$set(tempSkipDeleteConfirmation) = prefs.edit().putBoolean(TEMP_SKIP_DELETE_CONFIRMATION, tempSkipDeleteConfirmation).apply()</ID>
+    <ID>MaxLineLength:Config.kt:Config$set(temporarilyShowExcluded) = prefs.edit().putBoolean(TEMPORARILY_SHOW_EXCLUDED, temporarilyShowExcluded).apply()</ID>
+    <ID>MaxLineLength:ConfirmFolderDeletionDetailsDialog.kt:ConfirmFolderDeletionDetailsDialog$activity.getString(R.string.delete_subfolders_and_files_warning, subfoldersText, namesSummary, filesText)</ID>
+    <ID>MaxLineLength:Constants.kt:const val DEFAULT_BOTTOM_ACTIONS = BOTTOM_ACTION_TOGGLE_FAVORITE or BOTTOM_ACTION_EDIT or BOTTOM_ACTION_SHARE or BOTTOM_ACTION_DELETE</ID>
+    <ID>MaxLineLength:Context.kt:// but /storage/emulated/0/Pictures is empty, still Pictures with the first folders thumbnails and proper other info</ID>
+    <ID>MaxLineLength:Context.kt:if (roundCorners == ROUNDED_CORNERS_SMALL) org.fossify.commons.R.dimen.rounded_corner_radius_small else org.fossify.commons.R.dimen.rounded_corner_radius_big</ID>
+    <ID>MaxLineLength:CustomAspectRatioDialog.kt:CustomAspectRatioDialog$val activity: BaseSimpleActivity</ID>
+    <ID>MaxLineLength:DateTakensDao.kt:DateTakensDao$@Query("SELECT full_path, filename, parent_path, date_taken, last_fixed, last_modified FROM date_takens WHERE parent_path = :path COLLATE NOCASE")</ID>
+    <ID>MaxLineLength:DirectoryAdapter.kt:DirectoryAdapter$(!isRPlus() || isExternalStorageManager()) &amp;&amp; selectedPaths.any { !it.doesThisOrParentHaveNoMedia(HashMap(), null) }</ID>
+    <ID>MaxLineLength:DirectoryAdapter.kt:DirectoryAdapter$(!isRPlus() || isExternalStorageManager()) &amp;&amp; selectedPaths.any { it.doesThisOrParentHaveNoMedia(HashMap(), null) }</ID>
+    <ID>MaxLineLength:DirectoryAdapter.kt:DirectoryAdapter$((hasDirs &amp;&amp; !hasMedia &amp;&amp; getAddableSelectedPaths(selectedPaths).isNotEmpty()) || (!hasDirs &amp;&amp; hasMedia))</ID>
+    <ID>MaxLineLength:DirectoryAdapter.kt:DirectoryAdapter$activity.directoryDB.updateDirectoryAfterRename(firstDir.tmb, firstDir.name, firstDir.path, sourcePath)</ID>
+    <ID>MaxLineLength:DirectoryAdapter.kt:DirectoryAdapter$dirLocation.setImageResource(if (directory.location == LOCATION_SD) org.fossify.commons.R.drawable.ic_sd_card_vector else org.fossify.commons.R.drawable.ic_usb_vector)</ID>
+    <ID>MaxLineLength:DirectoryAdapter.kt:DirectoryAdapter$dirThumbnail.setImageDrawable(AppCompatResources.getDrawable(activity, R.drawable.ic_empty_folder_vector))</ID>
+    <ID>MaxLineLength:DirectoryAdapter.kt:DirectoryAdapter$dirThumbnail.setImageDrawable(AppCompatResources.getDrawable(activity, R.drawable.ic_vector_warning_colored))</ID>
+    <ID>MaxLineLength:DirectoryAdapter.kt:DirectoryAdapter$findItem(R.id.cab_empty_disable_recycle_bin).isVisible = !hasMedia &amp;&amp; isOneItemSelected &amp;&amp; selectedPaths.first() == RECYCLE_BIN</ID>
+    <ID>MaxLineLength:DirectoryAdapter.kt:DirectoryAdapter$findItem(R.id.cab_empty_recycle_bin).isVisible = !hasMedia &amp;&amp; isOneItemSelected &amp;&amp; selectedPaths.first() == RECYCLE_BIN</ID>
+    <ID>MaxLineLength:DirectoryAdapter.kt:DirectoryAdapter$findItem(R.id.cab_rename).isVisible = !hasMedia &amp;&amp; isOneItemSelected &amp;&amp; !selectedPaths.contains(FAVORITES) &amp;&amp; !selectedPaths.contains(RECYCLE_BIN)</ID>
+    <ID>MaxLineLength:DirectoryAdapter.kt:DirectoryAdapter$folderStyle == FOLDER_STYLE_SQUARE -&gt; DirectoryItemGridSquareBinding.inflate(layoutInflater, parent, false)</ID>
+    <ID>MaxLineLength:DirectoryAdapter.kt:DirectoryAdapter$if</ID>
+    <ID>MaxLineLength:DirectoryAdapter.kt:DirectoryAdapter$if (isListViewType) PhotoItemListBinding.bind(holder.itemView).mediumThumbnail else PhotoItemGridBinding.bind(holder.itemView).mediumThumbnail</ID>
+    <ID>MaxLineLength:DirectoryAdapter.kt:DirectoryAdapter$if (isListViewType) VideoItemListBinding.bind(holder.itemView).mediumThumbnail else VideoItemGridBinding.bind(holder.itemView).mediumThumbnail</ID>
+    <ID>MaxLineLength:DirectoryAdapter.kt:DirectoryAdapter$mediumThumbnail.setImageDrawable(AppCompatResources.getDrawable(activity, R.drawable.ic_vector_warning_colored))</ID>
+    <ID>MaxLineLength:DirectoryAdapter.kt:DirectoryAdapter$normalized.startsWith("$oldNormalized/", true) -&gt; newNormalized + normalized.substring(oldNormalized.length)</ID>
+    <ID>MaxLineLength:DirectoryAdapter.kt:DirectoryAdapter$paths.filter { config.isFolderProtected(it) &amp;&amp; config.getFolderProtectionType(it) == tabToShow &amp;&amp; config.getFolderProtectionHash(it) == hashToCheck }</ID>
+    <ID>MaxLineLength:DirectoryAdapter.kt:DirectoryAdapter$private</ID>
+    <ID>MaxLineLength:DirectoryAdapter.kt:DirectoryAdapter$private fun getAlbumCoversWithout</ID>
+    <ID>MaxLineLength:DirectoryAdapter.kt:DirectoryAdapter$return spaceMedia.getOrNull(getSpaceMediaIndex(position))?.getBubbleText(directorySorting, activity, dateFormat, timeFormat) ?: ""</ID>
+    <ID>MaxLineLength:DirectoryAdapter.kt:DirectoryAdapter$selectedPaths.filter { it != FAVORITES &amp;&amp; it != RECYCLE_BIN &amp;&amp; (selectedPaths.size == 1 || !config.isFolderProtected(it)) }</ID>
+    <ID>MaxLineLength:DirectoryAdapter.kt:DirectoryAdapter$val removeDir = directory.path.doesThisOrParentHaveNoMedia(HashMap(), null) &amp;&amp; !includedFolders.contains(directory.path)</ID>
+    <ID>MaxLineLength:DirectoryDao.kt:DirectoryDao$@Query("SELECT path, thumbnail, filename, media_count, last_modified, date_taken, size, location, media_types, sort_value FROM directories")</ID>
+    <ID>MaxLineLength:DirectoryDao.kt:DirectoryDao$@Query("UPDATE OR REPLACE directories SET thumbnail = :thumbnail, media_count = :mediaCnt, last_modified = :lastModified, date_taken = :dateTaken, size = :size, media_types = :mediaTypes, sort_value = :sortValue WHERE path = :path COLLATE NOCASE")</ID>
+    <ID>MaxLineLength:DirectoryDao.kt:DirectoryDao$@Query("UPDATE directories SET thumbnail = :thumbnail, filename = :name, path = :newPath WHERE path = :oldPath COLLATE NOCASE")</ID>
+    <ID>MaxLineLength:DirectoryDao.kt:DirectoryDao$fun</ID>
+    <ID>MaxLineLength:DirectoryItemBinding.kt:GridDirectoryItemRoundedCornersBinding$class</ID>
+    <ID>MaxLineLength:EditActivity.kt:EditActivity$binding.bottomEditorDrawActions.bottomDrawWidth.setColors(getProperTextColor(), getProperPrimaryColor(), getProperBackgroundColor())</ID>
+    <ID>MaxLineLength:EditActivity.kt:EditActivity$if</ID>
+    <ID>MaxLineLength:EditActivity.kt:EditActivity$val layoutManager = binding.bottomEditorFilterActions.bottomActionsFilterList.layoutManager as LinearLayoutManager</ID>
+    <ID>MaxLineLength:EditActivity.kt:EditActivity$}</ID>
+    <ID>MaxLineLength:EditActivity.kt:EditActivity.&lt;no name provided&gt;$if</ID>
+    <ID>MaxLineLength:EditActivity.kt:EditActivity.&lt;no name provided&gt;$override</ID>
+    <ID>MaxLineLength:ExcludeFolderDialog.kt:ExcludeFolderDialog$radioGroup!!.addView(radioButton, RadioGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))</ID>
+    <ID>MaxLineLength:ExcludeFolderDialog.kt:ExcludeFolderDialog$val path = if (alternativePaths.isEmpty()) selectedPaths[0] else alternativePaths[radioGroup!!.checkedRadioButtonId]</ID>
+    <ID>MaxLineLength:FavoritesDao.kt:FavoritesDao$@Query("SELECT favorites.full_path FROM favorites INNER JOIN media ON favorites.full_path = media.full_path WHERE media.deleted_ts = 0")</ID>
+    <ID>MaxLineLength:FavoritesDao.kt:FavoritesDao$@Query("UPDATE OR REPLACE favorites SET filename = :newFilename, full_path = :newFullPath, parent_path = :newParentPath WHERE full_path = :oldPath COLLATE NOCASE")</ID>
+    <ID>MaxLineLength:GalleryDatabase.kt:GalleryDatabase$@Database(entities = [Directory::class, Medium::class, Widget::class, DateTaken::class, Favorite::class], version = 10, exportSchema = false)</ID>
+    <ID>MaxLineLength:GalleryDatabase.kt:GalleryDatabase.Companion.&lt;no name provided&gt;$db.execSQL("CREATE TABLE IF NOT EXISTS `date_takens` (`id` INTEGER PRIMARY KEY AUTOINCREMENT, `full_path` TEXT NOT NULL, `filename` TEXT NOT NULL, `parent_path` TEXT NOT NULL, `date_taken` INTEGER NOT NULL, `last_fixed` INTEGER NOT NULL)")</ID>
+    <ID>MaxLineLength:GalleryDatabase.kt:GalleryDatabase.Companion.&lt;no name provided&gt;$db.execSQL("CREATE TABLE IF NOT EXISTS `favorites` (`id` INTEGER PRIMARY KEY AUTOINCREMENT, `full_path` TEXT NOT NULL, `filename` TEXT NOT NULL, `parent_path` TEXT NOT NULL)")</ID>
+    <ID>MaxLineLength:GalleryDatabase.kt:GalleryDatabase.Companion.&lt;no name provided&gt;$db.execSQL("CREATE TABLE IF NOT EXISTS `widgets` (`id` INTEGER PRIMARY KEY AUTOINCREMENT, `widget_id` INTEGER NOT NULL, `folder_path` TEXT NOT NULL)")</ID>
+    <ID>MaxLineLength:GetMediaAsynctask.kt:GetMediaAsynctask$foldersToScan</ID>
+    <ID>MaxLineLength:GetMediaAsynctask.kt:GetMediaAsynctask$mPath</ID>
+    <ID>MaxLineLength:GrantAllFilesDialog.kt:GrantAllFilesDialog$.</ID>
+    <ID>MaxLineLength:GridSpacingItemDecoration.kt:GridSpacingItemDecoration$override</ID>
+    <ID>MaxLineLength:InstantItemSwitch.kt:InstantItemSwitch$if</ID>
+    <ID>MaxLineLength:MainActivity.kt:MainActivity$(dir.absolutePath.lowercase() in noMediaFolders || (canCheckNoMediaFiles &amp;&amp; File(dir, NOMEDIA).exists()))</ID>
+    <ID>MaxLineLength:MainActivity.kt:MainActivity$// The bin lists a file by the type that was saved with it, so a visible portrait cover has to be saved as a portrait</ID>
+    <ID>MaxLineLength:MainActivity.kt:MainActivity$// The grid still shows the previous space, so onPause must not save its scroll and subfolders as this space's</ID>
+    <ID>MaxLineLength:MainActivity.kt:MainActivity$// clears stale media left over from a previously active space or visibility change, while keeping it for a refresh of the same space and visibility</ID>
+    <ID>MaxLineLength:MainActivity.kt:MainActivity$// exclude probably unwanted folders, for example facebook stickers are split between hundreds of separate folders like</ID>
+    <ID>MaxLineLength:MainActivity.kt:MainActivity$// multi-pick requests also keep the tile to open MediaActivity, since DirectoryAdapter lacks selection confirmation</ID>
+    <ID>MaxLineLength:MainActivity.kt:MainActivity$// recyclerview sometimes becomes empty at init/update, triggering an invisible refresh like this seems to work fine</ID>
+    <ID>MaxLineLength:MainActivity.kt:MainActivity$// the destination picker (copy or move) and the media picker (fill an empty folder) are both launched from inside the app</ID>
+    <ID>MaxLineLength:MainActivity.kt:MainActivity$// the media screen can switch spaces in place and already saved the state of the space it left, so it is</ID>
+    <ID>MaxLineLength:MainActivity.kt:MainActivity$// the same visibility the gallery uses, a subfolder with a .nomedia file hides its media and its own subfolders.</ID>
+    <ID>MaxLineLength:MainActivity.kt:MainActivity$// update directories and media files in the local db, delete invalid items. Intentionally creating a new thread</ID>
+    <ID>MaxLineLength:MainActivity.kt:MainActivity$// we are looping through the already displayed folders looking for changes, do not do anything if nothing changed</ID>
+    <ID>MaxLineLength:MainActivity.kt:MainActivity$VIDEO_PLAYER_APP -&gt; if (config.gestureVideoPlayer) launchGesturePlayer(path) else openMediumInViewPager(path)</ID>
+    <ID>MaxLineLength:MainActivity.kt:MainActivity$getCachedMedia</ID>
+    <ID>MaxLineLength:MainActivity.kt:MainActivity$if</ID>
+    <ID>MaxLineLength:MainActivity.kt:MainActivity$private</ID>
+    <ID>MaxLineLength:MainActivity.kt:MainActivity$}</ID>
+    <ID>MaxLineLength:ManageFoldersAdapter.kt:ManageFoldersAdapter$activity: BaseSimpleActivity</ID>
+    <ID>MaxLineLength:MediaActivity.kt:MediaActivity$// "Show all folders content" is stored per space, so neither the space being left nor the target one is reset</ID>
+    <ID>MaxLineLength:MediaActivity.kt:MediaActivity$// picking media for another app or for an empty folder, the folder must not be remembered and the spaces only change the shown folders</ID>
+    <ID>MaxLineLength:MediaActivity.kt:MediaActivity$// the screen mode this activity was launched in, kept apart from the saved "Show all folders content" preference of the</ID>
+    <ID>MaxLineLength:MediaActivity.kt:MediaActivity$if</ID>
+    <ID>MaxLineLength:MediaActivity.kt:MediaActivity$val deletedPaths = filtered.map { it.path }.filter { !getDoesFilePathExist(it, otgPath) }.toHashSet()</ID>
+    <ID>MaxLineLength:MediaAdapter.kt:MediaAdapter$!isAGetIntent &amp;&amp; !isInRecycleBin &amp;&amp; activeSpace != null &amp;&amp; selectedPaths.any { it.isFileInSpace(activeSpace) }</ID>
+    <ID>MaxLineLength:MediaAdapter.kt:MediaAdapter$// the grid can change while the recycle bin is checked, so the positions come from the list as it is now</ID>
+    <ID>MaxLineLength:MediaAdapter.kt:MediaAdapter$findItem(R.id.cab_add_to_space)?.isVisible = !isAGetIntent &amp;&amp; !isInRecycleBin &amp;&amp; config.getSpaces().isNotEmpty()</ID>
+    <ID>MaxLineLength:MediaAdapter.kt:MediaAdapter$findItem(R.id.cab_confirm_selection).isVisible = isAGetIntent &amp;&amp; allowMultiplePicks &amp;&amp; selectedKeys.isNotEmpty()</ID>
+    <ID>MaxLineLength:MediaAdapter.kt:MediaAdapter$findItem(R.id.cab_restore_recycle_bin_files).isVisible = selectedPaths.all { it.startsWith(activity.recycleBinPath) }</ID>
+    <ID>MaxLineLength:MediaAdapter.kt:MediaAdapter$if (config.useRecycleBin &amp;&amp; !config.tempSkipRecycleBin &amp;&amp; !isRecycleBin) org.fossify.commons.R.string.move_to_recycle_bin_confirmation else org.fossify.commons.R.string.deletion_confirmation</ID>
+    <ID>MaxLineLength:MediaAdapter.kt:MediaAdapter$mediumThumbnail.setImageDrawable(AppCompatResources.getDrawable(activity, R.drawable.ic_vector_warning_colored))</ID>
+    <ID>MaxLineLength:MediaAdapter.kt:MediaAdapter$menu.findItem(R.id.cab_add_to_favorites).isVisible = selectedItems.none { it.getIsInRecycleBin() } &amp;&amp; selectedItems.any { !it.isFavorite }</ID>
+    <ID>MaxLineLength:MediaAdapter.kt:MediaAdapter$menu.findItem(R.id.cab_hide).isVisible = (!isRPlus() || isExternalStorageManager()) &amp;&amp; !isInRecycleBin &amp;&amp; selectedItems.any { !it.isHidden() }</ID>
+    <ID>MaxLineLength:MediaAdapter.kt:MediaAdapter$menu.findItem(R.id.cab_remove_from_favorites).isVisible = selectedItems.none { it.getIsInRecycleBin() } &amp;&amp; selectedItems.any { it.isFavorite }</ID>
+    <ID>MaxLineLength:MediaAdapter.kt:MediaAdapter$menu.findItem(R.id.cab_unhide).isVisible = (!isRPlus() || isExternalStorageManager()) &amp;&amp; !isInRecycleBin &amp;&amp; selectedItems.any { it.isHidden() }</ID>
+    <ID>MaxLineLength:MediaAdapter.kt:MediaAdapter$private fun getItemWithKey: Medium?</ID>
+    <ID>MaxLineLength:MediaAdapter.kt:MediaAdapter$val deleteItemsString = resources.getQuantityString(org.fossify.commons.R.plurals.delete_items, itemsCnt, itemsCnt)</ID>
+    <ID>MaxLineLength:MediaAdapter.kt:MediaAdapter$val isSDOrOtgRootFolder = activity.isAStorageRootFolder(firstPath.getParentPath()) &amp;&amp; !firstPath.startsWith(activity.internalStoragePath)</ID>
+    <ID>MaxLineLength:MediaAdapter.kt:MediaAdapter$val safPath = selectedPaths.firstOrNull { activity.needsStupidWritePermissions(it) } ?: getFirstSelectedItemPath() ?: return</ID>
+    <ID>MaxLineLength:MediaAdapter.kt:MediaAdapter$val sdk30SAFPath = selectedPaths.firstOrNull { activity.isAccessibleWithSAFSdk30(it) } ?: getFirstSelectedItemPath() ?: return@handleSAFDialog</ID>
+    <ID>MaxLineLength:MediaFetcher.kt:MediaFetcher$(folder.equals(normalizedRoot, ignoreCase = true) || folder.startsWith(subfolderPrefix, ignoreCase = true))</ID>
+    <ID>MaxLineLength:MediaFetcher.kt:MediaFetcher$AlphanumericComparator().compare(o1.name.normalizeString().lowercase(Locale.getDefault()), o2.name.normalizeString().lowercase(Locale.getDefault()))</ID>
+    <ID>MaxLineLength:MediaFetcher.kt:MediaFetcher$AlphanumericComparator().compare(o1.path.lowercase(Locale.getDefault()), o2.path.lowercase(Locale.getDefault()))</ID>
+    <ID>MaxLineLength:MediaFetcher.kt:MediaFetcher$FAVORITES -&gt; favoritePaths.filter { showHidden || !it.contains("/.") }.map { File(it) }.toMutableList() as ArrayList&lt;File&gt;</ID>
+    <ID>MaxLineLength:MediaFetcher.kt:MediaFetcher$Medium(null, filename, path, path.getParentPath(), lastModified, dateTaken, size, type, videoDuration, isFavorite, 0L, mediaStoreId)</ID>
+    <ID>MaxLineLength:MediaFetcher.kt:MediaFetcher$curPath</ID>
+    <ID>MaxLineLength:MediaFetcher.kt:MediaFetcher$curPath: String</ID>
+    <ID>MaxLineLength:MediaFetcher.kt:MediaFetcher$file.uri.toString().replaceFirst("${context.config.OTGTreeUri}/document/${context.config.OTGPartition}%3A", "${context.config.OTGPath}/")</ID>
+    <ID>MaxLineLength:MediaFetcher.kt:MediaFetcher$folders: List&lt;String&gt;</ID>
+    <ID>MaxLineLength:MediaFetcher.kt:MediaFetcher$getAndroid11FolderMedia(isPickImage, isPickVideo, favoritePaths, false, getProperDateTaken, HashMap(dateTakens))</ID>
+    <ID>MaxLineLength:MediaFetcher.kt:MediaFetcher$getAndroid11FolderMedia(isPickImage, isPickVideo, favoritePaths, true, getProperDateTaken, HashMap(dateTakens))</ID>
+    <ID>MaxLineLength:MediaFetcher.kt:MediaFetcher$grouping and GROUP_BY_LAST_MODIFIED_DAILY != 0 || grouping and GROUP_BY_DATE_TAKEN_DAILY != 0</ID>
+    <ID>MaxLineLength:MediaFetcher.kt:MediaFetcher$grouping and GROUP_BY_LAST_MODIFIED_MONTHLY != 0 || grouping and GROUP_BY_DATE_TAKEN_MONTHLY != 0 -&gt; formatDate(key, false)</ID>
+    <ID>MaxLineLength:MediaFetcher.kt:MediaFetcher$if</ID>
+    <ID>MaxLineLength:MediaFetcher.kt:MediaFetcher$lastModifieds: HashMap&lt;String, Long&gt;</ID>
+    <ID>MaxLineLength:MediaFetcher.kt:MediaFetcher$o1.name.normalizeString().lowercase(Locale.getDefault()).compareTo(o2.name.normalizeString().lowercase(Locale.getDefault()))</ID>
+    <ID>MaxLineLength:MediaFetcher.kt:MediaFetcher$val</ID>
+    <ID>MaxLineLength:MediaFetcher.kt:MediaFetcher$val cover = portraitFiles.firstOrNull { it.name.contains("cover", true) } ?: portraitFiles.firstOrNull()</ID>
+    <ID>MaxLineLength:MediaFetcher.kt:MediaFetcher$val files = getAndroid11FolderMedia(isPickImage, isPickVideo, favoritePaths, false, getProperDateTaken, dateTakens)</ID>
+    <ID>MaxLineLength:MediaFetcher.kt:MediaFetcher$val foldersToScan = config.everShownFolders.filter { it == FAVORITES || it == RECYCLE_BIN || context.getDoesFilePathExist(it, otgPath) }.toHashSet()</ID>
+    <ID>MaxLineLength:MediaFetcher.kt:MediaFetcher$val medium = Medium(null, filename, path, file.parent.orEmpty(), lastModified, dateTaken, size, type, videoDuration, isFavorite, 0L, 0L)</ID>
+    <ID>MaxLineLength:MediaFetcher.kt:MediaFetcher$val medium = Medium(null, filename, path, folder, dateModified, dateTaken, size, type, videoDuration, isFavorite, 0L, 0L)</ID>
+    <ID>MaxLineLength:MediaFetcher.kt:MediaFetcher$val newMedia = getMediaOnOTG(curPath, isPickImage, isPickVideo, filterMedia, favoritePaths, getVideoDurations)</ID>
+    <ID>MaxLineLength:MediaSideScroll.kt:MediaSideScroll$activity: Activity</ID>
+    <ID>MaxLineLength:Medium.kt:Medium$fun isHeic</ID>
+    <ID>MaxLineLength:MediumDao.kt:MediumDao$@Query("SELECT filename, full_path, parent_path, last_modified, date_taken, size, type, video_duration, is_favorite, deleted_ts, media_store_id FROM media WHERE deleted_ts != 0 AND full_path = :path COLLATE NOCASE")</ID>
+    <ID>MaxLineLength:MediumDao.kt:MediumDao$@Query("SELECT filename, full_path, parent_path, last_modified, date_taken, size, type, video_duration, is_favorite, deleted_ts, media_store_id FROM media WHERE deleted_ts != 0")</ID>
+    <ID>MaxLineLength:MediumDao.kt:MediumDao$@Query("SELECT filename, full_path, parent_path, last_modified, date_taken, size, type, video_duration, is_favorite, deleted_ts, media_store_id FROM media WHERE deleted_ts &lt; :timestmap AND deleted_ts != 0")</ID>
+    <ID>MaxLineLength:MediumDao.kt:MediumDao$@Query("SELECT filename, full_path, parent_path, last_modified, date_taken, size, type, video_duration, is_favorite, deleted_ts, media_store_id FROM media WHERE deleted_ts = 0 AND full_path COLLATE NOCASE IN (:paths)")</ID>
+    <ID>MaxLineLength:MediumDao.kt:MediumDao$@Query("SELECT filename, full_path, parent_path, last_modified, date_taken, size, type, video_duration, is_favorite, deleted_ts, media_store_id FROM media WHERE deleted_ts = 0 AND is_favorite = 1")</ID>
+    <ID>MaxLineLength:MediumDao.kt:MediumDao$@Query("SELECT filename, full_path, parent_path, last_modified, date_taken, size, type, video_duration, is_favorite, deleted_ts, media_store_id FROM media WHERE deleted_ts = 0 AND parent_path = :path COLLATE NOCASE")</ID>
+    <ID>MaxLineLength:MediumDao.kt:MediumDao$@Query("UPDATE OR REPLACE media SET filename = :newFilename, full_path = :newFullPath, parent_path = :newParentPath WHERE full_path = :oldPath COLLATE NOCASE")</ID>
+    <ID>MaxLineLength:MediumDao.kt:MediumDao$@Query("UPDATE OR REPLACE media SET full_path = :newPath, deleted_ts = :deletedTS WHERE full_path = :oldPath COLLATE NOCASE")</ID>
+    <ID>MaxLineLength:MultiFolderPickerDialog.kt:MultiFolderPickerDialog.FolderPickerAdapter$private val folderIconPadding = activity.resources.getDimensionPixelSize(org.fossify.commons.R.dimen.medium_margin)</ID>
+    <ID>MaxLineLength:MyPagerAdapter.kt:MyPagerAdapter$class</ID>
+    <ID>MaxLineLength:MyWidgetProvider.kt:MyWidgetProvider$override</ID>
+    <ID>MaxLineLength:MyWidgetProvider.kt:MyWidgetProvider$val pendingIntent = PendingIntent.getActivity(context, widget.widgetId, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)</ID>
+    <ID>MaxLineLength:NewPhotoFetcher.kt:NewPhotoFetcher$if</ID>
+    <ID>MaxLineLength:PhotoFragment.kt:PhotoFragment$if</ID>
+    <ID>MaxLineLength:PhotoFragment.kt:PhotoFragment$orient = exif2.getTag(ExifInterface.TAG_ORIENTATION)?.getValueAsInt(defaultOrientation) ?: defaultOrientation</ID>
+    <ID>MaxLineLength:PhotoFragment.kt:PhotoFragment$resources.getDimension(R.dimen.portrait_photos_stripe_height).toInt()</ID>
+    <ID>MaxLineLength:PhotoFragment.kt:PhotoFragment$val file = File(appContext.externalCacheDir, requireNotNull(Uri.parse(originalPath).lastPathSegment))</ID>
+    <ID>MaxLineLength:PhotoFragment.kt:PhotoFragment$val imageParser = JpegImageParser().getXmpXml(ByteSourceInputStream(it, mMedium.name), HashMap&lt;String, Any&gt;())</ID>
+    <ID>MaxLineLength:PhotoFragment.kt:PhotoFragment$var pathToLoad = if (getFilePathToShow().startsWith("content://")) getFilePathToShow() else "file://${getFilePathToShow()}"</ID>
+    <ID>MaxLineLength:PhotoFragment.kt:PhotoFragment.&lt;no name provided&gt;$binding.gesturesView.controller.settings.isZoomEnabled = mMedium.isRaw() || mCurrentRotationDegrees != 0 || allowZoomingImages == false</ID>
+    <ID>MaxLineLength:PhotoFragment.kt:PhotoFragment.&lt;no name provided&gt;$override</ID>
+    <ID>MaxLineLength:PhotoFragment.kt:PhotoFragment.&lt;no name provided&gt;$setTextColor(if (context.config.blackBackground) Color.WHITE else context.getProperTextColor())</ID>
+    <ID>MaxLineLength:PhotoFragment.kt:PhotoFragment.&lt;no name provided&gt;$val useHeight = if (mImageOrientation == ORIENTATION_ROTATE_90 || mImageOrientation == ORIENTATION_ROTATE_270) sWidth else sHeight</ID>
+    <ID>MaxLineLength:PhotoFragment.kt:PhotoFragment.&lt;no name provided&gt;$val useWidth = if (mImageOrientation == ORIENTATION_ROTATE_90 || mImageOrientation == ORIENTATION_ROTATE_270) sHeight else sWidth</ID>
+    <ID>MaxLineLength:PhotoVideoActivity.kt:PhotoVideoActivity$binding.bottomActions.bottomEdit.beVisibleIf(visibleBottomActions and BOTTOM_ACTION_EDIT != 0 &amp;&amp; mMedium?.isImage() == true)</ID>
+    <ID>MaxLineLength:PhotoVideoActivity.kt:PhotoVideoActivity$binding.bottomActions.bottomSetAs.beVisibleIf(visibleBottomActions and BOTTOM_ACTION_SET_AS != 0 &amp;&amp; mMedium?.isImage() == true)</ID>
+    <ID>MaxLineLength:PhotoVideoActivity.kt:PhotoVideoActivity$binding.fragmentViewerToolbar.title = Html.fromHtml("&lt;font color='${Color.WHITE.toHex()}'&gt;${mMedium!!.name}&lt;/font&gt;", Html.FROM_HTML_MODE_LEGACY)</ID>
+    <ID>MaxLineLength:PhotoVideoActivity.kt:PhotoVideoActivity$findItem(R.id.menu_edit).isVisible = mMedium?.isImage() == true &amp;&amp; mUri?.scheme == "file" &amp;&amp; visibleBottomActions and BOTTOM_ACTION_EDIT == 0</ID>
+    <ID>MaxLineLength:PhotoVideoActivity.kt:PhotoVideoActivity$findItem(R.id.menu_properties).isVisible = mUri?.scheme == "file" &amp;&amp; visibleBottomActions and BOTTOM_ACTION_PROPERTIES == 0</ID>
+    <ID>MaxLineLength:PhotoVideoActivity.kt:PhotoVideoActivity$findItem(R.id.menu_set_as).isVisible = mMedium?.isImage() == true &amp;&amp; visibleBottomActions and BOTTOM_ACTION_SET_AS == 0</ID>
+    <ID>MaxLineLength:PhotoVideoActivity.kt:PhotoVideoActivity$if</ID>
+    <ID>MaxLineLength:PhotoVideoActivity.kt:PhotoVideoActivity$mMedium = Medium(null, filename, mUri.toString(), mUri!!.path!!.getParentPath(), 0, 0, file.length(), type, 0, false, 0L, 0)</ID>
+    <ID>MaxLineLength:PhotoVideoActivity.kt:PhotoVideoActivity$navigationIcon = resources.getColoredDrawableWithColor(org.fossify.commons.R.drawable.ic_arrow_left_vector, Color.WHITE)</ID>
+    <ID>MaxLineLength:PhotoVideoActivity.kt:PhotoVideoActivity$overflowIcon = resources.getColoredDrawableWithColor(org.fossify.commons.R.drawable.ic_three_dots_vector, Color.WHITE)</ID>
+    <ID>MaxLineLength:PhotoVideoActivity.kt:PhotoVideoActivity$val isFileFolderHidden = (File(realPath).isHidden || File(realPath.getParentPath(), NOMEDIA).exists() || realPath.contains("/."))</ID>
+    <ID>MaxLineLength:PicassoRegionDecoder.kt:PicassoRegionDecoder$if</ID>
+    <ID>MaxLineLength:PicassoRegionDecoder.kt:PicassoRegionDecoder$return bitmap ?: throw RuntimeException("Region decoder returned null bitmap - image format may not be supported")</ID>
+    <ID>MaxLineLength:PickDirectoryDialog.kt:PickDirectoryDialog$activity</ID>
+    <ID>MaxLineLength:PickDirectoryDialog.kt:PickDirectoryDialog$orientation = if (activity.config.scrollHorizontally &amp;&amp; isGridViewType) RecyclerView.HORIZONTAL else RecyclerView.VERTICAL</ID>
+    <ID>MaxLineLength:PickDirectoryDialog.kt:PickDirectoryDialog$val</ID>
+    <ID>MaxLineLength:PickDirectoryDialog.kt:PickDirectoryDialog$}</ID>
+    <ID>MaxLineLength:PickMediumDialog.kt:PickMediumDialog$activity</ID>
+    <ID>MaxLineLength:PickMediumDialog.kt:PickMediumDialog$orientation = if (config.scrollHorizontally &amp;&amp; isGridViewType) RecyclerView.HORIZONTAL else RecyclerView.VERTICAL</ID>
+    <ID>MaxLineLength:PickMediumDialog.kt:PickMediumDialog$val newGridDecoration = GridSpacingItemDecoration(spanCount, spacing, config.scrollHorizontally, config.fileRoundedCorners, media, useGridPosition)</ID>
+    <ID>MaxLineLength:PlaybackSpeedFragment.kt:PlaybackSpeedFragment$val background = ResourcesCompat.getDrawable(resources, org.fossify.commons.R.drawable.bottom_sheet_bg, requireContext().theme)</ID>
+    <ID>MaxLineLength:PortraitPhotosAdapter.kt:PortraitPhotosAdapter$class</ID>
+    <ID>MaxLineLength:ResizeMultipleImagesDialog.kt:ResizeMultipleImagesDialog$toast(resources.getQuantityString(R.plurals.failed_to_resize_images, failureCount, failureCount))</ID>
+    <ID>MaxLineLength:ResizeWithPathDialog.kt:ResizeWithPathDialog$class</ID>
+    <ID>MaxLineLength:ResizeWithPathDialog.kt:ResizeWithPathDialog$val title = String.format(activity.getString(org.fossify.commons.R.string.file_already_exists_overwrite), newFilename)</ID>
+    <ID>MaxLineLength:SearchActivity.kt:SearchActivity$binding.searchGrid.layoutParams = RelativeLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)</ID>
+    <ID>MaxLineLength:SearchActivity.kt:SearchActivity$binding.searchGrid.layoutParams = RelativeLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT)</ID>
+    <ID>MaxLineLength:SearchActivity.kt:SearchActivity$val decoration = GridSpacingItemDecoration(spanCount, spacing, config.scrollHorizontally, config.fileRoundedCorners, media, true)</ID>
+    <ID>MaxLineLength:SearchActivity.kt:SearchActivity$val deletedPaths = filtered.map { it.path }.filter { !getDoesFilePathExist(it, otgPath) }.toHashSet()</ID>
+    <ID>MaxLineLength:SearchActivity.kt:SearchActivity$val deletingItems = resources.getQuantityString(org.fossify.commons.R.plurals.deleting_items, filtered.size, filtered.size)</ID>
+    <ID>MaxLineLength:SearchActivity.kt:SearchActivity$val movingItems = resources.getQuantityString(org.fossify.commons.R.plurals.moving_items_into_bin, filtered.size, filtered.size)</ID>
+    <ID>MaxLineLength:SetWallpaperActivity.kt:SetWallpaperActivity$RadioItem(WallpaperManager.FLAG_SYSTEM or WallpaperManager.FLAG_LOCK, getString(R.string.home_and_lock_screen))</ID>
+    <ID>MaxLineLength:SetWallpaperActivity.kt:SetWallpaperActivity$private</ID>
+    <ID>MaxLineLength:SettingsActivity.kt:SettingsActivity$LAST_EDITOR_CROP_OTHER_ASPECT_RATIO_X -&gt; config.lastEditorCropOtherAspectRatioX = value.toString().toFloat()</ID>
+    <ID>MaxLineLength:SettingsActivity.kt:SettingsActivity$LAST_EDITOR_CROP_OTHER_ASPECT_RATIO_Y -&gt; config.lastEditorCropOtherAspectRatioY = value.toString().toFloat()</ID>
+    <ID>MaxLineLength:SettingsActivity.kt:SettingsActivity$binding.settingsExcludedItemPasswordProtectionHolder.beGoneIf(binding.settingsHiddenItemPasswordProtectionHolder.isVisible())</ID>
+    <ID>MaxLineLength:SettingsActivity.kt:SettingsActivity$binding.settingsUseEnglishHolder.beVisibleIf((config.wasUseEnglishToggled || Locale.getDefault().language != "en") &amp;&amp; !isTiramisuPlus())</ID>
+    <ID>MaxLineLength:SettingsActivity.kt:SettingsActivity$org.fossify.commons.R.string.fingerprint_setup_successfully</ID>
+    <ID>MaxLineLength:SettingsActivity.kt:SettingsActivity$private</ID>
+    <ID>MaxLineLength:SettingsActivity.kt:SettingsActivity$toast(if (importedItems &gt; 0) org.fossify.commons.R.string.importing_successful else org.fossify.commons.R.string.no_entries_for_importing)</ID>
+    <ID>MaxLineLength:SimpleActivity.kt:SimpleActivity$removeMovedFilesFromSpace(originatingSpaceId, originatingSpaceMediaPaths.orEmpty(), isCopyOperation)</ID>
+    <ID>MaxLineLength:SlideshowDialog.kt:SlideshowDialog$intervalHint.hint = activity.getString(org.fossify.commons.R.string.seconds_raw).replaceFirstChar { it.uppercaseChar() }</ID>
+    <ID>MaxLineLength:String.kt:(folderNoMediaStatuses.getOrElse("$this/$NOMEDIA") { false } || ((!isRPlus() || isExternalStorageManager()) &amp;&amp; File(this, NOMEDIA).exists()))</ID>
+    <ID>MaxLineLength:String.kt:fun String.isDownloadsFolder</ID>
+    <ID>MaxLineLength:String.kt:val noMediaExists = folderNoMediaStatuses.getOrElse(pathToCheck) { false } || File(pathToCheck).exists()</ID>
+    <ID>MaxLineLength:SvgModule.kt:SvgModule$registry.register(SVG::class.java, PictureDrawable::class.java, SvgDrawableTranscoder()).append(InputStream::class.java, SVG::class.java, SvgDecoder())</ID>
+    <ID>MaxLineLength:SvgSoftwareLayerSetter.kt:SvgSoftwareLayerSetter$override</ID>
+    <ID>MaxLineLength:VideoFragment.kt:VideoFragment$requireContext().config</ID>
+    <ID>MaxLineLength:VideoPlayerActivity.kt:VideoPlayerActivity$binding.bottomVideoTimeHolder.videoTogglePlayPause.setImageResource(org.fossify.commons.R.drawable.ic_pause_outline_vector)</ID>
+    <ID>MaxLineLength:VideoPlayerActivity.kt:VideoPlayerActivity$binding.bottomVideoTimeHolder.videoTogglePlayPause.setImageResource(org.fossify.commons.R.drawable.ic_play_outline_vector)</ID>
+    <ID>MaxLineLength:VideoPlayerActivity.kt:VideoPlayerActivity$if</ID>
+    <ID>MaxLineLength:ViewPagerActivity.kt:ViewPagerActivity$!currentMedium.isFavorite &amp;&amp; visibleBottomActions and BOTTOM_ACTION_TOGGLE_FAVORITE == 0 &amp;&amp; !currentMedium.getIsInRecycleBin()</ID>
+    <ID>MaxLineLength:ViewPagerActivity.kt:ViewPagerActivity$!isExternalIntent() &amp;&amp; !currentMedium.getIsInRecycleBin() &amp;&amp; activeSpace != null &amp;&amp; currentMedium.path.isFileInSpace(activeSpace)</ID>
+    <ID>MaxLineLength:ViewPagerActivity.kt:ViewPagerActivity$(!isRPlus() || isExternalStorageManager()) &amp;&amp; !currentMedium.isHidden() &amp;&amp; visibleBottomActions and BOTTOM_ACTION_TOGGLE_VISIBILITY == 0 &amp;&amp; !currentMedium.getIsInRecycleBin()</ID>
+    <ID>MaxLineLength:ViewPagerActivity.kt:ViewPagerActivity$(!isRPlus() || isExternalStorageManager()) &amp;&amp; currentMedium.isHidden() &amp;&amp; visibleBottomActions and BOTTOM_ACTION_TOGGLE_VISIBILITY == 0 &amp;&amp; !currentMedium.getIsInRecycleBin()</ID>
+    <ID>MaxLineLength:ViewPagerActivity.kt:ViewPagerActivity$// show the selected image asap, while loading the rest in the background to allow swiping between them. Might be needed at third party intents</ID>
+    <ID>MaxLineLength:ViewPagerActivity.kt:ViewPagerActivity$GetMediaAsynctask</ID>
+    <ID>MaxLineLength:ViewPagerActivity.kt:ViewPagerActivity$binding.bottomActions.bottomChangeOrientation.beVisibleIf(visibleBottomActions and BOTTOM_ACTION_CHANGE_ORIENTATION != 0)</ID>
+    <ID>MaxLineLength:ViewPagerActivity.kt:ViewPagerActivity$binding.bottomActions.bottomChangeOrientation.setOnLongClickListener { toast(R.string.change_orientation); true }</ID>
+    <ID>MaxLineLength:ViewPagerActivity.kt:ViewPagerActivity$binding.bottomActions.bottomEdit.beVisibleIf(visibleBottomActions and BOTTOM_ACTION_EDIT != 0 &amp;&amp; currentMedium?.isSVG() == false)</ID>
+    <ID>MaxLineLength:ViewPagerActivity.kt:ViewPagerActivity$binding.bottomActions.bottomFavorite.beVisibleIf(visibleBottomActions and BOTTOM_ACTION_TOGGLE_FAVORITE != 0 &amp;&amp; currentMedium?.getIsInRecycleBin() == false)</ID>
+    <ID>MaxLineLength:ViewPagerActivity.kt:ViewPagerActivity$binding.bottomActions.bottomProperties.setOnLongClickListener { toast(org.fossify.commons.R.string.properties); true }</ID>
+    <ID>MaxLineLength:ViewPagerActivity.kt:ViewPagerActivity$binding.bottomActions.bottomRename.beVisibleIf(visibleBottomActions and BOTTOM_ACTION_RENAME != 0 &amp;&amp; currentMedium?.getIsInRecycleBin() == false)</ID>
+    <ID>MaxLineLength:ViewPagerActivity.kt:ViewPagerActivity$binding.bottomActions.bottomResize.beVisibleIf(visibleBottomActions and BOTTOM_ACTION_RESIZE != 0 &amp;&amp; currentMedium?.isImage() == true)</ID>
+    <ID>MaxLineLength:ViewPagerActivity.kt:ViewPagerActivity$binding.bottomActions.bottomRotate.beVisibleIf(config.visibleBottomActions and BOTTOM_ACTION_ROTATE != 0 &amp;&amp; getCurrentMedium()?.isImage() == true)</ID>
+    <ID>MaxLineLength:ViewPagerActivity.kt:ViewPagerActivity$binding.bottomActions.bottomToggleFileVisibility.beVisibleIf(visibleBottomActions and BOTTOM_ACTION_TOGGLE_VISIBILITY != 0)</ID>
+    <ID>MaxLineLength:ViewPagerActivity.kt:ViewPagerActivity$currentMedium.isFavorite &amp;&amp; visibleBottomActions and BOTTOM_ACTION_TOGGLE_FAVORITE == 0 &amp;&amp; !currentMedium.getIsInRecycleBin()</ID>
+    <ID>MaxLineLength:ViewPagerActivity.kt:ViewPagerActivity$findItem(R.id.menu_add_to_space)?.isVisible = !isExternalIntent() &amp;&amp; !currentMedium.getIsInRecycleBin() &amp;&amp; config.getSpaces().isNotEmpty()</ID>
+    <ID>MaxLineLength:ViewPagerActivity.kt:ViewPagerActivity$findItem(R.id.menu_change_orientation).isVisible = rotationDegrees == 0 &amp;&amp; visibleBottomActions and BOTTOM_ACTION_CHANGE_ORIENTATION == 0</ID>
+    <ID>MaxLineLength:ViewPagerActivity.kt:ViewPagerActivity$findItem(R.id.menu_edit).isVisible = visibleBottomActions and BOTTOM_ACTION_EDIT == 0 &amp;&amp; !currentMedium.isSVG()</ID>
+    <ID>MaxLineLength:ViewPagerActivity.kt:ViewPagerActivity$findItem(R.id.menu_rename).isVisible = visibleBottomActions and BOTTOM_ACTION_RENAME == 0 &amp;&amp; !currentMedium.getIsInRecycleBin()</ID>
+    <ID>MaxLineLength:ViewPagerActivity.kt:ViewPagerActivity$findItem(R.id.menu_resize).isVisible = visibleBottomActions and BOTTOM_ACTION_RESIZE == 0 &amp;&amp; currentMedium.isImage()</ID>
+    <ID>MaxLineLength:ViewPagerActivity.kt:ViewPagerActivity$findItem(R.id.menu_rotate).isVisible = currentMedium.isImage() &amp;&amp; visibleBottomActions and BOTTOM_ACTION_ROTATE == 0</ID>
+    <ID>MaxLineLength:ViewPagerActivity.kt:ViewPagerActivity$flipSides = orientation == ExifInterface.ORIENTATION_ROTATE_90 || orientation == ExifInterface.ORIENTATION_ROTATE_270</ID>
+    <ID>MaxLineLength:ViewPagerActivity.kt:ViewPagerActivity$if (medium.isFavorite) org.fossify.commons.R.drawable.ic_star_vector else org.fossify.commons.R.drawable.ic_star_outline_vector</ID>
+    <ID>MaxLineLength:ViewPagerActivity.kt:ViewPagerActivity$if (medium.isHidden()) org.fossify.commons.R.drawable.ic_unhide_vector else org.fossify.commons.R.drawable.ic_hide_vector</ID>
+    <ID>MaxLineLength:ViewPagerActivity.kt:ViewPagerActivity$it.isImage() || it.isPortrait() || (config.slideshowIncludeVideos &amp;&amp; it.isVideo() || (config.slideshowIncludeGIFs &amp;&amp; it.isGIF()))</ID>
+    <ID>MaxLineLength:ViewPagerActivity.kt:ViewPagerActivity$navigationIcon = resources.getColoredDrawableWithColor(org.fossify.commons.R.drawable.ic_arrow_left_vector, Color.WHITE)</ID>
+    <ID>MaxLineLength:ViewPagerActivity.kt:ViewPagerActivity$overflowIcon = resources.getColoredDrawableWithColor(org.fossify.commons.R.drawable.ic_three_dots_vector, Color.WHITE)</ID>
+    <ID>MaxLineLength:ViewPagerActivity.kt:ViewPagerActivity$private</ID>
+    <ID>MaxLineLength:ViewPagerActivity.kt:ViewPagerActivity$private fun getCurrentFragment</ID>
+    <ID>MaxLineLength:ViewPagerActivity.kt:ViewPagerActivity$private fun getCurrentMedia</ID>
+    <ID>MaxLineLength:ViewPagerActivity.kt:ViewPagerActivity$toast(if (currentMedium?.isHidden() == true) org.fossify.commons.R.string.unhide else org.fossify.commons.R.string.hide); true</ID>
+    <ID>MaxLineLength:ViewPagerActivity.kt:ViewPagerActivity$val isSDOrOtgRootFolder = isAStorageRootFolder(oldPath.getParentPath()) &amp;&amp; !oldPath.startsWith(internalStoragePath)</ID>
+    <ID>MaxLineLength:ViewPagerActivity.kt:ViewPagerActivity$val medium = Medium(null, filename, mPath, parent, ts, ts, File(mPath).length(), type, duration, isFavorite, 0, 0L)</ID>
+    <ID>MaxLineLength:ViewPagerActivity.kt:ViewPagerActivity.&lt;no name provided&gt;$override</ID>
+    <ID>MaxLineLength:ViewPagerFragment.kt:ViewPagerFragment$if</ID>
+    <ID>MaxLineLength:ViewPagerFragment.kt:ViewPagerFragment$it.overrideActivityTransition(Activity.OVERRIDE_TRANSITION_CLOSE, 0, org.fossify.commons.R.anim.slide_down)</ID>
+    <ID>MaxLineLength:WidgetConfigureActivity.kt:WidgetConfigureActivity$if</ID>
+    <ID>MissingNonRestartableComposable:AboutActivity.kt:AboutActivity$@Composable private fun AboutListItem</ID>
+    <ID>NestedBlockDepth:Context.kt:fun Context.addTempFolderIfNeeded: ArrayList&lt;Directory&gt;</ID>
+    <ID>NestedBlockDepth:Context.kt:fun Context.getNoMediaFoldersSync: ArrayList&lt;String&gt;</ID>
+    <ID>NestedBlockDepth:Context.kt:fun Context.parseFileChannel</ID>
+    <ID>NestedBlockDepth:FolderDeletionHelper.kt:fun inspectFoldersForDeletion: FolderDeletionInspection</ID>
+    <ID>NestedBlockDepth:MainActivity.kt:MainActivity$override fun onCreate</ID>
+    <ID>NestedBlockDepth:MainActivity.kt:MainActivity$private fun collectFolderMediaItems: ArrayList&lt;FileDirItem&gt;</ID>
+    <ID>NestedBlockDepth:MainActivity.kt:MainActivity$private fun findLockedSubfolders: List&lt;File&gt;</ID>
+    <ID>NestedBlockDepth:MediaFetcher.kt:MediaFetcher$fun getFilesFrom: ArrayList&lt;Medium&gt;</ID>
+    <ID>NestedBlockDepth:MediaFetcher.kt:MediaFetcher$private fun getMediaInFolder: ArrayList&lt;Medium&gt;</ID>
+    <ID>NestedBlockDepth:PhotoVideoActivity.kt:PhotoVideoActivity$private fun checkIntent</ID>
+    <ID>NestedBlockDepth:String.kt:fun String.shouldFolderBeVisible: Boolean</ID>
+    <ID>NestedBlockDepth:ViewPagerActivity.kt:ViewPagerActivity$private fun getPositionInList: Int</ID>
+    <ID>NoNameShadowing:ChangeFileThumbnailStyleDialog.kt:ChangeFileThumbnailStyleDialog${ thumbnailSpacing = it as Int updateThumbnailSpacingText() }</ID>
+    <ID>NoNameShadowing:EditActivity.kt:EditActivity${ lastOtherAspectRatio = it config.lastEditorCropOtherAspectRatioX = it.first config.lastEditorCropOtherAspectRatioY = it.second updateAspectRatio(ASPECT_RATIO_OTHER) }</ID>
+    <ID>NoNameShadowing:ExportFavoritesDialog.kt:ExportFavoritesDialog${ exportFavoritesPath.text = activity.humanizePath(it) folder = it }</ID>
+    <ID>NoNameShadowing:ResizeMultipleImagesDialog.kt:ResizeMultipleImagesDialog${ it.isEnabled = false it.alpha = 0.6f }</ID>
+    <ID>NoNameShadowing:ResizeWithPathDialog.kt:ResizeWithPathDialog${ folder.setText(activity.humanizePath(it)) realPath = it }</ID>
+    <ID>NoNameShadowing:SaveAsDialog.kt:SaveAsDialog${ folderValue.setText(activity.humanizePath(it)) realPath = it }</ID>
+    <ID>NoNameShadowing:SettingsActivity.kt:SettingsActivity${ config.fileLoadingPriority = it as Int binding.settingsFileLoadingPriority.text = getFileLoadingPriorityText() }</ID>
+    <ID>NoNameShadowing:SettingsActivity.kt:SettingsActivity${ config.screenRotation = it as Int binding.settingsScreenRotation.text = getScreenRotationText() }</ID>
+    <ID>NoNameShadowing:SettingsActivity.kt:SettingsActivity${ config.videoPlayerType = it as Int binding.settingsOnVideoTap.text = getVideoPlayerTypeText() }</ID>
+    <ID>NoNameShadowing:SlideshowDialog.kt:SlideshowDialog${ activity.config.slideshowAnimation = it as Int animationValue.text = getAnimationText() }</ID>
+    <ID>ReturnCount:MainActivity.kt:MainActivity$private fun gotDirectories</ID>
+    <ID>ReturnFromFinally:Activity.kt:finally { staging.delete() }</ID>
+    <ID>SpreadOperator:Context.kt:(*mediaToDelete.toTypedArray())</ID>
+    <ID>SpreadOperator:MainActivity.kt:MainActivity$(*mediaToDelete.toTypedArray())</ID>
+    <ID>SwallowedException:Activity.kt:e: Exception</ID>
+    <ID>SwallowedException:Activity.kt:e: OutOfMemoryError</ID>
+    <ID>SwallowedException:Context.kt:e: Exception</ID>
+    <ID>SwallowedException:EditActivity.kt:EditActivity$e: Exception</ID>
+    <ID>SwallowedException:EditActivity.kt:EditActivity$e: OutOfMemoryError</ID>
+    <ID>SwallowedException:IsoTypeReader.kt:IsoTypeReader$e: UnsupportedEncodingException</ID>
+    <ID>SwallowedException:MainActivity.kt:MainActivity$e: Exception</ID>
+    <ID>SwallowedException:MediaActivity.kt:MediaActivity$e: Exception</ID>
+    <ID>SwallowedException:MediaFetcher.kt:MediaFetcher$e: Exception</ID>
+    <ID>SwallowedException:MediaSideScroll.kt:MediaSideScroll$e: Settings.SettingNotFoundException</ID>
+    <ID>SwallowedException:MyWidgetProvider.kt:MyWidgetProvider$e: Exception</ID>
+    <ID>SwallowedException:PhotoFragment.kt:PhotoFragment$e: Exception</ID>
+    <ID>SwallowedException:PhotoFragment.kt:PhotoFragment$e: OutOfMemoryError</ID>
+    <ID>SwallowedException:PhotoVideoActivity.kt:PhotoVideoActivity$e: Exception</ID>
+    <ID>SwallowedException:ResizeMultipleImagesDialog.kt:ResizeMultipleImagesDialog$e: OutOfMemoryError</ID>
+    <ID>SwallowedException:SettingsActivity.kt:SettingsActivity$e: ActivityNotFoundException</ID>
+    <ID>SwallowedException:String.kt:e: IOException</ID>
+    <ID>SwallowedException:ViewPagerActivity.kt:ViewPagerActivity$e: ActivityNotFoundException</ID>
+    <ID>SwallowedException:ViewPagerActivity.kt:ViewPagerActivity$e: Exception</ID>
+    <ID>SwallowedException:ViewPagerActivity.kt:ViewPagerActivity.&lt;no name provided&gt;$e: Exception</ID>
+    <ID>SwallowedException:ViewPagerFragment.kt:ViewPagerFragment$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:Activity.kt:e: Exception</ID>
+    <ID>TooGenericExceptionCaught:Context.kt:e: Exception</ID>
+    <ID>TooGenericExceptionCaught:DirectoryAdapter.kt:DirectoryAdapter$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:EditActivity.kt:EditActivity$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:MainActivity.kt:MainActivity$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:MediaActivity.kt:MediaActivity$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:MediaFetcher.kt:MediaFetcher$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:MyWidgetProvider.kt:MyWidgetProvider$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:PhotoFragment.kt:PhotoFragment$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:PhotoVideoActivity.kt:PhotoVideoActivity$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:ResizeMultipleImagesDialog.kt:ResizeMultipleImagesDialog$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:SettingsActivity.kt:SettingsActivity$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:VideoFragment.kt:VideoFragment$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:VideoPlayerActivity.kt:VideoPlayerActivity$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:ViewPagerActivity.kt:ViewPagerActivity$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:ViewPagerActivity.kt:ViewPagerActivity.&lt;no name provided&gt;$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:ViewPagerFragment.kt:ViewPagerFragment$e: Exception</ID>
+    <ID>TooGenericExceptionThrown:PicassoRegionDecoder.kt:PicassoRegionDecoder$throw RuntimeException("Region decoder returned null bitmap - image format may not be supported")</ID>
+    <ID>TooManyFunctions:Activity.kt:org.fossify.gallery.extensions.Activity.kt</ID>
+    <ID>TooManyFunctions:Config.kt:Config : BaseConfig</ID>
+    <ID>TooManyFunctions:Context.kt:org.fossify.gallery.extensions.Context.kt</ID>
+    <ID>TooManyFunctions:DirectoryAdapter.kt:DirectoryAdapter : MyRecyclerViewAdapterItemTouchHelperContractOnPopupTextUpdate</ID>
+    <ID>TooManyFunctions:EditActivity.kt:EditActivity : BaseCropActivity</ID>
+    <ID>TooManyFunctions:MainActivity.kt:MainActivity : SimpleActivityDirectoryOperationsListener</ID>
+    <ID>TooManyFunctions:ManageFoldersAdapter.kt:ManageFoldersAdapter : MyRecyclerViewAdapter</ID>
+    <ID>TooManyFunctions:ManageHiddenFoldersAdapter.kt:ManageHiddenFoldersAdapter : MyRecyclerViewAdapter</ID>
+    <ID>TooManyFunctions:MediaActivity.kt:MediaActivity : SimpleActivityMediaOperationsListener</ID>
+    <ID>TooManyFunctions:MediaAdapter.kt:MediaAdapter : MyRecyclerViewAdapterOnPopupTextUpdate</ID>
+    <ID>TooManyFunctions:MediaFetcher.kt:MediaFetcher</ID>
+    <ID>TooManyFunctions:Medium.kt:Medium : SerializableThumbnailItem</ID>
+    <ID>TooManyFunctions:MediumDao.kt:MediumDao</ID>
+    <ID>TooManyFunctions:MultiFolderPickerDialog.kt:MultiFolderPickerDialog : BreadcrumbsListener</ID>
+    <ID>TooManyFunctions:PhotoFragment.kt:PhotoFragment : ViewPagerFragment</ID>
+    <ID>TooManyFunctions:PhotoVideoActivity.kt:PhotoVideoActivity : BaseViewerActivityFragmentListener</ID>
+    <ID>TooManyFunctions:SearchActivity.kt:SearchActivity : SimpleActivityMediaOperationsListener</ID>
+    <ID>TooManyFunctions:SettingsActivity.kt:SettingsActivity : SimpleActivity</ID>
+    <ID>TooManyFunctions:SimpleActivity.kt:SimpleActivity : BaseSimpleActivity</ID>
+    <ID>TooManyFunctions:SpacesDrawerHelper.kt:SpacesDrawerHelper</ID>
+    <ID>TooManyFunctions:SpacesDrawerLayout.kt:SpacesDrawerLayout : FrameLayout</ID>
+    <ID>TooManyFunctions:String.kt:org.fossify.gallery.extensions.String.kt</ID>
+    <ID>TooManyFunctions:VideoFragment.kt:VideoFragment : ViewPagerFragmentSurfaceTextureListenerOnSeekBarChangeListenerPlaybackSpeedListener</ID>
+    <ID>TooManyFunctions:VideoPlayerActivity.kt:VideoPlayerActivity : BaseViewerActivityOnSeekBarChangeListenerSurfaceTextureListenerPlaybackSpeedListener</ID>
+    <ID>TooManyFunctions:ViewPagerActivity.kt:ViewPagerActivity : BaseViewerActivityOnPageChangeListenerFragmentListener</ID>
+    <ID>TooManyFunctions:WidgetConfigureActivity.kt:WidgetConfigureActivity : SimpleActivity</ID>
+    <ID>UnnecessaryApply:AllFilesPermissionDialog.kt:AllFilesPermissionDialog$apply { activity.setupDialogStuff(view, this) { alertDialog -&gt; dialog = alertDialog } }</ID>
+    <ID>UnnecessaryApply:ChangeFileThumbnailStyleDialog.kt:ChangeFileThumbnailStyleDialog$apply { activity.setupDialogStuff(binding.root, this) }</ID>
+    <ID>UnnecessaryApply:ChangeFolderThumbnailStyleDialog.kt:ChangeFolderThumbnailStyleDialog$apply { activity.setupDialogStuff(binding.root, this) { setupStyle() setupMediaCount() updateSample() } }</ID>
+    <ID>UnnecessaryApply:ChangeGroupingDialog.kt:ChangeGroupingDialog$apply { activity.setupDialogStuff(binding.root, this, R.string.group_by) }</ID>
+    <ID>UnnecessaryApply:ChangeSortingDialog.kt:ChangeSortingDialog$apply { activity.setupDialogStuff(binding.root, this, org.fossify.commons.R.string.sort_by) }</ID>
+    <ID>UnnecessaryApply:ChangeViewTypeDialog.kt:ChangeViewTypeDialog$apply { activity.setupDialogStuff(binding.root, this) }</ID>
+    <ID>UnnecessaryApply:ConfirmDeleteFolderDialog.kt:ConfirmDeleteFolderDialog$apply { activity.setupDialogStuff(binding.root, this) { alertDialog -&gt; dialog = alertDialog } }</ID>
+    <ID>UnnecessaryApply:ConfirmFolderDeletionDetailsDialog.kt:ConfirmFolderDeletionDetailsDialog$apply { activity.setupDialogStuff( view = binding.root, dialog = this, titleId = R.string.confirm_folder_deletion_title ) { alertDialog -&gt; dialog = alertDialog alertDialog.setOnDismissListener { handler.removeCallbacksAndMessages(null) } if (hasSpecialFolders) { startConfirmButtonCountdown(alertDialog) } } }</ID>
+    <ID>UnnecessaryApply:CustomAspectRatioDialog.kt:CustomAspectRatioDialog$apply { activity.setupDialogStuff(binding.root, this) { alertDialog -&gt; alertDialog.showKeyboard(binding.aspectRatioWidth) alertDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { val width = getViewValue(binding.aspectRatioWidth) val height = getViewValue(binding.aspectRatioHeight) callback(Pair(width, height)) alertDialog.dismiss() } } }</ID>
+    <ID>UnnecessaryApply:DeleteWithRememberDialog.kt:DeleteWithRememberDialog$apply { activity.setupDialogStuff(binding.root, this) { alertDialog -&gt; dialog = alertDialog } }</ID>
+    <ID>UnnecessaryApply:ExcludeFolderDialog.kt:ExcludeFolderDialog$apply { activity.setupDialogStuff(binding.root, this) }</ID>
+    <ID>UnnecessaryApply:ExportFavoritesDialog.kt:ExportFavoritesDialog$apply { activity.setupDialogStuff(binding.root, this, R.string.export_favorite_paths) { alertDialog -&gt; alertDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { var filename = binding.exportFavoritesFilename.value if (filename.isEmpty()) { activity.toast(org.fossify.commons.R.string.filename_cannot_be_empty) return@setOnClickListener } filename += ".txt" val newPath = "${folder.trimEnd('/')}/$filename" if (!newPath.getFilenameFromPath().isAValidFilename()) { activity.toast(org.fossify.commons.R.string.filename_invalid_characters) return@setOnClickListener } activity.config.lastExportedFavoritesFolder = folder if (!hidePath &amp;&amp; activity.getDoesFilePathExist(newPath)) { val title = String.format( activity.getString(org.fossify.commons.R.string.file_already_exists_overwrite), newPath.getFilenameFromPath() ) ConfirmationDialog(activity, title) { callback(newPath, filename) alertDialog.dismiss() } } else { callback(newPath, filename) alertDialog.dismiss() } } } }</ID>
+    <ID>UnnecessaryApply:FilterMediaDialog.kt:FilterMediaDialog$apply { activity.setupDialogStuff(binding.root, this, R.string.filter_media) }</ID>
+    <ID>UnnecessaryApply:GrantAllFilesDialog.kt:GrantAllFilesDialog$apply { activity.setupDialogStuff(binding.root, this) { alertDialog -&gt; } }</ID>
+    <ID>UnnecessaryApply:MainActivity.kt:MainActivity$apply { checkWhatsNew(this, BuildConfig.VERSION_CODE) }</ID>
+    <ID>UnnecessaryApply:MainActivity.kt:MainActivity$apply { startActivity(this) }</ID>
+    <ID>UnnecessaryApply:ManageBottomActionsDialog.kt:ManageBottomActionsDialog$apply { activity.setupDialogStuff(binding.root, this) }</ID>
+    <ID>UnnecessaryApply:ManageExtendedDetailsDialog.kt:ManageExtendedDetailsDialog$apply { activity.setupDialogStuff(binding.root, this) }</ID>
+    <ID>UnnecessaryApply:ManageSpaceFoldersDialog.kt:ManageSpaceFoldersDialog$apply { activity.setupDialogStuff( view = binding.root, dialog = this, titleId = R.string.remove_folder_from_space ) { alertDialog -&gt; dialog = alertDialog updatePositiveButton() alertDialog.onBackPressedDispatcher.addCallback(alertDialog) { if (navigationStack.isNotEmpty()) { navigateUp() } else { isEnabled = false alertDialog.onBackPressedDispatcher.onBackPressed() } } alertDialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setOnClickListener { if (selectedFolders.isNotEmpty()) { onRemoveFolders(selectedFolders.values.toList()) alertDialog.dismiss() } } } }</ID>
+    <ID>UnnecessaryApply:MediaFetcher.kt:MediaFetcher$apply { media.add(this) }</ID>
+    <ID>UnnecessaryApply:MultiFolderPickerDialog.kt:MultiFolderPickerDialog$apply { activity.setupDialogStuff( view = binding.root, dialog = this, titleId = titleResId ) { alertDialog -&gt; dialog = alertDialog updatePositiveButton() setupBackHandler(alertDialog) alertDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { if (selectedFolderPaths.isNotEmpty() || selectedFilePaths.isNotEmpty()) { callback(selectedFolderPaths.values.toList(), selectedFilePaths.values.toList()) alertDialog.dismiss() } } } }</ID>
+    <ID>UnnecessaryApply:OtherAspectRatioDialog.kt:OtherAspectRatioDialog$apply { activity.setupDialogStuff(binding.root, this) { alertDialog -&gt; dialog = alertDialog } }</ID>
+    <ID>UnnecessaryApply:PickMediumDialog.kt:PickMediumDialog$apply { activity.setupDialogStuff(binding.root, this, org.fossify.commons.R.string.select_photo) { alertDialog -&gt; dialog = alertDialog } }</ID>
+    <ID>UnnecessaryApply:ResizeDialog.kt:ResizeDialog$apply { activity.setupDialogStuff(binding.root, this, R.string.resize_and_save) { alertDialog -&gt; alertDialog.showKeyboard(binding.resizeImageWidth) alertDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { val width = getViewValue(widthView) val height = getViewValue(heightView) if (width &lt;= 0 || height &lt;= 0) { activity.toast(R.string.invalid_values) return@setOnClickListener } val newSize = Point(getViewValue(widthView), getViewValue(heightView)) callback(newSize) alertDialog.dismiss() } } }</ID>
+    <ID>UnnecessaryApply:ResizeMultipleImagesDialog.kt:ResizeMultipleImagesDialog$apply { activity.setupDialogStuff(binding.root, this, R.string.resize_multiple_images) { alertDialog -&gt; dialog = alertDialog alertDialog.showKeyboard(resizeFactorEditText) val positiveButton = alertDialog.getButton(AlertDialog.BUTTON_POSITIVE) val negativeButton = alertDialog.getButton(AlertDialog.BUTTON_NEGATIVE) positiveButton.setOnClickListener { val resizeFactorText = resizeFactorEditText.text?.toString() if (resizeFactorText.isNullOrEmpty() || resizeFactorText.toInt() !in 10..90) { activity.toast(R.string.resize_factor_error) return@setOnClickListener } val resizeFactor = resizeFactorText.toFloat().div(100) alertDialog.setCanceledOnTouchOutside(false) arrayOf(binding.resizeFactorInputLayout, positiveButton, negativeButton).forEach { it.isEnabled = false it.alpha = 0.6f } resizeImages(resizeFactor) } } }</ID>
+    <ID>UnnecessaryApply:ResizeWithPathDialog.kt:ResizeWithPathDialog$apply { activity.setupDialogStuff(binding.root, this) { alertDialog -&gt; alertDialog.showKeyboard(binding.resizeImageWidth) alertDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { val width = getViewValue(widthView) val height = getViewValue(heightView) if (width &lt;= 0 || height &lt;= 0) { activity.toast(R.string.invalid_values) return@setOnClickListener } val newSize = Point(getViewValue(widthView), getViewValue(heightView)) val filename = binding.filenameValue.value val extension = binding.extensionValue.value if (filename.isEmpty()) { activity.toast(org.fossify.commons.R.string.filename_cannot_be_empty) return@setOnClickListener } if (extension.isEmpty()) { activity.toast(org.fossify.commons.R.string.extension_cannot_be_empty) return@setOnClickListener } val newFilename = "$filename.$extension" val newPath = "${realPath.trimEnd('/')}/$newFilename" if (!newFilename.isAValidFilename()) { activity.toast(org.fossify.commons.R.string.filename_invalid_characters) return@setOnClickListener } if (activity.getDoesFilePathExist(newPath)) { val title = String.format(activity.getString(org.fossify.commons.R.string.file_already_exists_overwrite), newFilename) ConfirmationDialog(activity, title) { callback(newSize, newPath) alertDialog.dismiss() } } else { callback(newSize, newPath) alertDialog.dismiss() } } } }</ID>
+    <ID>UnnecessaryApply:SaveAsDialog.kt:SaveAsDialog$apply { activity.setupDialogStuff( view = binding.root, dialog = this, titleId = org.fossify.commons.R.string.save_as ) { alertDialog -&gt; alertDialog.showKeyboard(binding.filenameValue) alertDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { validateAndConfirmPath(alertDialog::dismiss) } } }</ID>
+    <ID>UnnecessaryApply:SelectSpaceDialog.kt:SelectSpaceDialog$apply { activity.setupDialogStuff( view = binding.root, dialog = this, titleId = R.string.add_to_space ) { alertDialog -&gt; dialog = alertDialog } }</ID>
+    <ID>UnnecessaryApply:SetWallpaperActivity.kt:SetWallpaperActivity$apply { setImageUriAsync(uri) }</ID>
+    <ID>UnnecessaryApply:SlideshowDialog.kt:SlideshowDialog$apply { activity.setupDialogStuff(binding.root, this) { alertDialog -&gt; alertDialog.hideKeyboard() alertDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { storeValues() callback() alertDialog.dismiss() } } }</ID>
+    <ID>UnnecessaryApply:SpaceNameDialog.kt:SpaceNameDialog$apply { activity.setupDialogStuff( view = binding.root, dialog = this, titleId = titleResId ) { alertDialog -&gt; dialog = alertDialog updatePositiveButtonState(binding.spaceNameValue.value) alertDialog.showKeyboard(binding.spaceNameValue) alertDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { validateAndSubmit(alertDialog) } } }</ID>
+    <ID>UnnecessaryApply:SpacesBackupHelper.kt:SpacesBackupHelper$apply { activity.setupDialogStuff( view = messageView, dialog = this, titleId = R.string.space_import_conflict_title ) }</ID>
+    <ID>UnnecessaryApply:StoragePermissionRequiredDialog.kt:StoragePermissionRequiredDialog$apply { activity.setupDialogStuff( view = binding.root, dialog = this, cancelOnTouchOutside = false, callback = callback ) }</ID>
+    <ID>UnnecessaryApply:VideoFragment.kt:VideoFragment$apply { setMargins( 0, pillTopMargin, 0, 0 ) }</ID>
+    <ID>UnnecessaryApply:VideoPlayerActivity.kt:VideoPlayerActivity$apply { setMargins(0, pillTopMargin, 0, 0) }</ID>
+    <ID>UnnecessaryApply:ViewPagerActivity.kt:ViewPagerActivity$apply { toggleFileVisibility(!isHidden()) { updateBottomActionIcons(currentMedium) } }</ID>
+    <ID>UnnecessarySafeCall:PhotoFragment.kt:PhotoFragment$activity?.runOnUiThread { mIsPreparingFallbackFile = false activity?.toast(org.fossify.commons.R.string.unknown_error_occurred) }</ID>
+    <ID>UnnecessarySafeCall:PhotoFragment.kt:PhotoFragment$activity?.runOnUiThread { mIsPreparingFallbackFile = false if (!isAdded) { return@runOnUiThread } mMedium.path = file.absolutePath loadImage() initExtendedDetails() }</ID>
+    <ID>UnnecessarySafeCall:PhotoFragment.kt:PhotoFragment$activity?.toast(org.fossify.commons.R.string.unknown_error_occurred)</ID>
+    <ID>UnsafeCallOnNullableType:Activity.kt:applicationContext.contentResolver.openInputStream(fileDocument.uri)!!</ID>
+    <ID>UnsafeCallOnNullableType:Activity.kt:contentResolver.openInputStream(document.uri)!!</ID>
+    <ID>UnsafeCallOnNullableType:Activity.kt:contentResolver.openInputStream(path.toUri())!!</ID>
+    <ID>UnsafeCallOnNullableType:Activity.kt:getSomeDocumentFile(source)!!</ID>
+    <ID>UnsafeCallOnNullableType:Activity.kt:inputStream!!</ID>
+    <ID>UnsafeCallOnNullableType:Activity.kt:out!!</ID>
+    <ID>UnsafeCallOnNullableType:Config.kt:Config$prefs.getString(ALBUM_COVERS, "")!!</ID>
+    <ID>UnsafeCallOnNullableType:Config.kt:Config$prefs.getString(CUSTOM_FOLDERS_ORDER, "")!!</ID>
+    <ID>UnsafeCallOnNullableType:Config.kt:Config$prefs.getString(DEFAULT_FOLDER, "")!!</ID>
+    <ID>UnsafeCallOnNullableType:Config.kt:Config$prefs.getString(EXCLUDED_PASSWORD_HASH, "")!!</ID>
+    <ID>UnsafeCallOnNullableType:Config.kt:Config$prefs.getString(LAST_EXPORTED_FAVORITES_FOLDER, "")!!</ID>
+    <ID>UnsafeCallOnNullableType:Config.kt:Config$prefs.getString(LAST_FILEPICKER_PATH, "")!!</ID>
+    <ID>UnsafeCallOnNullableType:Config.kt:Config$prefs.getString(TEMP_FOLDER_PATH, "")!!</ID>
+    <ID>UnsafeCallOnNullableType:Config.kt:Config$prefs.getStringSet(APP_CREATED_FOLDERS, HashSet())!!</ID>
+    <ID>UnsafeCallOnNullableType:Config.kt:Config$prefs.getStringSet(EVER_SHOWN_FOLDERS, getEverShownFolders())!!</ID>
+    <ID>UnsafeCallOnNullableType:Config.kt:Config$prefs.getStringSet(EXCLUDED_FOLDERS, HashSet())!!</ID>
+    <ID>UnsafeCallOnNullableType:Config.kt:Config$prefs.getStringSet(INCLUDED_FOLDERS, HashSet&lt;String&gt;())!!</ID>
+    <ID>UnsafeCallOnNullableType:Config.kt:Config$prefs.getStringSet(PINNED_FOLDERS, HashSet&lt;String&gt;())!!</ID>
+    <ID>UnsafeCallOnNullableType:Context.kt:folderNoMediaStatuses[noMediaPath]!!</ID>
+    <ID>UnsafeCallOnNullableType:Context.kt:uri.path!!</ID>
+    <ID>UnsafeCallOnNullableType:DirectoryAdapter.kt:DirectoryAdapter$AppCompatResources.getDrawable(activity, R.drawable.shortcut_image)!!</ID>
+    <ID>UnsafeCallOnNullableType:EditActivity.kt:EditActivity$filterInitialBitmap!!</ID>
+    <ID>UnsafeCallOnNullableType:EditActivity.kt:EditActivity$intent.data!!</ID>
+    <ID>UnsafeCallOnNullableType:EditActivity.kt:EditActivity$intent.extras!!</ID>
+    <ID>UnsafeCallOnNullableType:EditActivity.kt:EditActivity$lastOtherAspectRatio!!</ID>
+    <ID>UnsafeCallOnNullableType:EditActivity.kt:EditActivity$realPath!!</ID>
+    <ID>UnsafeCallOnNullableType:EditActivity.kt:EditActivity$uri!!</ID>
+    <ID>UnsafeCallOnNullableType:EditorDrawCanvas.kt:EditorDrawCanvas$backgroundBitmap!!</ID>
+    <ID>UnsafeCallOnNullableType:ExcludeFolderDialog.kt:ExcludeFolderDialog$radioGroup!!</ID>
+    <ID>UnsafeCallOnNullableType:ExifUtils.kt:inputStream!!</ID>
+    <ID>UnsafeCallOnNullableType:FilterThumbnailsManager.kt:FilterThumbnailsManager$filterItem.filter.processFilter(Bitmap.createBitmap(filterItem.bitmap))!!</ID>
+    <ID>UnsafeCallOnNullableType:GalleryDatabase.kt:GalleryDatabase.Companion$db!!</ID>
+    <ID>UnsafeCallOnNullableType:MainActivity.kt:MainActivity$IntentCompat.getParcelableExtra(intent, MediaStore.EXTRA_OUTPUT, Uri::class.java)!!</ID>
+    <ID>UnsafeCallOnNullableType:MainActivity.kt:MainActivity$data!!</ID>
+    <ID>UnsafeCallOnNullableType:MainActivity.kt:MainActivity$intent.type!!</ID>
+    <ID>UnsafeCallOnNullableType:MainActivity.kt:MainActivity$outputStream!!</ID>
+    <ID>UnsafeCallOnNullableType:MainActivity.kt:MainActivity$path!!</ID>
+    <ID>UnsafeCallOnNullableType:MainActivity.kt:MainActivity$paths!!</ID>
+    <ID>UnsafeCallOnNullableType:MainActivity.kt:MainActivity$result.data!!</ID>
+    <ID>UnsafeCallOnNullableType:MainActivity.kt:MainActivity$resultData.data!!</ID>
+    <ID>UnsafeCallOnNullableType:MainActivity.kt:MainActivity$resultData.data!!.path!!</ID>
+    <ID>UnsafeCallOnNullableType:MainActivity.kt:MainActivity$resultData.extras!!</ID>
+    <ID>UnsafeCallOnNullableType:MediaAdapter.kt:MediaAdapter$AppCompatResources.getDrawable(activity, R.drawable.shortcut_image)!!</ID>
+    <ID>UnsafeCallOnNullableType:MediaFetcher.kt:MediaFetcher$android11Files[curPath.lowercase(Locale.getDefault())]!!</ID>
+    <ID>UnsafeCallOnNullableType:MediaFetcher.kt:MediaFetcher$cursor!!</ID>
+    <ID>UnsafeCallOnNullableType:MediaFetcher.kt:MediaFetcher$files[curPath.lowercase(Locale.getDefault())]!!</ID>
+    <ID>UnsafeCallOnNullableType:MediaFetcher.kt:MediaFetcher$mediumGroups[key]!!</ID>
+    <ID>UnsafeCallOnNullableType:MediaSideScroll.kt:MediaSideScroll$activity!!</ID>
+    <ID>UnsafeCallOnNullableType:MediaSideScroll.kt:MediaSideScroll.&lt;no name provided&gt;$doubleTap!!</ID>
+    <ID>UnsafeCallOnNullableType:NewPhotoFetcher.kt:NewPhotoFetcher$params.triggeredContentUris!!</ID>
+    <ID>UnsafeCallOnNullableType:PhotoFragment.kt:PhotoFragment$BundleCompat.getSerializable(arguments, MEDIUM, Medium::class.java)!!</ID>
+    <ID>UnsafeCallOnNullableType:PhotoFragment.kt:PhotoFragment.&lt;no name provided&gt;$activity!!</ID>
+    <ID>UnsafeCallOnNullableType:PhotoVideoActivity.kt:PhotoVideoActivity$intent.extras!!</ID>
+    <ID>UnsafeCallOnNullableType:PhotoVideoActivity.kt:PhotoVideoActivity$mFragment!!</ID>
+    <ID>UnsafeCallOnNullableType:PhotoVideoActivity.kt:PhotoVideoActivity$mMedium!!</ID>
+    <ID>UnsafeCallOnNullableType:PhotoVideoActivity.kt:PhotoVideoActivity$mUri!!</ID>
+    <ID>UnsafeCallOnNullableType:PhotoVideoActivity.kt:PhotoVideoActivity$mUri!!.path!!</ID>
+    <ID>UnsafeCallOnNullableType:PicassoRegionDecoder.kt:PicassoRegionDecoder$decoder!!</ID>
+    <ID>UnsafeCallOnNullableType:PicassoRegionDecoder.kt:PicassoRegionDecoder$inputStream!!</ID>
+    <ID>UnsafeCallOnNullableType:PlaybackSpeedFragment.kt:PlaybackSpeedFragment$seekBar!!</ID>
+    <ID>UnsafeCallOnNullableType:SearchActivity.kt:SearchActivity$mCurrAsyncTask!!</ID>
+    <ID>UnsafeCallOnNullableType:SetWallpaperActivity.kt:SetWallpaperActivity$intent.data!!</ID>
+    <ID>UnsafeCallOnNullableType:SetWallpaperActivity.kt:SetWallpaperActivity$result.data!!</ID>
+    <ID>UnsafeCallOnNullableType:SettingsActivity.kt:SettingsActivity$result.data!!</ID>
+    <ID>UnsafeCallOnNullableType:SettingsActivity.kt:SettingsActivity$result.data!!.data!!</ID>
+    <ID>UnsafeCallOnNullableType:VideoFragment.kt:VideoFragment$BundleCompat.getSerializable(arguments, MEDIUM, Medium::class.java)!!</ID>
+    <ID>UnsafeCallOnNullableType:VideoFragment.kt:VideoFragment$fileDataSource.uri!!</ID>
+    <ID>UnsafeCallOnNullableType:VideoFragment.kt:VideoFragment$mExoPlayer!!</ID>
+    <ID>UnsafeCallOnNullableType:VideoFragment.kt:VideoFragment.&lt;no name provided&gt;$mExoPlayer!!</ID>
+    <ID>UnsafeCallOnNullableType:VideoPlayerActivity.kt:VideoPlayerActivity$fileDataSource.uri!!</ID>
+    <ID>UnsafeCallOnNullableType:VideoPlayerActivity.kt:VideoPlayerActivity$mExoPlayer!!</ID>
+    <ID>UnsafeCallOnNullableType:VideoPlayerActivity.kt:VideoPlayerActivity$mUri!!</ID>
+    <ID>UnsafeCallOnNullableType:VideoPlayerActivity.kt:VideoPlayerActivity.&lt;no name provided&gt;$mExoPlayer!!</ID>
+    <ID>UnsafeCallOnNullableType:ViewPagerActivity.kt:ViewPagerActivity$(getCurrentFragment() as? VideoFragment)!!</ID>
+    <ID>UnsafeCallOnNullableType:ViewPagerActivity.kt:ViewPagerActivity$AppCompatResources.getDrawable(this, R.drawable.shortcut_image)!!</ID>
+    <ID>UnsafeCallOnNullableType:ViewPagerActivity.kt:ViewPagerActivity$binding.viewPager.adapter!!</ID>
+    <ID>UnsafeCallOnNullableType:ViewPagerActivity.kt:ViewPagerActivity$getCurrentMedium()!!</ID>
+    <ID>UnsafeCallOnNullableType:ViewPagerActivity.kt:ViewPagerActivity$intent!!.extras!!</ID>
+    <ID>UnsafeCallOnNullableType:ViewPagerActivity.kt:ViewPagerActivity$intent.extras!!</ID>
+    <ID>UnsafeCallOnNullableType:ViewPagerActivity.kt:ViewPagerActivity$intent.extras!!.getString(REAL_FILE_PATH)!!</ID>
+    <ID>UnsafeCallOnNullableType:ViewPagerActivity.kt:ViewPagerActivity$result.data!!</ID>
+    <ID>UnusedImport:MyPagerAdapter.kt:import androidx.viewpager.widget.PagerAdapter</ID>
+    <ID>UnusedImport:SettingsActivity.kt:import android.app.Activity</ID>
+    <ID>UnusedImport:ViewPagerActivity.kt:import android.app.Activity</ID>
+    <ID>UnusedImport:WidgetConfigureActivity.kt:import android.app.Activity</ID>
+    <ID>UnusedPrivateFunction:PhotoFragment.kt:PhotoFragment$private fun checkIfPanorama</ID>
+    <ID>UnusedPrivateFunction:VideoFragment.kt:VideoFragment$private fun checkIfPanorama</ID>
+    <ID>UnusedVariable:PhotoFragment.kt:PhotoFragment$i</ID>
+    <ID>UnusedVariable:String.kt:i</ID>
+    <ID>UseAnyOrNoneInsteadOfFind:Context.kt:firstOrNull { it.path.equals(currentPathPrefix, true) }</ID>
+    <ID>UseOrEmpty:Activity.kt:applicationContext.getFilenameFromContentUri(uri) ?: ""</ID>
+    <ID>UseOrEmpty:Activity.kt:applicationContext.getRealPathFromURI(uri) ?: ""</ID>
+    <ID>UseOrEmpty:Config.kt:Config$prefs.getString(ACTIVE_SPACE_ID, "") ?: ""</ID>
+    <ID>UseOrEmpty:Config.kt:Config$prefs.getString(LAST_DIRECTORY_SCROLL_POSITION, "") ?: ""</ID>
+    <ID>UseOrEmpty:Config.kt:Config$prefs.getString(LAST_MAIN_SCROLL_POSITION, "") ?: ""</ID>
+    <ID>UseOrEmpty:Config.kt:Config$prefs.getString(LAST_OPENED_DIRECTORY, "") ?: ""</ID>
+    <ID>UseOrEmpty:Config.kt:Config$prefs.getString(LAST_OPENED_SUBFOLDERS, "") ?: ""</ID>
+    <ID>UseOrEmpty:Config.kt:Config$prefs.getString(PICK_DESTINATION_ORIGINAL_ACTIVE_SPACE_ID, "") ?: ""</ID>
+    <ID>UseOrEmpty:Config.kt:Config$prefs.getString(SPACES, "") ?: ""</ID>
+    <ID>UseOrEmpty:Config.kt:Config$prefs.getString(SPACE_BROWSING_STATES, "") ?: ""</ID>
+    <ID>UseOrEmpty:Context.kt:sortedMedia.firstOrNull { getDoesFilePathExist(it.path, otgPath) }?.path ?: ""</ID>
+    <ID>UseOrEmpty:CustomAspectRatioDialog.kt:CustomAspectRatioDialog$defaultCustomAspectRatio?.first?.toInt()?.toString() ?: ""</ID>
+    <ID>UseOrEmpty:CustomAspectRatioDialog.kt:CustomAspectRatioDialog$defaultCustomAspectRatio?.second?.toInt()?.toString() ?: ""</ID>
+    <ID>UseOrEmpty:DirectoryAdapter.kt:DirectoryAdapter$dirs.getOrNull(position)?.getBubbleText(directorySorting, activity, dateFormat, timeFormat) ?: ""</ID>
+    <ID>UseOrEmpty:DirectoryAdapter.kt:DirectoryAdapter$getFirstSelectedItemPath() ?: ""</ID>
+    <ID>UseOrEmpty:DirectoryAdapter.kt:DirectoryAdapter$spaceMedia.getOrNull(getSpaceMediaIndex(position))?.getBubbleText(directorySorting, activity, dateFormat, timeFormat) ?: ""</ID>
+    <ID>UseOrEmpty:MainActivity.kt:MainActivity$savedState?.openedSubfolders ?: emptyList()</ID>
+    <ID>UseOrEmpty:MediaActivity.kt:MediaActivity$savedInstanceState?.getString(SAVED_PATH) ?: intent.getStringExtra(DIRECTORY) ?: ""</ID>
+    <ID>UseOrEmpty:MediaActivity.kt:MediaActivity$savedState?.openedSubfolders ?: emptyList()</ID>
+    <ID>UseOrEmpty:MediaAdapter.kt:MediaAdapter$(media[realIndex] as? Medium)?.getBubbleText(sorting, activity, dateFormat, timeFormat) ?: ""</ID>
+    <ID>UseOrEmpty:PhotoVideoActivity.kt:PhotoVideoActivity$applicationContext.getRealPathFromURI(mUri!!) ?: ""</ID>
+    <ID>UseOrEmpty:PhotoVideoActivity.kt:PhotoVideoActivity$intent.type ?: ""</ID>
+    <ID>UseOrEmpty:ViewPagerActivity.kt:ViewPagerActivity$getCurrentMedium()?.path ?: ""</ID>
+    <ID>UseOrEmpty:ViewPagerActivity.kt:ViewPagerActivity$intent.getStringExtra(PORTRAIT_PATH) ?: ""</ID>
+    <ID>UseOrEmpty:ViewPagerActivity.kt:ViewPagerActivity.&lt;no name provided&gt;$e?.localizedMessage ?: ""</ID>
+    <ID>VarCouldBeVal:ChangeFileThumbnailStyleDialog.kt:ChangeFileThumbnailStyleDialog$private var config = activity.config</ID>
+    <ID>VarCouldBeVal:ChangeFolderThumbnailStyleDialog.kt:ChangeFolderThumbnailStyleDialog$private var config = activity.config</ID>
+    <ID>VarCouldBeVal:ChangeGroupingDialog.kt:ChangeGroupingDialog$private var config = activity.config</ID>
+    <ID>VarCouldBeVal:ChangeSortingDialog.kt:ChangeSortingDialog$private var config = activity.config</ID>
+    <ID>VarCouldBeVal:ChangeSortingDialog.kt:ChangeSortingDialog$private var pathToUse = if (!isDirectorySorting &amp;&amp; path.isEmpty()) SHOW_ALL else path</ID>
+    <ID>VarCouldBeVal:ChangeViewTypeDialog.kt:ChangeViewTypeDialog$private var config = activity.config</ID>
+    <ID>VarCouldBeVal:ChangeViewTypeDialog.kt:ChangeViewTypeDialog$private var pathToUse = path.ifEmpty { SHOW_ALL }</ID>
+    <ID>VarCouldBeVal:DirectoryAdapter.kt:DirectoryAdapter$private var folderStyle = config.folderStyle</ID>
+    <ID>VarCouldBeVal:DirectoryAdapter.kt:DirectoryAdapter$private var limitFolderTitle = config.limitFolderTitle</ID>
+    <ID>VarCouldBeVal:DirectoryAdapter.kt:DirectoryAdapter$private var lockedFolderPaths = ArrayList&lt;String&gt;()</ID>
+    <ID>VarCouldBeVal:DirectoryAdapter.kt:DirectoryAdapter$private var scrollHorizontally = config.scrollHorizontally</ID>
+    <ID>VarCouldBeVal:DirectoryAdapter.kt:DirectoryAdapter$private var showMediaCount = config.showFolderMediaCount</ID>
+    <ID>VarCouldBeVal:EditorDrawCanvas.kt:EditorDrawCanvas$private var mPaint = Paint()</ID>
+    <ID>VarCouldBeVal:EditorDrawCanvas.kt:EditorDrawCanvas$private var mPaths = LinkedHashMap&lt;Path, PaintOptions&gt;()</ID>
+    <ID>VarCouldBeVal:FiltersAdapter.kt:FiltersAdapter$private var strokeBackground = ContextCompat.getDrawable(context, R.drawable.stroke_background)</ID>
+    <ID>VarCouldBeVal:InstantItemSwitch.kt:InstantItemSwitch$private var dragThreshold = DRAG_THRESHOLD * context.resources.displayMetrics.density</ID>
+    <ID>VarCouldBeVal:MainActivity.kt:MainActivity$private var mLastMediaHandler = Handler(Looper.getMainLooper())</ID>
+    <ID>VarCouldBeVal:MainActivity.kt:MainActivity$private var mTempShowHiddenHandler = Handler(Looper.getMainLooper())</ID>
+    <ID>VarCouldBeVal:MediaActivity.kt:MediaActivity$private var mLastMediaHandler = Handler(Looper.getMainLooper())</ID>
+    <ID>VarCouldBeVal:MediaActivity.kt:MediaActivity$private var mTempShowHiddenHandler = Handler(Looper.getMainLooper())</ID>
+    <ID>VarCouldBeVal:MediaAdapter.kt:MediaAdapter$private var rotatedImagePaths = ArrayList&lt;String&gt;()</ID>
+    <ID>VarCouldBeVal:MediaAdapter.kt:MediaAdapter$private var scrollHorizontally = config.scrollHorizontally</ID>
+    <ID>VarCouldBeVal:MediaSideScroll.kt:MediaSideScroll$private var dragThreshold = DRAG_THRESHOLD * context.resources.displayMetrics.density</ID>
+    <ID>VarCouldBeVal:MediaSideScroll.kt:MediaSideScroll$private var mSlideInfoFadeHandler = Handler(Looper.getMainLooper())</ID>
+    <ID>VarCouldBeVal:PhotoFragment.kt:PhotoFragment$private var mLoadZoomableViewHandler = Handler(Looper.getMainLooper())</ID>
+    <ID>VarCouldBeVal:PickDirectoryDialog.kt:PickDirectoryDialog$private var binding = DialogDirectoryPickerBinding.inflate(activity.layoutInflater)</ID>
+    <ID>VarCouldBeVal:PickDirectoryDialog.kt:PickDirectoryDialog$private var isGridViewType = activity.config.viewTypeFolders == VIEW_TYPE_GRID</ID>
+    <ID>VarCouldBeVal:PickDirectoryDialog.kt:PickDirectoryDialog$private var openedSubfolders = arrayListOf("")</ID>
+    <ID>VarCouldBeVal:PickMediumDialog.kt:PickMediumDialog$private var isGridViewType = viewType == VIEW_TYPE_GRID</ID>
+    <ID>VarCouldBeVal:PortraitPhotosAdapter.kt:PortraitPhotosAdapter$private var strokeBackground = ContextCompat.getDrawable(context, R.drawable.stroke_background)</ID>
+    <ID>VarCouldBeVal:VideoFragment.kt:VideoFragment$private var mTimerHandler = Handler(Looper.getMainLooper())</ID>
+    <ID>VarCouldBeVal:VideoFragment.kt:VideoFragment$private var mVideoSize = Point(1, 1)</ID>
+    <ID>VarCouldBeVal:VideoPlayerActivity.kt:VideoPlayerActivity$private var mCloseDownThreshold = 100f</ID>
+    <ID>VarCouldBeVal:VideoPlayerActivity.kt:VideoPlayerActivity$private var mPlayWhenReadyHandler = Handler(Looper.getMainLooper())</ID>
+    <ID>VarCouldBeVal:VideoPlayerActivity.kt:VideoPlayerActivity$private var mTimerHandler = Handler(Looper.getMainLooper())</ID>
+    <ID>VarCouldBeVal:VideoPlayerActivity.kt:VideoPlayerActivity$private var mVideoSize = Point(0, 0)</ID>
+    <ID>VarCouldBeVal:ViewPagerActivity.kt:ViewPagerActivity$private var mIgnoredPaths = ArrayList&lt;String&gt;()</ID>
+    <ID>VarCouldBeVal:ViewPagerActivity.kt:ViewPagerActivity$private var mSlideshowHandler = Handler(Looper.getMainLooper())</ID>
+    <ID>VarCouldBeVal:ViewPagerFragment.kt:ViewPagerFragment$private var mCloseDownThreshold = 100f</ID>
+    <ID>VariableNaming:MediaFetcher.kt:MediaFetcher$val OTGPath = config.OTGPath</ID>
+    <ID>WildcardImport:Activity.kt:import java.io.*</ID>
+    <ID>WildcardImport:Activity.kt:import org.fossify.commons.extensions.*</ID>
+    <ID>WildcardImport:Activity.kt:import org.fossify.commons.helpers.*</ID>
+    <ID>WildcardImport:ArrayList.kt:import org.fossify.gallery.helpers.*</ID>
+    <ID>WildcardImport:ChangeFolderThumbnailStyleDialog.kt:import org.fossify.commons.extensions.*</ID>
+    <ID>WildcardImport:ChangeFolderThumbnailStyleDialog.kt:import org.fossify.gallery.helpers.*</ID>
+    <ID>WildcardImport:ChangeGroupingDialog.kt:import org.fossify.gallery.helpers.*</ID>
+    <ID>WildcardImport:Constants.kt:import org.fossify.commons.helpers.*</ID>
+    <ID>WildcardImport:Context.kt:import org.fossify.gallery.helpers.*</ID>
+    <ID>WildcardImport:Directory.kt:import androidx.room.*</ID>
+    <ID>WildcardImport:Directory.kt:import org.fossify.commons.helpers.*</ID>
+    <ID>WildcardImport:EditorDrawCanvas.kt:import android.graphics.*</ID>
+    <ID>WildcardImport:ExcludedFoldersActivity.kt:import org.fossify.commons.extensions.*</ID>
+    <ID>WildcardImport:ExportFavoritesDialog.kt:import org.fossify.commons.extensions.*</ID>
+    <ID>WildcardImport:FilterMediaDialog.kt:import org.fossify.gallery.helpers.*</ID>
+    <ID>WildcardImport:GalleryDatabase.kt:import org.fossify.gallery.interfaces.*</ID>
+    <ID>WildcardImport:GalleryDatabase.kt:import org.fossify.gallery.models.*</ID>
+    <ID>WildcardImport:GetMediaAsynctask.kt:import org.fossify.gallery.helpers.*</ID>
+    <ID>WildcardImport:ManageBottomActionsDialog.kt:import org.fossify.gallery.helpers.*</ID>
+    <ID>WildcardImport:ManageExtendedDetailsDialog.kt:import org.fossify.gallery.helpers.*</ID>
+    <ID>WildcardImport:ManageFoldersAdapter.kt:import android.view.*</ID>
+    <ID>WildcardImport:MediaFetcher.kt:import org.fossify.commons.extensions.*</ID>
+    <ID>WildcardImport:MediaFetcher.kt:import org.fossify.commons.helpers.*</ID>
+    <ID>WildcardImport:MediaFetcher.kt:import org.fossify.gallery.extensions.*</ID>
+    <ID>WildcardImport:Medium.kt:import androidx.room.*</ID>
+    <ID>WildcardImport:Medium.kt:import org.fossify.commons.extensions.*</ID>
+    <ID>WildcardImport:Medium.kt:import org.fossify.commons.helpers.*</ID>
+    <ID>WildcardImport:Medium.kt:import org.fossify.gallery.helpers.*</ID>
+    <ID>WildcardImport:MediumDao.kt:import androidx.room.*</ID>
+    <ID>WildcardImport:PicassoRegionDecoder.kt:import android.graphics.*</ID>
+    <ID>WildcardImport:PicassoRoundedCornersTransformation.kt:import android.graphics.*</ID>
+    <ID>WildcardImport:PlaybackSpeedFragment.kt:import org.fossify.commons.extensions.*</ID>
+    <ID>WildcardImport:ResizeDialog.kt:import org.fossify.commons.extensions.*</ID>
+    <ID>WildcardImport:ResizeMultipleImagesDialog.kt:import org.fossify.commons.extensions.*</ID>
+    <ID>WildcardImport:ResizeWithPathDialog.kt:import org.fossify.commons.extensions.*</ID>
+    <ID>WildcardImport:SearchActivity.kt:import org.fossify.commons.extensions.*</ID>
+    <ID>WildcardImport:SearchActivity.kt:import org.fossify.gallery.extensions.*</ID>
+    <ID>WildcardImport:SettingsActivity.kt:import org.fossify.commons.dialogs.*</ID>
+    <ID>WildcardImport:SettingsActivity.kt:import org.fossify.commons.extensions.*</ID>
+    <ID>WildcardImport:SettingsActivity.kt:import org.fossify.commons.helpers.*</ID>
+    <ID>WildcardImport:SettingsActivity.kt:import org.fossify.gallery.dialogs.*</ID>
+    <ID>WildcardImport:SettingsActivity.kt:import org.fossify.gallery.extensions.*</ID>
+    <ID>WildcardImport:SettingsActivity.kt:import org.fossify.gallery.helpers.*</ID>
+    <ID>WildcardImport:SimpleActivity.kt:import org.fossify.commons.extensions.*</ID>
+    <ID>WildcardImport:ViewPagerFragment.kt:import org.fossify.commons.extensions.*</ID>
+    <ID>WildcardImport:ViewPagerFragment.kt:import org.fossify.gallery.helpers.*</ID>
+    <ID>WildcardImport:WidgetConfigureActivity.kt:import org.fossify.commons.extensions.*</ID>
+    <ID>WildcardImport:WidgetConfigureActivity.kt:import org.fossify.gallery.extensions.*</ID>
+  </CurrentIssues>
+</SmellBaseline>

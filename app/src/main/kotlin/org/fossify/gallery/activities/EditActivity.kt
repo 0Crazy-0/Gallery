@@ -456,28 +456,31 @@ class EditActivity : BaseCropActivity() {
     }
 
     private fun shareImage() {
-        ensureBackgroundThread {
-            when {
-                binding.defaultImageView.isVisible() -> {
-                    val currentFilter = getFiltersAdapter()?.getCurrentFilter()
-                    if (currentFilter == null) {
-                        toast(org.fossify.commons.R.string.unknown_error_occurred)
-                        return@ensureBackgroundThread
-                    }
+        when {
+            binding.defaultImageView.isVisible() -> {
+                val currentFilter = getFiltersAdapter()?.getCurrentFilter()
+                if (currentFilter == null) {
+                    toast(org.fossify.commons.R.string.unknown_error_occurred)
+                    return
+                }
 
+                ensureBackgroundThread {
                     val originalBitmap = getOriginalBitmap()
                     currentFilter.filter.processFilter(originalBitmap)
                     shareBitmap(originalBitmap)
                 }
+            }
 
-                binding.cropImageView.isVisible() -> {
-                    isSharingBitmap = true
-                    runOnUiThread {
-                        cropImage()
-                    }
+            binding.cropImageView.isVisible() -> {
+                isSharingBitmap = true
+                cropImage()
+            }
+
+            binding.editorDrawCanvas.isVisible() -> {
+                val bitmap = binding.editorDrawCanvas.getBitmap()
+                ensureBackgroundThread {
+                    shareBitmap(bitmap)
                 }
-
-                binding.editorDrawCanvas.isVisible() -> shareBitmap(binding.editorDrawCanvas.getBitmap())
             }
         }
     }

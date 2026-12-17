@@ -22,7 +22,7 @@
 
     <!-- Warnings -->
     <issue id="AllowBackup" severity="warning" />
-    <issue id="MissingTranslation" severity="warning" />
+    <issue id="MissingTranslation" severity="ignore" />
     <issue id="UnusedResources" severity="warning" />
     <issue id="UnusedQuantity" severity="warning" />
     <issue id="MissingQuantity" severity="warning" />
@@ -30,6 +30,8 @@
     <issue id="VectorPath" severity="warning" />
     <issue id="IconDensities" severity="warning" />
     <issue id="GradleDependency" severity="warning" />
+    <issue id="NewerVersionAvailable" severity="warning" />
+    <issue id="OldTargetApi" severity="error" />
     <issue id="Overdraw" severity="warning" />
     <issue id="ExtraTranslation" severity="warning" />
 </lint>

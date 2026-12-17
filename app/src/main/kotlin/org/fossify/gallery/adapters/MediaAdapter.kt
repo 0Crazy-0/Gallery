@@ -699,7 +699,11 @@ class MediaAdapter(
     private fun refreshActionMode() {
         val mode = actMode ?: return
         val selectableCount = getSelectableItemCount()
-        (mode.customView as? TextView)?.text = "${minOf(selectedKeys.size, selectableCount)} / $selectableCount"
+        (mode.customView as? TextView)?.text = activity.getString(
+            R.string.selected_items_counter,
+            minOf(selectedKeys.size, selectableCount),
+            selectableCount
+        )
         mode.invalidate()
     }
 
@@ -738,7 +742,7 @@ class MediaAdapter(
 
     fun updateShowFileTypes(showFileTypes: Boolean) {
         this.showFileTypes = showFileTypes
-        notifyDataSetChanged()
+        notifyItemRangeChanged(0, itemCount)
     }
 
     private fun setupThumbnail(view: View, medium: Medium) {

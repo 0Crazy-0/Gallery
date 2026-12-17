@@ -707,15 +707,15 @@ class Config(context: Context) : BaseConfig(context) {
 
     var customFoldersOrder: String
         get() = prefs.getString(CUSTOM_FOLDERS_ORDER, "")!!
-        set(customFoldersOrder) = prefs.edit().putString(CUSTOM_FOLDERS_ORDER, customFoldersOrder).apply()
+        set(customFoldersOrder) = prefs.edit { putString(CUSTOM_FOLDERS_ORDER, customFoldersOrder) }
 
     var avoidShowingAllFilesPrompt: Boolean
         get() = prefs.getBoolean(AVOID_SHOWING_ALL_FILES_PROMPT, false)
-        set(avoidShowingAllFilesPrompt) = prefs.edit().putBoolean(AVOID_SHOWING_ALL_FILES_PROMPT, avoidShowingAllFilesPrompt).apply()
+        set(avoidShowingAllFilesPrompt) = prefs.edit { putBoolean(AVOID_SHOWING_ALL_FILES_PROMPT, avoidShowingAllFilesPrompt) }
 
     var searchAllFilesByDefault: Boolean
         get() = prefs.getBoolean(SEARCH_ALL_FILES_BY_DEFAULT, false)
-        set(searchAllFilesByDefault) = prefs.edit().putBoolean(SEARCH_ALL_FILES_BY_DEFAULT, searchAllFilesByDefault).apply()
+        set(searchAllFilesByDefault) = prefs.edit { putBoolean(SEARCH_ALL_FILES_BY_DEFAULT, searchAllFilesByDefault) }
 
     var rememberLastDirectory: Boolean
         get() = prefs.getBoolean(REMEMBER_LAST_DIRECTORY, false)

@@ -352,6 +352,7 @@
     <string name="pick_source_into_folder">Agregar a %1$s</string>
     <plurals name="pick_source_action_message">
         <item quantity="one">¿Qué quieres hacer con el elemento seleccionado?</item>
+        <item quantity="many">¿Qué quieres hacer con los %d elementos seleccionados?</item>
         <item quantity="other">¿Qué quieres hacer con los %d elementos seleccionados?</item>
     </plurals>
     <string name="cannot_delete_system_root_folder">No se pueden eliminar la raíz del almacenamiento ni las carpetas del sistema Android</string>

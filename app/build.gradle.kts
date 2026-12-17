@@ -1,4 +1,5 @@
 import com.android.build.api.variant.FilterConfiguration
+import dev.detekt.gradle.extensions.FailOnSeverity
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 import org.jetbrains.kotlin.konan.properties.Properties
@@ -166,6 +167,7 @@ detekt {
     config.setFrom("$rootDir/detekt.yml")
     buildUponDefaultConfig = true
     allRules = false
+    failOnSeverity = FailOnSeverity.Info
 }
 
 tasks.withType<KotlinCompile> {
