@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import androidx.activity.OnBackPressedCallback
 import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
@@ -80,12 +81,22 @@ class VaultViewerActivity : SimpleActivity() {
         setContentView(binding.root)
 
         setupToolbar()
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                sessionGuard.suppressNextLock()
+                finish()
+            }
+        })
         loadItems()
     }
 
     override fun onStart() {
         super.onStart()
         sessionGuard.onStart()
+        if (!vault.session.isUnlocked) {
+            releasePlayer()
+            finish()
+        }
     }
 
     override fun onStop() {
@@ -112,8 +123,7 @@ class VaultViewerActivity : SimpleActivity() {
                 Color.WHITE
             )
             setNavigationOnClickListener {
-                sessionGuard.suppressNextLock()
-                finish()
+                onBackPressedDispatcher.onBackPressed()
             }
             setOnMenuItemClickListener { menuItem ->
                 val item = currentItem() ?: return@setOnMenuItemClickListener true

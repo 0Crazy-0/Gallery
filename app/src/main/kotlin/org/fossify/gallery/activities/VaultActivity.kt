@@ -80,6 +80,7 @@ class VaultActivity : SimpleActivity() {
     private lateinit var sessionGuard: VaultSessionGuard
 
     private var contents = VaultContents(emptyList(), emptyList())
+    private var showingVaultContent = false
     private var currentAlbumId: String? = null
     private var showAllMedia = false
     private var searchQuery = ""
@@ -107,6 +108,7 @@ class VaultActivity : SimpleActivity() {
         super.onCreate(savedInstanceState)
         vault = Vault.getInstance(this)
         sessionGuard = VaultSessionGuard(this) {
+            clearVaultContent()
             if (!isFinishing && !isDestroyed) {
                 finish()
             }
@@ -161,6 +163,10 @@ class VaultActivity : SimpleActivity() {
     override fun onStart() {
         super.onStart()
         sessionGuard.onStart()
+        if (showingVaultContent && !vault.session.isUnlocked) {
+            clearVaultContent()
+            finish()
+        }
     }
 
     override fun onResume() {
@@ -279,6 +285,7 @@ class VaultActivity : SimpleActivity() {
     }
 
     private fun showLockScreen(tryBiometric: Boolean) {
+        showingVaultContent = false
         binding.vaultRefreshLayout.beGone()
         binding.vaultEmptyPlaceholder.beGone()
         binding.vaultLockScreen.beVisible()
@@ -365,6 +372,7 @@ class VaultActivity : SimpleActivity() {
     }
 
     private fun startFirstAccessSetup() {
+        showingVaultContent = false
         binding.vaultRefreshLayout.beGone()
         binding.vaultLockScreen.beGone()
         VaultDialogs.showCreatePinDialog(
@@ -527,6 +535,7 @@ class VaultActivity : SimpleActivity() {
     }
 
     private fun onVaultUnlocked() {
+        showingVaultContent = true
         binding.vaultLockScreen.beGone()
         binding.vaultRefreshLayout.beVisible()
         ensureBackgroundThread {
@@ -543,6 +552,14 @@ class VaultActivity : SimpleActivity() {
                 loadContents()
             }
         }
+    }
+
+    private fun clearVaultContent() {
+        showingVaultContent = false
+        contents = VaultContents(emptyList(), emptyList())
+        binding.vaultGrid.adapter = null
+        binding.vaultRefreshLayout.beGone()
+        binding.vaultEmptyPlaceholder.beGone()
     }
 
     private fun runPendingImportsIfAny() {
