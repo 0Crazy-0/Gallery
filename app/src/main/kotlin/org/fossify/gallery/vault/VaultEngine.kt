@@ -1,0 +1,64 @@
+package org.fossify.gallery.vault
+
+import java.io.File
+
+/**
+ * Everything that changes or reads the content of an open vault, one operation at a time. All of its functions do slow
+ * work and must be called off the main thread, and all of them return null or false if the vault is locked.
+ *
+ * An operation that has started keeps its own copy of the master key until it is done, so locking the vault, as when
+ * the app goes to the background, does not cut a transfer in half.
+ */
+internal class VaultEngine(
+    private val directory: File,
+    private val session: VaultSession,
+    private val index: VaultIndex,
+    private val platform: VaultPlatform,
+    private val checkpoint: (VaultStep) -> Unit = {},
+    private val usableSpace: (File) -> Long = File::getUsableSpace
+) {
+    private val lock = Any()
+
+    fun contents(): VaultContents? = withVault { operation ->
+        val items = operation.catalog.items().filter { it.state == VaultItemState.STORED }
+        VaultContents(operation.catalog.albums(), items)
+    }
+
+    fun import(plan: VaultImportPlan, listener: VaultTransferListener = silent()): VaultTransferReport? {
+        return withVault { VaultImporter(it, directory).import(plan, listener) }
+    }
+
+    fun retrieve(
+        selection: VaultSelection,
+        destination: File,
+        resolver: VaultConflictResolver,
+        listener: VaultTransferListener = silent()
+    ): VaultTransferReport? {
+        return withVault { VaultRetriever(it, resolver).retrieve(selection, destination, listener) }
+    }
+
+    /** Deletes for good. There is no recycle bin in the vault. */
+    fun delete(selection: VaultSelection): Boolean = withVault { operation ->
+        val albums = operation.catalog.albums().subtreesOf(selection.albumIds)
+        operation.catalog.items()
+            .filter { it.state == VaultItemState.STORED && (it.id in selection.itemIds || it.albumId in albums) }
+            .forEach(operation::remove)
+        operation.catalog.pruneEmptyAlbums()
+    } != null
+
+    /**
+     * To be called every time the vault gets opened. Returns the paths of the files that are both in the vault and
+     * outside of it, which only happens if they changed while an import was interrupted.
+     */
+    fun recover(): List<String>? = withVault { VaultRecovery(it).recover() }
+
+    private fun silent() = object : VaultTransferListener {}
+
+    private fun <T> withVault(block: (VaultOperation) -> T): T? = synchronized(lock) {
+        session.withMasterKey { masterKey ->
+            val catalog = VaultCatalog(index, masterKey)
+            val blobs = VaultBlobs(directory, masterKey)
+            VaultOperation(catalog, blobs, platform, usableSpace, checkpoint).use(block)
+        }
+    }
+}

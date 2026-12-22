@@ -18,9 +18,11 @@ private class AndroidVaultClock(private val resolver: ContentResolver) : VaultCl
 
 /** Entry point to the vault. There is a single instance, so that there is a single session. */
 internal class Vault private constructor(context: Context) {
+    // left out of Auto Backup, and apart from filesDir, which emptying the recycle bin wipes
+    private val directory = File(context.noBackupFilesDir, VAULT_DIRECTORY)
+    private val platform = AndroidVaultPlatform(context)
     private val environment = VaultEnvironment(
-        // left out of Auto Backup, and apart from filesDir, which emptying the recycle bin wipes
-        directory = File(context.noBackupFilesDir, VAULT_DIRECTORY),
+        directory = directory,
         clock = AndroidVaultClock(context.contentResolver),
         hardware = AndroidVaultHardwareKeys(),
         pinIterations = PIN_ITERATIONS
@@ -29,6 +31,13 @@ internal class Vault private constructor(context: Context) {
     val session = environment.session
     val unlocker = VaultUnlocker(environment)
     val enrollment = VaultEnrollment(environment)
+    val planner = VaultImportPlanner(platform)
+    val engine = VaultEngine(
+        directory = directory,
+        session = environment.session,
+        index = VaultDatabase.create(context, directory).vaultIndex(),
+        platform = platform
+    )
 
     val exists: Boolean get() = environment.store.exists()
 

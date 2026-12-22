@@ -223,6 +223,8 @@ dependencies {
     implementation(libs.zjupure.webpdecoder)
     coreLibraryDesugaring(libs.desugar.jdk.libs)
 
+    implementation(libs.tink.android)
+
     implementation(libs.bundles.room)
     ksp(libs.androidx.room.compiler)
     detektPlugins(libs.compose.detekt)
