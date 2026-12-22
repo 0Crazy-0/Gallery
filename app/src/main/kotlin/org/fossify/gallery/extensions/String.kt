@@ -4,6 +4,7 @@ import android.os.Environment
 import org.fossify.commons.extensions.isExternalStorageManager
 import org.fossify.commons.helpers.NOMEDIA
 import org.fossify.commons.helpers.isRPlus
+import org.fossify.gallery.helpers.SpacePathMatcher
 import org.fossify.gallery.models.Space
 import java.io.File
 import java.io.IOException
@@ -119,28 +120,7 @@ fun Collection<String>.compactSpaceFolders(
     }.toCollection(ArrayList())
 }
 
-fun String.isPathInSpace(space: Space): Boolean {
-    if (isEmpty() || space.folders.isEmpty()) {
-        return false
-    }
-
-    val normalizedPath = normalizeSpacePath()
-    val distinctPath = getDistinctPath().normalizeSpacePath()
-    val maxMatchLength: (Collection<String>) -> Int = { paths ->
-        paths.maxOfOrNull { folder ->
-            val normalizedFolder = folder.normalizeSpacePath()
-            val distinctFolder = folder.getDistinctPath().normalizeSpacePath()
-            when {
-                matchesSpaceFolder(distinctPath, distinctFolder) -> distinctFolder.length
-                matchesSpaceFolder(normalizedPath, normalizedFolder) -> normalizedFolder.length
-                else -> -1
-            }
-        } ?: -1
-    }
-
-    val includedDepth = maxMatchLength(space.folders)
-    return includedDepth > maxMatchLength(space.excludedFolders.orEmpty())
-}
+fun String.isPathInSpace(space: Space) = SpacePathMatcher(space).containsFolder(this)
 
 fun String.isPathInSpace(spaceFolders: Collection<String>): Boolean {
     if (isEmpty() || spaceFolders.isEmpty()) {
@@ -155,7 +135,7 @@ fun String.isPathInSpace(spaceFolders: Collection<String>): Boolean {
     }
 }
 
-private fun matchesSpaceFolder(candidatePath: String, spaceFolder: String): Boolean {
+internal fun matchesSpaceFolder(candidatePath: String, spaceFolder: String): Boolean {
     if (spaceFolder.isEmpty()) {
         return false
     }
@@ -166,18 +146,4 @@ private fun matchesSpaceFolder(candidatePath: String, spaceFolder: String): Bool
         "$candidatePath/".startsWith("$spaceFolder/", ignoreCase = true)
 }
 
-fun String.isFileInSpace(space: Space): Boolean {
-    val spaceFiles = space.files
-    if (isEmpty() || spaceFiles.isNullOrEmpty()) {
-        return false
-    }
-
-    val normalizedPath = normalizeSpacePath()
-    val distinctPath = getDistinctPath().normalizeSpacePath()
-    return spaceFiles.any { filePath ->
-        val normalizedFile = filePath.normalizeSpacePath()
-        val distinctFile = filePath.getDistinctPath().normalizeSpacePath()
-        normalizedPath.equals(normalizedFile, ignoreCase = true) ||
-            distinctPath.equals(distinctFile, ignoreCase = true)
-    }
-}
+fun String.isFileInSpace(space: Space) = SpacePathMatcher(space).containsFile(this)
