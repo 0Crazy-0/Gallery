@@ -1064,11 +1064,11 @@ fun Context.loadImageBase(
         )
     }
 
-    WebpBitmapFactory.sUseSystemDecoder = false // CVE-2023-4863
+    WebpBitmapFactory.sCVE2023_4863_Workaround = true // CVE-2023-4863
     var builder = Glide.with(applicationContext)
         .load(path)
         .apply(options)
-        .set(WebpDownsampler.USE_SYSTEM_DECODER, false) // CVE-2023-4863
+        .set(WebpDownsampler.CVE_2023_4863_WORKAROUND, true) // CVE-2023-4863
         .transition(getOptionalCrossFadeTransition(crossFadeDuration))
 
     builder = builder.listener(object : RequestListener<Drawable> {

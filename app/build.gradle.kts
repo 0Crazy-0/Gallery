@@ -110,6 +110,7 @@ android {
             JavaVersion.valueOf(libs.versions.app.build.javaVersion.get())
         sourceCompatibility = currentJavaVersionFromLibs
         targetCompatibility = currentJavaVersionFromLibs
+        isCoreLibraryDesugaringEnabled = true
     }
 
     dependenciesInfo {
@@ -220,6 +221,7 @@ dependencies {
 
     ksp(libs.glide.compiler)
     implementation(libs.zjupure.webpdecoder)
+    coreLibraryDesugaring(libs.desugar.jdk.libs)
 
     implementation(libs.bundles.room)
     ksp(libs.androidx.room.compiler)
