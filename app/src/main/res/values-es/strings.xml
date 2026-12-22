@@ -395,6 +395,7 @@
     <string name="vault">Bóveda</string>
     <string name="move_to_vault">Mover a bóveda</string>
     <string name="vault_empty">La bóveda está vacía</string>
+    <string name="vault_name_taken">Ya existe un archivo con ese nombre</string>
     <string name="vault_retrieve">Retirar</string>
     <string name="vault_lock">Cerrar bóveda</string>
     <string name="vault_unlock_title">Desbloquear bóveda</string>

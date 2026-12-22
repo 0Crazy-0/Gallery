@@ -37,6 +37,14 @@ internal class VaultEngine(
         return withVault { VaultRetriever(it, resolver).retrieve(selection, destination, listener) }
     }
 
+    /** Returns the stored item, or null if it could not be saved. */
+    fun saveEdited(edit: VaultEdit): VaultItem? = withVault { VaultEditor(it, directory).save(edit) }
+
+    /** Returns null if the vault is locked or the item is gone. */
+    fun rename(itemId: String, newName: String): VaultRenameResult? {
+        return withVault { VaultEditor(it, directory).rename(itemId, newName) }
+    }
+
     /** Deletes for good. There is no recycle bin in the vault. */
     fun delete(selection: VaultSelection): Boolean = withVault { operation ->
         val albums = operation.catalog.albums().subtreesOf(selection.albumIds)

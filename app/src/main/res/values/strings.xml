@@ -414,6 +414,7 @@
     <string name="vault">Vault</string>
     <string name="move_to_vault">Move to vault</string>
     <string name="vault_empty">The vault is empty</string>
+    <string name="vault_name_taken">A file with that name already exists</string>
     <string name="vault_retrieve">Retrieve</string>
     <string name="vault_lock">Lock vault</string>
     <string name="vault_unlock_title">Unlock vault</string>

@@ -82,12 +82,13 @@ import org.fossify.gallery.helpers.ColorModeHelper
 import org.fossify.gallery.helpers.FilterThumbnailsManager
 import org.fossify.gallery.helpers.getPermissionToRequest
 import org.fossify.gallery.models.FilterItem
+import org.fossify.gallery.vault.vaultContentAuthority
 import java.io.File
 import java.io.FileOutputStream
 import java.io.OutputStream
 import kotlin.math.max
 
-class EditActivity : BaseCropActivity() {
+open class EditActivity : BaseCropActivity() {
     companion object {
         init {
             System.loadLibrary("NativeImageProcessor")
@@ -129,6 +130,11 @@ class EditActivity : BaseCropActivity() {
 
     override val cropImageView: CropImageView
         get() = binding.cropImageView
+
+    /** Vault images are never written out in plain form, so saving, sharing and caching work differently. */
+    protected open val isVaultEdit = false
+
+    protected open fun saveToVault(bitmap: Bitmap, overwrite: Boolean) = Unit
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -200,8 +206,19 @@ class EditActivity : BaseCropActivity() {
             return
         }
 
+        // only VaultEditActivity, which protects the screen and the session, may open vault items
+        if (!isVaultEdit && uri!!.authority == vaultContentAuthority(this)) {
+            toast(R.string.invalid_image_path)
+            finish()
+            return
+        }
+
         val extras = intent.extras
-        if (extras?.containsKey(REAL_FILE_PATH) == true) {
+        if (isVaultEdit) {
+            binding.editorToolbar.menu.findItem(R.id.edit).isVisible = false
+            binding.editorToolbar.menu.findItem(R.id.share).isVisible = false
+            binding.cropImageView.isSaveEnabled = false
+        } else if (extras?.containsKey(REAL_FILE_PATH) == true) {
             val realPath = intent.extras!!.getString(REAL_FILE_PATH)
             uri = when {
                 isPathOnOTG(realPath!!) -> uri
@@ -423,6 +440,8 @@ class EditActivity : BaseCropActivity() {
         return Glide.with(applicationContext)
             .asBitmap()
             .load(uri)
+            .diskCacheStrategy(DiskCacheStrategy.NONE)
+            .skipMemoryCache(true)
             .submit(Target.SIZE_ORIGINAL, Target.SIZE_ORIGINAL)
             .get()
     }
@@ -442,9 +461,9 @@ class EditActivity : BaseCropActivity() {
     }
 
     private fun saveFilteredImage(overwrite: Boolean) {
-        if (overwrite) {
+        if (overwrite || isVaultEdit) {
             withFilteredImage {
-                saveBitmap(true, it)
+                saveBitmap(overwrite, it)
             }
         } else {
             resolveSaveAsPath { path ->
@@ -705,6 +724,8 @@ class EditActivity : BaseCropActivity() {
                                 isFirstResource: Boolean
                             ) = false
                         })
+                        .diskCacheStrategy(DiskCacheStrategy.NONE)
+                        .skipMemoryCache(true)
                         .submit(thumbnailSize, thumbnailSize)
                         .get()
                 } catch (e: GlideException) {
@@ -865,7 +886,10 @@ class EditActivity : BaseCropActivity() {
     }
 
     private fun saveBitmap(overwrite: Boolean, bitmap: Bitmap, showSavingToast: Boolean = true) {
-        if (overwrite) {
+        if (isVaultEdit) {
+            val resize = resizeWidth > 0 && resizeHeight > 0
+            saveToVault(if (resize) bitmap.scale(resizeWidth, resizeHeight, false) else bitmap, overwrite)
+        } else if (overwrite) {
             resolveUriScheme(
                 uri = saveUri,
                 onPath = { path ->

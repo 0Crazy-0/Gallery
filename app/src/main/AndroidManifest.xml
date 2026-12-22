@@ -205,6 +205,18 @@
             android:theme="@style/TranslucentTheme" />
 
         <activity
+            android:name=".activities.VaultEditActivity"
+            android:configChanges="orientation"
+            android:exported="false"
+            android:label="@string/basic_editor" />
+
+        <provider
+            android:name=".vault.VaultContentProvider"
+            android:authorities="${applicationId}.vaultmedia"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
+        <activity
             android:name=".activities.PhotoActivity"
             android:configChanges="orientation|keyboardHidden|screenSize"
             android:exported="true">

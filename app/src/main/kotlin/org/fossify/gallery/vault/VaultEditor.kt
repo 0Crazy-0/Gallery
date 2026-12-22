@@ -1,0 +1,114 @@
+package org.fossify.gallery.vault
+
+import org.fossify.gallery.helpers.TYPE_IMAGES
+import java.io.File
+import java.io.IOException
+import java.util.UUID
+
+/** An edited version of the item [sourceId], already encoded. [overwrite] replaces the item it came from. */
+internal class VaultEdit(
+    val sourceId: String,
+    val name: String,
+    val content: ByteArray,
+    val thumbnail: ByteArray?,
+    val overwrite: Boolean
+)
+
+internal sealed interface VaultRenameResult {
+    class Renamed(val item: VaultItem) : VaultRenameResult
+    object NameTaken : VaultRenameResult
+}
+
+/**
+ * Stores edited images in the same album and path as the image they come from. The new item is complete and verified
+ * before the old one is removed, so an interruption never loses both.
+ */
+internal class VaultEditor(private val operation: VaultOperation, private val vaultDirectory: File) {
+
+    fun save(edit: VaultEdit): VaultItem? {
+        val items = operation.catalog.items().filter { it.state == VaultItemState.STORED }
+        val source = items.firstOrNull { it.id == edit.sourceId } ?: return null
+        if (!operation.hasSpaceFor(vaultDirectory, edit.content.size.toLong())) {
+            return null
+        }
+
+        val folder = File(source.sourcePath).parent
+        val takenNames = items
+            .filter { it.albumId == source.albumId && File(it.sourcePath).parent == folder }
+            .filterNot { edit.overwrite && it.id == source.id }
+            .mapTo(HashSet()) { it.name }
+        val name = freeName(edit.name, takenNames)
+
+        val item = source.copy(
+            id = UUID.randomUUID().toString(),
+            name = name,
+            sourcePath = File(folder, name).path,
+            type = TYPE_IMAGES,
+            size = edit.content.size.toLong(),
+            modified = System.currentTimeMillis(),
+            state = VaultItemState.PENDING,
+            sha256 = ""
+        )
+        operation.catalog.save(item)
+
+        val stored = try {
+            write(item, edit)
+        } catch (ignored: IOException) {
+            null
+        }
+
+        if (stored == null) {
+            operation.discard(item)
+            return null
+        }
+
+        if (edit.overwrite) {
+            operation.remove(source)
+        }
+
+        return stored
+    }
+
+    /** Only the metadata changes, as files are stored under their id. Returns null if the item is gone. */
+    fun rename(itemId: String, newName: String): VaultRenameResult? {
+        val items = operation.catalog.items().filter { it.state == VaultItemState.STORED }
+        val source = items.firstOrNull { it.id == itemId } ?: return null
+        val folder = File(source.sourcePath).parent
+        val isTaken = items.any {
+            it.id != itemId && it.name == newName && it.albumId == source.albumId && File(it.sourcePath).parent == folder
+        }
+        if (isTaken) {
+            return VaultRenameResult.NameTaken
+        }
+
+        val renamed = source.copy(name = newName, sourcePath = File(folder, newName).path)
+        operation.catalog.save(renamed)
+        return VaultRenameResult.Renamed(renamed)
+    }
+
+    private fun write(item: VaultItem, edit: VaultEdit): VaultItem? {
+        val blobs = operation.blobs
+        val sha256 = blobs.encrypt(item.id, edit.content)
+        if (!blobs.matches(blobs.temporaryBlob(item.id), item.id, sha256)) {
+            return null
+        }
+
+        blobs.publish(item.id)
+        edit.thumbnail?.let { blobs.writeThumbnail(item.id, it) }
+
+        val stored = item.copy(state = VaultItemState.STORED, sha256 = sha256)
+        operation.catalog.save(stored)
+        return stored
+    }
+
+    private fun freeName(wanted: String, taken: Set<String>): String {
+        if (wanted !in taken) {
+            return wanted
+        }
+
+        val dot = wanted.lastIndexOf('.').takeIf { it > 0 } ?: wanted.length
+        return generateSequence(1) { it + 1 }
+            .map { "${wanted.substring(0, dot)}($it)${wanted.substring(dot)}" }
+            .first { it !in taken }
+    }
+}

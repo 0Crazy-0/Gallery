@@ -81,6 +81,7 @@ class VaultActivity : SimpleActivity() {
 
     private var contents = VaultContents(emptyList(), emptyList())
     private var showingVaultContent = false
+    private var reloadOnResume = false
     private var currentAlbumId: String? = null
     private var showAllMedia = false
     private var searchQuery = ""
@@ -176,6 +177,13 @@ class VaultActivity : SimpleActivity() {
         binding.vaultEmptyPlaceholder.setTextColor(getProperTextColor())
         updateMenuItemColors(binding.vaultMenu.requireToolbar().menu)
         updateMenuState()
+
+        // the viewer may have edited, deleted or retrieved items
+        if (reloadOnResume && showingVaultContent && vault.session.isUnlocked) {
+            reloadOnResume = false
+            val scrollState = binding.vaultGrid.layoutManager?.onSaveInstanceState()
+            loadContents { binding.vaultGrid.layoutManager?.onRestoreInstanceState(scrollState) }
+        }
     }
 
     override fun onStop() {
@@ -572,7 +580,7 @@ class VaultActivity : SimpleActivity() {
         }
     }
 
-    private fun loadContents() {
+    private fun loadContents(onLoaded: () -> Unit = {}) {
         ensureBackgroundThread {
             val loaded = vault.engine.contents()
             runOnUiThread {
@@ -582,6 +590,7 @@ class VaultActivity : SimpleActivity() {
                 }
                 contents = loaded
                 renderContents()
+                onLoaded()
             }
         }
     }
@@ -750,6 +759,7 @@ class VaultActivity : SimpleActivity() {
     }
 
     private fun openViewer(itemId: String, orderedIds: List<String>) {
+        reloadOnResume = true
         sessionGuard.suppressNextLock()
         startActivity(
             Intent(this, VaultViewerActivity::class.java).apply {

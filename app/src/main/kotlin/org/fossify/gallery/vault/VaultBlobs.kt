@@ -35,6 +35,10 @@ internal class VaultBlobs(directory: File, masterKey: ByteArray) {
         seal(temporaryBlob(id), id) { input.copyHashing(it) }
     }
 
+    fun encrypt(id: String, content: ByteArray): String {
+        return seal(temporaryBlob(id), id) { content.inputStream().copyHashing(it) }
+    }
+
     /** Whether [file], a blob of [id], decrypts to exactly the content with that [sha256]. */
     fun matches(file: File, id: String, sha256: String): Boolean {
         return try {

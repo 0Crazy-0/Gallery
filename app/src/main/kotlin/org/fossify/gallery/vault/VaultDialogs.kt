@@ -15,6 +15,8 @@ import org.fossify.commons.extensions.formatDate
 import org.fossify.commons.extensions.formatSize
 import org.fossify.commons.extensions.getAlertDialogBuilder
 import org.fossify.commons.extensions.getTimeFormat
+import org.fossify.commons.extensions.isAValidFilename
+import org.fossify.commons.extensions.toast
 import org.fossify.commons.extensions.setupDialogStuff
 import org.fossify.commons.extensions.showKeyboard
 import org.fossify.gallery.R
@@ -360,6 +362,38 @@ internal object VaultDialogs {
         activity.setupDialogStuff(view, builder, titleText = activity.getString(org.fossify.commons.R.string.properties)) { dialog ->
             secure(dialog)
         }
+    }
+
+    fun showNameDialog(activity: Activity, titleId: Int, currentName: String, onName: (String) -> Unit) {
+        val margin = activity.resources.getDimensionPixelSize(org.fossify.commons.R.dimen.activity_margin)
+        val input = AppCompatEditText(activity).apply {
+            setText(currentName)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            isSingleLine = true
+        }
+        val container = LinearLayout(activity).apply {
+            setPadding(margin, margin / 2, margin, 0)
+            addView(input, LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        }
+
+        activity.getAlertDialogBuilder()
+            .setPositiveButton(org.fossify.commons.R.string.ok, null)
+            .setNegativeButton(org.fossify.commons.R.string.cancel, null)
+            .apply {
+                activity.setupDialogStuff(container, this, titleId) { dialog ->
+                    secure(dialog)
+                    dialog.showKeyboard(input)
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                        val name = input.text.toString().trim()
+                        if (name.isAValidFilename()) {
+                            dialog.dismiss()
+                            onName(name)
+                        } else {
+                            activity.toast(org.fossify.commons.R.string.invalid_name)
+                        }
+                    }
+                }
+            }
     }
 
     fun showMessageDialog(
