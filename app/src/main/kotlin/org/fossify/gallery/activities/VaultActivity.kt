@@ -1,0 +1,892 @@
+package org.fossify.gallery.activities
+
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.OnBackPressedCallback
+import androidx.core.content.edit
+import androidx.recyclerview.widget.GridLayoutManager
+import org.fossify.commons.dialogs.FilePickerDialog
+import org.fossify.commons.extensions.beGone
+import org.fossify.commons.extensions.beVisible
+import org.fossify.commons.extensions.beVisibleIf
+import org.fossify.commons.extensions.getProperBackgroundColor
+import org.fossify.commons.extensions.getProperPrimaryColor
+import org.fossify.commons.extensions.getProperTextColor
+import org.fossify.commons.extensions.internalStoragePath
+import org.fossify.commons.extensions.toast
+import org.fossify.commons.extensions.viewBinding
+import org.fossify.commons.helpers.NavigationIcon
+import org.fossify.commons.helpers.SORT_BY_DATE_MODIFIED
+import org.fossify.commons.helpers.SORT_BY_DATE_TAKEN
+import org.fossify.commons.helpers.SORT_BY_NAME
+import org.fossify.commons.helpers.SORT_BY_SIZE
+import org.fossify.commons.helpers.SORT_DESCENDING
+import org.fossify.commons.helpers.VIEW_TYPE_GRID
+import org.fossify.commons.helpers.VIEW_TYPE_LIST
+import org.fossify.commons.helpers.ensureBackgroundThread
+import org.fossify.commons.views.MyGridLayoutManager
+import org.fossify.gallery.R
+import org.fossify.gallery.adapters.DirectoryAdapter
+import org.fossify.gallery.adapters.MediaAdapter
+import org.fossify.gallery.databinding.ActivityVaultBinding
+import org.fossify.gallery.dialogs.ChangeGroupingDialog
+import org.fossify.gallery.dialogs.ChangeSortingDialog
+import org.fossify.gallery.dialogs.ChangeViewTypeDialog
+import org.fossify.gallery.dialogs.FilterMediaDialog
+import org.fossify.gallery.extensions.config
+import org.fossify.gallery.helpers.LOCATION_INTERNAL
+import org.fossify.gallery.helpers.MediaFetcher
+import org.fossify.gallery.helpers.TYPE_GIFS
+import org.fossify.gallery.helpers.TYPE_IMAGES
+import org.fossify.gallery.helpers.TYPE_RAWS
+import org.fossify.gallery.helpers.TYPE_SVGS
+import org.fossify.gallery.helpers.TYPE_VIDEOS
+import org.fossify.gallery.models.Directory
+import org.fossify.gallery.models.Medium
+import org.fossify.gallery.models.ThumbnailItem
+import org.fossify.gallery.vault.PendingVaultKeys
+import org.fossify.gallery.vault.Vault
+import org.fossify.gallery.vault.VaultAlbum
+import org.fossify.gallery.vault.VaultBiometrics
+import org.fossify.gallery.vault.VaultConflictResolution
+import org.fossify.gallery.vault.VaultConflictResolver
+import org.fossify.gallery.vault.VaultContents
+import org.fossify.gallery.vault.VaultDialogs
+import org.fossify.gallery.vault.VaultImageRef
+import org.fossify.gallery.vault.VaultItem
+import org.fossify.gallery.vault.VaultSelection
+import org.fossify.gallery.vault.VaultSessionGuard
+import org.fossify.gallery.vault.VaultTransferHelper
+import org.fossify.gallery.vault.VaultUnlockResult
+import org.fossify.gallery.vault.subtreesOf
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.ceil
+
+class VaultActivity : SimpleActivity() {
+    companion object {
+        const val EXTRA_IMPORT_FOLDERS = "vault_import_folders"
+        const val EXTRA_IMPORT_FILES = "vault_import_files"
+        private const val VAULT_ROOT_PREF_KEY = "vault/"
+        private const val VAULT_ALL_PREF_KEY = "vault/_all"
+        private const val VAULT_GROUP_SUBFOLDERS_KEY = "vault_group_direct_subfolders"
+        private const val VAULT_PATH_PREFIX = "vault/"
+    }
+
+    private val binding by viewBinding(ActivityVaultBinding::inflate)
+    override var isSearchBarEnabled = true
+    private lateinit var vault: Vault
+    private lateinit var sessionGuard: VaultSessionGuard
+
+    private var contents = VaultContents(emptyList(), emptyList())
+    private var currentAlbumId: String? = null
+    private var showAllMedia = false
+    private var searchQuery = ""
+    private var pendingImportFolders: ArrayList<String>? = null
+    private var pendingImportFiles: ArrayList<String>? = null
+    private var pendingKeys: PendingVaultKeys? = null
+
+    private fun currentPrefKey(): String {
+        return when {
+            showAllMedia -> VAULT_ALL_PREF_KEY
+            currentAlbumId != null -> "$VAULT_PATH_PREFIX$currentAlbumId"
+            else -> VAULT_ROOT_PREF_KEY
+        }
+    }
+
+    private fun isGroupingDirectSubfolders(): Boolean {
+        return getSharedPreferences("Prefs", MODE_PRIVATE).getBoolean(VAULT_GROUP_SUBFOLDERS_KEY, true)
+    }
+
+    private fun setGroupingDirectSubfolders(enabled: Boolean) {
+        getSharedPreferences("Prefs", MODE_PRIVATE).edit { putBoolean(VAULT_GROUP_SUBFOLDERS_KEY, enabled) }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        vault = Vault.getInstance(this)
+        sessionGuard = VaultSessionGuard(this) {
+            if (!isFinishing && !isDestroyed) {
+                finish()
+            }
+        }
+        sessionGuard.attach()
+        setContentView(binding.root)
+
+        pendingImportFolders = intent.getStringArrayListExtra(EXTRA_IMPORT_FOLDERS)
+        pendingImportFiles = intent.getStringArrayListExtra(EXTRA_IMPORT_FILES)
+
+        setupMenu()
+        setupLockScreen()
+        setupEdgeToEdge(
+            padBottomImeAndSystem = listOf(binding.vaultGrid)
+        )
+        binding.vaultMenu.updateColors()
+        binding.vaultFastscroller.updateColors(getProperPrimaryColor())
+        binding.vaultEmptyPlaceholder.setTextColor(getProperTextColor())
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                when {
+                    binding.vaultMenu.isSearchOpen -> binding.vaultMenu.closeSearch()
+                    currentAlbumId != null -> {
+                        currentAlbumId = contents.albums.firstOrNull { it.id == currentAlbumId }?.parentId
+                        renderContents()
+                    }
+                    showAllMedia -> {
+                        showAllMedia = false
+                        renderContents()
+                    }
+                    else -> {
+                        isEnabled = false
+                        onBackPressedDispatcher.onBackPressed()
+                    }
+                }
+            }
+        })
+        binding.vaultRefreshLayout.setOnRefreshListener {
+            binding.vaultRefreshLayout.isRefreshing = false
+            loadContents()
+        }
+
+        if (!vault.exists) {
+            startFirstAccessSetup()
+        } else if (vault.session.isUnlocked) {
+            onVaultUnlocked()
+        } else {
+            showLockScreen(tryBiometric = true)
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        sessionGuard.onStart()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        binding.vaultMenu.updateColors()
+        binding.vaultFastscroller.updateColors(getProperPrimaryColor())
+        binding.vaultEmptyPlaceholder.setTextColor(getProperTextColor())
+        updateMenuItemColors(binding.vaultMenu.requireToolbar().menu)
+        updateMenuState()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        sessionGuard.onStop()
+    }
+
+    override fun onDestroy() {
+        pendingKeys?.discard()
+        pendingKeys = null
+        sessionGuard.onDestroy()
+        super.onDestroy()
+    }
+
+    private fun setupMenu() {
+        binding.vaultMenu.apply {
+            requireToolbar().inflateMenu(R.menu.menu_vault)
+            setupMenu()
+            updateColors()
+            updateHintText(getString(R.string.vault))
+            onSearchTextChangedListener = { text ->
+                searchQuery = text
+                renderContents()
+            }
+            requireToolbar().setOnMenuItemClickListener { item ->
+                when (item.itemId) {
+                    R.id.vault_show_all -> {
+                        showAllMedia = !showAllMedia
+                        if (showAllMedia) {
+                            currentAlbumId = null
+                        }
+                        renderContents()
+                    }
+                    R.id.vault_sort -> showSortingDialog()
+                    R.id.vault_filter -> showFilterDialog()
+                    R.id.vault_group -> showGroupingDialog()
+                    R.id.vault_group_subfolders -> {
+                        val next = !isGroupingDirectSubfolders()
+                        setGroupingDirectSubfolders(next)
+                        item.isChecked = next
+                        renderContents()
+                    }
+                    R.id.vault_change_view_type -> showViewTypeDialog()
+                    R.id.vault_column_count -> cycleColumnCount()
+                    R.id.vault_change_pin -> startChangePin()
+                    R.id.vault_enable_biometric -> startEnableBiometric()
+                    R.id.vault_lock -> {
+                        vault.lock(this@VaultActivity)
+                        finish()
+                    }
+                    else -> return@setOnMenuItemClickListener false
+                }
+                true
+            }
+        }
+    }
+
+    private fun updateMenuState() {
+        val isRoot = currentAlbumId == null && !showAllMedia
+        binding.vaultMenu.requireToolbar().menu.apply {
+            findItem(R.id.vault_show_all)?.apply {
+                isVisible = currentAlbumId == null
+                title = getString(if (showAllMedia) R.string.folder_view else R.string.show_all)
+                setIcon(if (showAllMedia) R.drawable.ic_folders_vector else R.drawable.ic_files_vector)
+            }
+            findItem(R.id.vault_group)?.isVisible = !isRoot
+            findItem(R.id.vault_group_subfolders)?.apply {
+                isVisible = isRoot
+                isChecked = isGroupingDirectSubfolders()
+            }
+            val viewType = config.getFolderViewType(currentPrefKey())
+            findItem(R.id.vault_column_count)?.isVisible = viewType == VIEW_TYPE_GRID
+            findItem(R.id.vault_enable_biometric)?.isVisible = VaultBiometrics.isAvailable(this@VaultActivity)
+        }
+        updateMenuItemColors(binding.vaultMenu.requireToolbar().menu)
+
+        val hintText = when {
+            showAllMedia -> getString(org.fossify.commons.R.string.search_files)
+            currentAlbumId != null -> contents.albums.firstOrNull { it.id == currentAlbumId }?.name
+                ?: getString(org.fossify.commons.R.string.search_files)
+            else -> getString(R.string.vault)
+        }
+        binding.vaultMenu.updateHintText(hintText)
+        binding.vaultMenu.requireToolbar().navigationIcon = if (isRoot) {
+            null
+        } else {
+            androidx.appcompat.content.res.AppCompatResources.getDrawable(
+                this,
+                org.fossify.commons.R.drawable.ic_arrow_left_vector
+            )
+        }
+        binding.vaultMenu.requireToolbar().setNavigationOnClickListener {
+            if (!isRoot) {
+                onBackPressedDispatcher.onBackPressed()
+            }
+        }
+    }
+
+    private fun setupLockScreen() {
+        binding.vaultLockScreen.setBackgroundColor(getProperBackgroundColor())
+        binding.vaultLockTitle.setTextColor(getProperTextColor())
+        binding.vaultUnlockBiometric.setOnClickListener { tryBiometricUnlock() }
+        binding.vaultUnlockPin.setOnClickListener { promptPinUnlock() }
+        binding.vaultForgotPin.setOnClickListener { startRecoveryFlow() }
+    }
+
+    private fun showLockScreen(tryBiometric: Boolean) {
+        binding.vaultRefreshLayout.beGone()
+        binding.vaultEmptyPlaceholder.beGone()
+        binding.vaultLockScreen.beVisible()
+        val canUseBiometric = VaultBiometrics.isAvailable(this)
+        if (canUseBiometric) {
+            ensureBackgroundThread {
+                val cipher = vault.unlocker.biometricCipher()
+                runOnUiThread {
+                    binding.vaultUnlockBiometric.beVisibleIf(cipher != null)
+                    if (tryBiometric && cipher != null) {
+                        runBiometricUnlock(cipher)
+                    }
+                }
+            }
+        } else {
+            binding.vaultUnlockBiometric.beGone()
+        }
+    }
+
+    private fun tryBiometricUnlock() {
+        ensureBackgroundThread {
+            val cipher = vault.unlocker.biometricCipher()
+            runOnUiThread {
+                if (cipher != null) {
+                    runBiometricUnlock(cipher)
+                } else {
+                    binding.vaultUnlockBiometric.beGone()
+                    promptPinUnlock()
+                }
+            }
+        }
+    }
+
+    private fun runBiometricUnlock(cipher: javax.crypto.Cipher) {
+        VaultBiometrics.authenticate(
+            activity = this,
+            cipher = cipher,
+            title = getString(R.string.vault_unlock_title),
+            negativeText = getString(R.string.vault_biometric_use_pin),
+            onBeforeShow = { sessionGuard.suppressNextLock() },
+            onSuccess = { authenticated ->
+                ensureBackgroundThread {
+                    val result = vault.unlocker.unlockWithBiometric(authenticated)
+                    runOnUiThread { handleUnlockResult(result) }
+                }
+            },
+            onCancelledOrFailed = { error ->
+                if (!error.isNullOrEmpty()) {
+                    toast(error)
+                }
+            }
+        )
+    }
+
+    private fun promptPinUnlock(errorMessage: String? = null) {
+        VaultDialogs.showEnterPinDialog(
+            activity = this,
+            errorMessage = errorMessage,
+            onPinEntered = { pin ->
+                ensureBackgroundThread {
+                    val result = try {
+                        vault.unlocker.unlockWithPin(pin)
+                    } finally {
+                        pin.fill('\u0000')
+                    }
+                    runOnUiThread { handleUnlockResult(result) }
+                }
+            },
+            onForgotPin = { startRecoveryFlow() }
+        )
+    }
+
+    private fun handleUnlockResult(result: VaultUnlockResult) {
+        when (result) {
+            VaultUnlockResult.Success -> onVaultUnlocked()
+            VaultUnlockResult.WrongPin -> promptPinUnlock(getString(R.string.vault_pin_wrong))
+            is VaultUnlockResult.Throttled -> {
+                val seconds = ceil(result.waitMillis / 1000.0).toInt().coerceAtLeast(1)
+                promptPinUnlock(getString(R.string.vault_pin_throttled, seconds))
+            }
+            VaultUnlockResult.Unavailable -> promptPinUnlock(getString(R.string.vault_unavailable))
+        }
+    }
+
+    private fun startFirstAccessSetup() {
+        binding.vaultRefreshLayout.beGone()
+        binding.vaultLockScreen.beGone()
+        VaultDialogs.showCreatePinDialog(
+            activity = this,
+            title = getString(R.string.vault_setup_pin_title),
+            onPinConfirmed = { pin ->
+                ensureBackgroundThread {
+                    val created = try {
+                        vault.enrollment.create(pin)
+                    } finally {
+                        pin.fill('\u0000')
+                    }
+                    pendingKeys = created
+                    runOnUiThread { offerBiometricForPending(created) }
+                }
+            },
+            onCancel = { finish() }
+        )
+    }
+
+    private fun offerBiometricForPending(pending: PendingVaultKeys) {
+        if (!VaultBiometrics.isAvailable(this)) {
+            showRecoveryCodeAndCommit(pending)
+            return
+        }
+        ensureBackgroundThread {
+            val cipher = pending.biometricCipher()
+            runOnUiThread {
+                if (cipher == null) {
+                    showRecoveryCodeAndCommit(pending)
+                    return@runOnUiThread
+                }
+                VaultBiometrics.authenticate(
+                    activity = this,
+                    cipher = cipher,
+                    title = getString(R.string.vault_biometric_prompt_enable),
+                    negativeText = getString(org.fossify.commons.R.string.skip),
+                    onBeforeShow = { sessionGuard.suppressNextLock() },
+                    onSuccess = { authenticated ->
+                        ensureBackgroundThread {
+                            pending.addBiometric(authenticated)
+                            runOnUiThread { showRecoveryCodeAndCommit(pending) }
+                        }
+                    },
+                    onCancelledOrFailed = {
+                        showRecoveryCodeAndCommit(pending)
+                    }
+                )
+            }
+        }
+    }
+
+    private fun showRecoveryCodeAndCommit(pending: PendingVaultKeys) {
+        VaultDialogs.showRecoveryCodeWarningDialog(
+            activity = this,
+            code = pending.recoveryCode,
+            onConfirmed = {
+                ensureBackgroundThread {
+                    pending.commit()
+                    pendingKeys = null
+                    runOnUiThread { onVaultUnlocked() }
+                }
+            },
+            onCancel = {
+                pending.discard()
+                pendingKeys = null
+                finish()
+            }
+        )
+    }
+
+    private fun startRecoveryFlow(errorMessage: String? = null) {
+        VaultDialogs.showRecoveryCodeInputDialog(
+            activity = this,
+            errorMessage = errorMessage,
+            onSubmitted = { rawCode ->
+                VaultDialogs.showCreatePinDialog(
+                    activity = this,
+                    title = getString(R.string.vault_change_pin),
+                    onPinConfirmed = { newPin ->
+                        ensureBackgroundThread {
+                            val recovered = try {
+                                vault.enrollment.recover(rawCode, newPin)
+                            } finally {
+                                newPin.fill('\u0000')
+                            }
+                            runOnUiThread {
+                                if (recovered == null) {
+                                    startRecoveryFlow(getString(R.string.vault_recovery_code_invalid))
+                                } else {
+                                    pendingKeys = recovered
+                                    offerBiometricForPending(recovered)
+                                }
+                            }
+                        }
+                    }
+                )
+            }
+        )
+    }
+
+    private fun startChangePin() {
+        VaultDialogs.showCreatePinDialog(
+            activity = this,
+            title = getString(R.string.vault_change_pin),
+            onPinConfirmed = { newPin ->
+                ensureBackgroundThread {
+                    val changed = try {
+                        vault.enrollment.changePin(newPin)
+                    } finally {
+                        newPin.fill('\u0000')
+                    }
+                    runOnUiThread {
+                        if (changed) {
+                            toast(R.string.vault_pin_changed)
+                        } else {
+                            toast(R.string.vault_locked_toast)
+                        }
+                    }
+                }
+            }
+        )
+    }
+
+    private fun startEnableBiometric() {
+        if (!VaultBiometrics.isAvailable(this)) {
+            return
+        }
+        ensureBackgroundThread {
+            val cipher = vault.enrollment.biometricCipher()
+            runOnUiThread {
+                if (cipher == null) {
+                    toast(R.string.vault_biometric_failed)
+                    return@runOnUiThread
+                }
+                VaultBiometrics.authenticate(
+                    activity = this,
+                    cipher = cipher,
+                    title = getString(R.string.vault_biometric_prompt_enable),
+                    negativeText = getString(org.fossify.commons.R.string.cancel),
+                    onBeforeShow = { sessionGuard.suppressNextLock() },
+                    onSuccess = { authenticated ->
+                        ensureBackgroundThread {
+                            val ok = vault.enrollment.addBiometric(authenticated)
+                            runOnUiThread {
+                                toast(if (ok) R.string.vault_biometric_enabled else R.string.vault_biometric_failed)
+                            }
+                        }
+                    },
+                    onCancelledOrFailed = { error ->
+                        if (!error.isNullOrEmpty()) {
+                            toast(error)
+                        }
+                    }
+                )
+            }
+        }
+    }
+
+    private fun onVaultUnlocked() {
+        binding.vaultLockScreen.beGone()
+        binding.vaultRefreshLayout.beVisible()
+        ensureBackgroundThread {
+            val duplicates = vault.engine.recover().orEmpty()
+            runOnUiThread {
+                if (duplicates.isNotEmpty()) {
+                    VaultDialogs.showMessageDialog(
+                        activity = this,
+                        title = getString(R.string.vault_recovery_duplicates_title),
+                        message = getString(R.string.vault_recovery_duplicates_message, duplicates.joinToString("\n"))
+                    )
+                }
+                runPendingImportsIfAny()
+                loadContents()
+            }
+        }
+    }
+
+    private fun runPendingImportsIfAny() {
+        val folders = pendingImportFolders
+        val files = pendingImportFiles
+        pendingImportFolders = null
+        pendingImportFiles = null
+        if (!folders.isNullOrEmpty()) {
+            VaultTransferHelper.moveFoldersToVault(this, folders) { loadContents() }
+        } else if (!files.isNullOrEmpty()) {
+            VaultTransferHelper.moveFilesToVault(this, files) { loadContents() }
+        }
+    }
+
+    private fun loadContents() {
+        ensureBackgroundThread {
+            val loaded = vault.engine.contents()
+            runOnUiThread {
+                if (loaded == null) {
+                    finish()
+                    return@runOnUiThread
+                }
+                contents = loaded
+                renderContents()
+            }
+        }
+    }
+
+    private fun renderContents() {
+        updateMenuState()
+        val filter = config.filterMedia
+        val query = searchQuery.trim().lowercase()
+        val isRoot = currentAlbumId == null && !showAllMedia
+
+        if (isRoot) {
+            renderAlbums(filter, query)
+        } else {
+            renderMedia(filter, query)
+        }
+    }
+
+    private fun renderAlbums(filter: Int, query: String) {
+        val groupSubfolders = isGroupingDirectSubfolders()
+        val albumById = contents.albums.associateBy { it.id }
+        val itemsByAlbum = contents.items.groupBy { it.albumId }
+        val childrenByParent = contents.albums.groupBy { it.parentId }
+
+        fun subtreeItems(albumId: String): List<VaultItem> {
+            val direct = itemsByAlbum[albumId].orEmpty()
+            val nested = childrenByParent[albumId].orEmpty().flatMap { subtreeItems(it.id) }
+            return direct + nested
+        }
+
+        val visibleAlbums = contents.albums.filter { album ->
+            (!groupSubfolders || album.parentId == null || album.parentId !in albumById) &&
+                (query.isEmpty() || album.name.lowercase().contains(query))
+        }
+
+        val thumbnails = HashMap<String, VaultImageRef>()
+        val directories = ArrayList<Directory>()
+        for (album in visibleAlbums) {
+            val albumItems = if (groupSubfolders) subtreeItems(album.id) else itemsByAlbum[album.id].orEmpty()
+            val filteredItems = albumItems.filter { it.type and filter != 0 }
+            val cover = filteredItems.maxByOrNull { it.modified }
+            val dirPath = "$VAULT_PATH_PREFIX${album.id}"
+            val coverKey = cover?.let { "$VAULT_PATH_PREFIX${it.id}" } ?: ""
+            if (cover != null) {
+                thumbnails[coverKey] = VaultImageRef(cover.id, isThumbnail = true, modified = cover.modified)
+            }
+            directories.add(
+                Directory(
+                    id = null,
+                    path = dirPath,
+                    tmb = coverKey,
+                    name = album.name,
+                    mediaCnt = filteredItems.size,
+                    modified = filteredItems.maxOfOrNull { it.modified } ?: 0L,
+                    taken = filteredItems.maxOfOrNull { it.taken } ?: 0L,
+                    size = filteredItems.sumOf { it.size },
+                    location = LOCATION_INTERNAL,
+                    types = filteredItems.fold(0) { acc, item -> acc or item.type },
+                    sortValue = album.name
+                )
+            )
+        }
+
+        val looseItems = itemsByAlbum[null].orEmpty()
+            .filter { it.type and filter != 0 && (query.isEmpty() || it.name.lowercase().contains(query)) }
+        val sortedLoose = sortItems(looseItems, VAULT_ROOT_PREF_KEY)
+        val looseMedia = ArrayList<Medium>()
+        for (item in sortedLoose) {
+            val itemPath = "$VAULT_PATH_PREFIX${item.id}"
+            thumbnails[itemPath] = VaultImageRef(item.id, isThumbnail = true, modified = item.modified)
+            looseMedia.add(item.toMedium(itemPath))
+        }
+
+        val sorting = config.getFolderSorting(VAULT_ROOT_PREF_KEY)
+        sortDirectories(directories, sorting)
+
+        val viewType = config.getFolderViewType(VAULT_ROOT_PREF_KEY)
+        val spanCount = if (viewType == VIEW_TYPE_LIST) 1 else config.dirColumnCnt.coerceAtLeast(1)
+        binding.vaultGrid.layoutManager = MyGridLayoutManager(this, spanCount)
+
+        binding.vaultEmptyPlaceholder.beVisibleIf(directories.isEmpty() && looseMedia.isEmpty())
+        val adapter = DirectoryAdapter(
+            activity = this,
+            dirs = directories,
+            listener = null,
+            recyclerView = binding.vaultGrid,
+            isPickIntent = false,
+            swipeRefreshLayout = binding.vaultRefreshLayout,
+            spaceMedia = looseMedia,
+            groupDirectSubfolders = groupSubfolders,
+            isVaultMode = true,
+            vaultThumbnails = thumbnails,
+            vaultActionCallback = { actionId, dirPaths, mediaPaths ->
+                handleVaultSelectionAction(
+                    actionId = actionId,
+                    albumIds = dirPaths.map { it.removePrefix(VAULT_PATH_PREFIX) }.toSet(),
+                    itemIds = mediaPaths.map { it.removePrefix(VAULT_PATH_PREFIX) }.toSet()
+                )
+            }
+        ) { clicked ->
+            when (clicked) {
+                is Directory -> {
+                    currentAlbumId = clicked.path.removePrefix(VAULT_PATH_PREFIX)
+                    renderContents()
+                }
+                is Medium -> openViewer(clicked.path.removePrefix(VAULT_PATH_PREFIX), sortedLoose.map { it.id })
+            }
+        }
+        binding.vaultGrid.adapter = adapter
+    }
+
+    private fun renderMedia(filter: Int, query: String) {
+        val albumId = currentAlbumId
+        val sourceItems = if (showAllMedia) {
+            contents.items
+        } else {
+            val childIds = if (isGroupingDirectSubfolders() && albumId != null) {
+                contents.albums.subtreesOf(setOf(albumId)).keys
+            } else {
+                setOfNotNull(albumId)
+            }
+            contents.items.filter { it.albumId in childIds }
+        }
+
+        val filtered = sourceItems.filter { item ->
+            item.type and filter != 0 && (query.isEmpty() || item.name.lowercase().contains(query))
+        }
+        val prefKey = currentPrefKey()
+        val sorted = sortItems(filtered, prefKey)
+        val orderedIds = sorted.map { it.id }
+
+        val thumbnails = HashMap<String, VaultImageRef>(sorted.size)
+        val mediaList = ArrayList<ThumbnailItem>(sorted.size)
+        for (item in sorted) {
+            val path = "$VAULT_PATH_PREFIX${item.id}"
+            thumbnails[path] = VaultImageRef(item.id, isThumbnail = true, modified = item.modified)
+            mediaList.add(item.toMedium(path))
+        }
+
+        val viewType = config.getFolderViewType(prefKey)
+        val spanCount = if (viewType == VIEW_TYPE_LIST) 1 else config.mediaColumnCnt.coerceAtLeast(1)
+        binding.vaultGrid.layoutManager = GridLayoutManager(this, spanCount)
+
+        binding.vaultEmptyPlaceholder.beVisibleIf(mediaList.isEmpty())
+        val adapter = MediaAdapter(
+            activity = this,
+            media = mediaList,
+            listener = null,
+            isAGetIntent = false,
+            allowMultiplePicks = false,
+            path = prefKey,
+            recyclerView = binding.vaultGrid,
+            isVaultMode = true,
+            vaultThumbnails = thumbnails,
+            vaultActionCallback = { actionId, selectedPaths ->
+                handleVaultSelectionAction(
+                    actionId = actionId,
+                    albumIds = emptySet(),
+                    itemIds = selectedPaths.map { it.removePrefix(VAULT_PATH_PREFIX) }.toSet()
+                )
+            }
+        ) { clicked ->
+            val medium = clicked as? Medium ?: return@MediaAdapter
+            openViewer(medium.path.removePrefix(VAULT_PATH_PREFIX), orderedIds)
+        }
+        binding.vaultGrid.adapter = adapter
+    }
+
+    private fun openViewer(itemId: String, orderedIds: List<String>) {
+        sessionGuard.suppressNextLock()
+        startActivity(
+            Intent(this, VaultViewerActivity::class.java).apply {
+                putStringArrayListExtra(VaultViewerActivity.EXTRA_ITEM_IDS, ArrayList(orderedIds))
+                putExtra(VaultViewerActivity.EXTRA_INITIAL_ID, itemId)
+            }
+        )
+    }
+
+    private fun handleVaultSelectionAction(actionId: Int, albumIds: Set<String>, itemIds: Set<String>) {
+        val selection = VaultSelection(albumIds, itemIds)
+        val count = albumIds.size + itemIds.size
+        when (actionId) {
+            R.id.cab_vault_retrieve -> startRetrieve(selection)
+            R.id.cab_delete -> {
+                VaultDialogs.showDeleteConfirmationDialog(this, count) {
+                    ensureBackgroundThread {
+                        val deleted = vault.engine.delete(selection)
+                        runOnUiThread {
+                            if (deleted) {
+                                loadContents()
+                            } else {
+                                toast(R.string.vault_locked_toast)
+                            }
+                        }
+                    }
+                }
+            }
+            R.id.cab_properties -> {
+                val firstId = itemIds.firstOrNull() ?: return
+                val item = contents.items.firstOrNull { it.id == firstId } ?: return
+                VaultDialogs.showItemPropertiesDialog(this, item)
+            }
+        }
+    }
+
+    private fun startRetrieve(selection: VaultSelection) {
+        sessionGuard.suppressNextLock()
+        FilePickerDialog(
+            activity = this,
+            currPath = internalStoragePath,
+            pickFile = false,
+            showHidden = false,
+            showFAB = true,
+            canAddShowHiddenButton = false
+        ) { destinationPath ->
+            val destination = File(destinationPath)
+            val resolver = VaultConflictResolver { existing ->
+                val result = AtomicReference(VaultConflictResolution.SKIP)
+                val latch = CountDownLatch(1)
+                runOnUiThread {
+                    VaultDialogs.showConflictDialog(this, existing) { chosen ->
+                        result.set(chosen)
+                        latch.countDown()
+                    }
+                }
+                latch.await()
+                result.get()
+            }
+
+            toast(R.string.vault_retrieving)
+            ensureBackgroundThread {
+                val report = vault.engine.retrieve(selection, destination, resolver)
+                runOnUiThread {
+                    if (report == null) {
+                        toast(R.string.vault_locked_toast)
+                        return@runOnUiThread
+                    }
+                    if (report.failures.isNotEmpty()) {
+                        toast(getString(R.string.vault_retrieve_partial, report.moved, report.failures.size))
+                    } else {
+                        toast(resources.getQuantityString(R.plurals.vault_retrieved_count, report.moved, report.moved))
+                    }
+                    loadContents()
+                }
+            }
+        }
+    }
+
+    private fun showSortingDialog() {
+        val isRoot = currentAlbumId == null && !showAllMedia
+        ChangeSortingDialog(this, isDirectorySorting = isRoot, showFolderCheckbox = false, path = currentPrefKey()) {
+            renderContents()
+        }
+    }
+
+    private fun showFilterDialog() {
+        FilterMediaDialog(this) {
+            renderContents()
+        }
+    }
+
+    private fun showGroupingDialog() {
+        ChangeGroupingDialog(this, currentPrefKey()) {
+            renderContents()
+        }
+    }
+
+    private fun showViewTypeDialog() {
+        ChangeViewTypeDialog(this, fromFoldersView = currentAlbumId == null && !showAllMedia, path = currentPrefKey()) {
+            renderContents()
+        }
+    }
+
+    private fun cycleColumnCount() {
+        val isRoot = currentAlbumId == null && !showAllMedia
+        if (isRoot) {
+            val next = if (config.dirColumnCnt >= 5) 2 else config.dirColumnCnt + 1
+            config.dirColumnCnt = next
+        } else {
+            val next = if (config.mediaColumnCnt >= 6) 2 else config.mediaColumnCnt + 1
+            config.mediaColumnCnt = next
+        }
+        renderContents()
+    }
+
+    private fun sortDirectories(dirs: ArrayList<Directory>, sorting: Int) {
+        val desc = sorting and SORT_DESCENDING != 0
+        dirs.sortWith { a, b ->
+            val cmp = when {
+                sorting and SORT_BY_SIZE != 0 -> a.size.compareTo(b.size)
+                sorting and SORT_BY_DATE_MODIFIED != 0 -> a.modified.compareTo(b.modified)
+                sorting and SORT_BY_DATE_TAKEN != 0 -> a.taken.compareTo(b.taken)
+                else -> a.name.lowercase().compareTo(b.name.lowercase())
+            }
+            if (desc) -cmp else cmp
+        }
+    }
+
+    private fun sortItems(items: List<VaultItem>, prefKey: String): List<VaultItem> {
+        val sorting = config.getFolderSorting(prefKey)
+        val desc = sorting and SORT_DESCENDING != 0
+        return items.sortedWith { a, b ->
+            val cmp = when {
+                sorting and SORT_BY_SIZE != 0 -> a.size.compareTo(b.size)
+                sorting and SORT_BY_DATE_MODIFIED != 0 -> a.modified.compareTo(b.modified)
+                sorting and SORT_BY_DATE_TAKEN != 0 -> a.taken.compareTo(b.taken)
+                else -> a.name.lowercase().compareTo(b.name.lowercase())
+            }
+            if (desc) -cmp else cmp
+        }
+    }
+
+    private fun VaultItem.toMedium(vaultPath: String): Medium {
+        return Medium(
+            id = null,
+            name = name,
+            path = vaultPath,
+            parentPath = albumId?.let { "$VAULT_PATH_PREFIX$it" } ?: VAULT_ROOT_PREF_KEY,
+            modified = modified,
+            taken = taken,
+            size = size,
+            type = type,
+            videoDuration = 0,
+            isFavorite = false,
+            deletedTS = 0L,
+            mediaStoreId = 0L
+        )
+    }
+}

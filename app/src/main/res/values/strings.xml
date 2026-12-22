@@ -411,6 +411,80 @@
     <string name="recycle_bin_name_clash">Not deleted. Restore or empty the recycle bin first, it already has another %s</string>
     <string name="delete_recycle_bin_mixed_warning">Recycle bin is enabled: visible media (including in subfolders) will be moved to the recycle bin. Hidden folders (with everything inside them) and hidden, filtered, or non-media files will be permanently deleted.</string>
     <string name="delete_recycle_bin_hidden_shown_warning">Recycle bin is enabled: visible media (including in subfolders) will be moved to the recycle bin, while filtered or non-media files will be permanently deleted.</string>
+    <string name="vault">Vault</string>
+    <string name="move_to_vault">Move to vault</string>
+    <string name="vault_empty">The vault is empty</string>
+    <string name="vault_retrieve">Retrieve</string>
+    <string name="vault_lock">Lock vault</string>
+    <string name="vault_unlock_title">Unlock vault</string>
+    <string name="vault_unlock_with_fingerprint">Unlock with fingerprint</string>
+    <string name="vault_unlock_with_pin">Unlock with PIN</string>
+    <string name="vault_forgot_pin">Forgot my PIN</string>
+    <string name="vault_setup_pin_title">Create vault PIN</string>
+    <string name="vault_change_pin">Change PIN</string>
+    <string name="vault_enable_fingerprint">Enable fingerprint</string>
+    <string name="vault_pin_requirements">Choose a PIN between 4 and 6 digits.</string>
+    <string name="vault_pin_hint">PIN</string>
+    <string name="vault_pin_confirm_hint">Confirm PIN</string>
+    <string name="vault_pin_invalid">The PIN must be 4 to 6 digits.</string>
+    <string name="vault_pin_mismatch">PINs do not match.</string>
+    <string name="vault_pin_wrong">Wrong PIN.</string>
+    <string name="vault_pin_throttled">Too many attempts. Try again in %d s.</string>
+    <string name="vault_pin_changed">PIN updated.</string>
+    <string name="vault_unavailable">Vault keys are unavailable. Use your recovery code.</string>
+    <string name="vault_biometric_failed">Fingerprint authentication failed.</string>
+    <string name="vault_biometric_enabled">Fingerprint unlock enabled.</string>
+    <string name="vault_biometric_prompt_enable">Enable fingerprint unlock</string>
+    <string name="vault_biometric_use_pin">Use PIN</string>
+    <string name="vault_recover_title">Recover vault access</string>
+    <string name="vault_recovery_code_hint">Recovery code</string>
+    <string name="vault_recovery_code_invalid">Invalid recovery code.</string>
+    <string name="vault_recovery_code_title">Save your recovery code</string>
+    <string name="vault_recovery_code_warning">If you forget your PIN and fingerprint fails, this code is the only way to recover your vault.\n\nWrite it down outside your phone. It will not be shown again.\n\nIf you uninstall the app or clear its data, not even this code can recover it.</string>
+    <string name="vault_recovery_code_confirm">I wrote it down</string>
+    <string name="vault_conflict_title">File already exists</string>
+    <string name="vault_conflict_message">A file named %s already exists at the destination.</string>
+    <string name="vault_conflict_keep_both">Keep both</string>
+    <string name="vault_conflict_overwrite">Overwrite</string>
+    <string name="vault_property_type">Type</string>
+    <string name="vault_property_source">Original path</string>
+    <string name="vault_unsupported_location">Only files on internal storage can be moved to the vault.</string>
+    <string name="vault_nothing_to_move">No photos or videos found to move.</string>
+    <string name="vault_moving">Moving to vault…</string>
+    <string name="vault_retrieving">Retrieving from vault…</string>
+    <string name="vault_locked_toast">The vault is locked.</string>
+    <string name="vault_move_partial">Moved: %1$d, failed: %2$d.</string>
+    <string name="vault_retrieve_partial">Retrieved: %1$d, failed: %2$d.</string>
+    <string name="vault_confirm_move_album_subfolders">Move %1$s, with %2$s (%3$s) to the vault?</string>
+    <string name="vault_confirm_move_album">Move %1$s (%2$s) to the vault?</string>
+    <string name="vault_confirm_move_files">Move %1$s to the vault?</string>
+    <string name="vault_recovery_duplicates_title">Interrupted import recovered</string>
+    <string name="vault_recovery_duplicates_message">These files changed during an interrupted import and remain both inside and outside the vault:\n\n%s</string>
+    <string name="vault_show_albums">Show albums</string>
+    <plurals name="vault_file_count">
+        <item quantity="one">%d file</item>
+        <item quantity="other">%d files</item>
+    </plurals>
+    <plurals name="vault_subfolder_count">
+        <item quantity="one">%d subfolder</item>
+        <item quantity="other">%d subfolders</item>
+    </plurals>
+    <plurals name="vault_moved_count">
+        <item quantity="one">Moved %d file to the vault.</item>
+        <item quantity="other">Moved %d files to the vault.</item>
+    </plurals>
+    <plurals name="vault_retrieved_count">
+        <item quantity="one">Retrieved %d file from the vault.</item>
+        <item quantity="other">Retrieved %d files from the vault.</item>
+    </plurals>
+    <plurals name="vault_skipped_non_media">
+        <item quantity="one">%d non-media file will stay in place.</item>
+        <item quantity="other">%d non-media files will stay in place.</item>
+    </plurals>
+    <plurals name="vault_delete_confirmation">
+        <item quantity="one">Permanently delete %d item from the vault? This cannot be undone and does not use the recycle bin.</item>
+        <item quantity="other">Permanently delete %d items from the vault? This cannot be undone and does not use the recycle bin.</item>
+    </plurals>
     <!--
         Haven't found some strings? There's more at
         https://github.com/FossifyOrg/Commons/tree/master/commons/src/main/res

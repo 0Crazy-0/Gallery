@@ -6,8 +6,11 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.nio.channels.FileChannel
+import java.nio.channels.SeekableByteChannel
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
 import java.security.GeneralSecurityException
 
 // with a 256 bit key and no first segment offset, these are the parameters of AES256_GCM_HKDF_1MB
@@ -56,6 +59,20 @@ internal class VaultBlobs(directory: File, masterKey: ByteArray) {
             target.outputStream().use { input.copyHashing(it) }
         }
         target.sync()
+    }
+
+    fun openThumbnail(id: String): InputStream = open(thumbnail(id), "$id/thumb")
+
+    fun openBlob(id: String): InputStream = open(blob(id), id)
+
+    fun openSeekableBlob(id: String): SeekableByteChannel {
+        val channel = FileChannel.open(blob(id).toPath(), StandardOpenOption.READ)
+        return try {
+            streaming.newSeekableDecryptingChannel(channel, id.toByteArray())
+        } catch (error: GeneralSecurityException) {
+            channel.close()
+            throw IOException("Could not decrypt", error)
+        }
     }
 
     fun delete(id: String) {

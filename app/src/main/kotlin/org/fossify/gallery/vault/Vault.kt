@@ -2,8 +2,11 @@ package org.fossify.gallery.vault
 
 import android.content.ContentResolver
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
+import com.bumptech.glide.Glide
 import java.io.File
 
 // OWASP's recommendation for PBKDF2-HMAC-SHA256
@@ -40,6 +43,20 @@ internal class Vault private constructor(context: Context) {
     )
 
     val exists: Boolean get() = environment.store.exists()
+
+    fun <T> withBlobs(block: (VaultBlobs) -> T): T? {
+        return session.withMasterKey { masterKey -> block(VaultBlobs(directory, masterKey)) }
+    }
+
+    fun lock(context: Context) {
+        session.lock()
+        val appContext = context.applicationContext
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            Glide.get(appContext).clearMemory()
+        } else {
+            Handler(Looper.getMainLooper()).post { Glide.get(appContext).clearMemory() }
+        }
+    }
 
     companion object {
         @Volatile

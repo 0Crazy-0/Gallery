@@ -901,6 +901,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             binding.mainMenu.requireToolbar().menu.apply {
                 findItem(R.id.column_count).isVisible = config.viewTypeFolders == VIEW_TYPE_GRID
                 findItem(R.id.set_as_default_folder).isVisible = config.defaultFolder.isNotEmpty()
+                findItem(R.id.open_vault)?.isVisible = !mIsInPickMode && !mIsPickImageIntent && !mIsPickVideoIntent && !mIsGetImageContentIntent
                 findItem(R.id.open_recycle_bin).isVisible =
                     config.useRecycleBin && !config.showRecycleBinAtFolders
                 findItem(R.id.add_folder_to_space)?.isVisible = activeSpace != null
@@ -969,6 +970,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 R.id.stop_showing_excluded -> tryToggleTemporarilyShowExcluded()
                 R.id.create_new_folder -> createNewFolder()
                 R.id.open_recycle_bin -> openRecycleBin()
+                R.id.open_vault -> startActivity(Intent(this, VaultActivity::class.java))
                 R.id.column_count -> changeColumnCount()
                 R.id.set_as_default_folder -> setAsDefaultFolder()
                 R.id.settings -> launchSettings()

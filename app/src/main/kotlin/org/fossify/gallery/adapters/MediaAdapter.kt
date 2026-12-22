@@ -95,6 +95,9 @@ import org.fossify.gallery.interfaces.MediaOperationsListener
 import org.fossify.gallery.models.Medium
 import org.fossify.gallery.models.ThumbnailItem
 import org.fossify.gallery.models.ThumbnailSection
+import org.fossify.gallery.vault.VaultImageRef
+import org.fossify.gallery.vault.VaultThumbnailLoader
+import org.fossify.gallery.vault.VaultTransferHelper
 
 class MediaAdapter(
     activity: BaseSimpleActivity,
@@ -105,6 +108,9 @@ class MediaAdapter(
     val path: String,
     recyclerView: MyRecyclerView,
     val isPickSourceMode: Boolean = false,
+    val isVaultMode: Boolean = false,
+    var vaultThumbnails: Map<String, VaultImageRef> = emptyMap(),
+    var vaultActionCallback: ((Int, List<String>) -> Unit)? = null,
     itemClick: (Any) -> Unit
 ) : MyRecyclerViewAdapter(activity, recyclerView, itemClick),
     RecyclerViewFastScroller.OnPopupTextUpdate {
@@ -138,7 +144,7 @@ class MediaAdapter(
         setupDragListener(true)
     }
 
-    override fun getActionMenuId() = R.menu.cab_media
+    override fun getActionMenuId() = if (isVaultMode) R.menu.cab_vault else R.menu.cab_media
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
         val binding = if (viewType == ITEM_SECTION) {
@@ -186,6 +192,9 @@ class MediaAdapter(
     }
 
     override fun prepareActionMode(menu: Menu) {
+        if (isVaultMode) {
+            return
+        }
         val selectedItems = getSelectedItems()
         if (selectedItems.isEmpty()) {
             return
@@ -200,6 +209,7 @@ class MediaAdapter(
             findItem(R.id.cab_add_to_favorites).isVisible = !isInRecycleBin
             findItem(R.id.cab_fix_date_taken).isVisible = !isInRecycleBin
             findItem(R.id.cab_move_to).isVisible = !isInRecycleBin
+            findItem(R.id.cab_move_to_vault)?.isVisible = !isAGetIntent && !isInRecycleBin
             findItem(R.id.cab_open_with).isVisible = isOneItemSelected
             findItem(R.id.cab_edit).isVisible = isOneItemSelected
             findItem(R.id.cab_set_as).isVisible = isOneItemSelected
@@ -221,6 +231,15 @@ class MediaAdapter(
             return
         }
 
+        if (isVaultMode) {
+            if (id == R.id.cab_select_all) {
+                selectAll()
+            } else {
+                vaultActionCallback?.invoke(id, getSelectedItems().map { it.path })
+            }
+            return
+        }
+
         when (id) {
             R.id.cab_confirm_selection -> confirmSelection()
             R.id.cab_properties -> showProperties()
@@ -237,6 +256,7 @@ class MediaAdapter(
             R.id.cab_rotate_one_eighty -> rotateSelection(180)
             R.id.cab_copy_to -> checkMediaManagementAndCopy(true)
             R.id.cab_move_to -> moveFilesTo()
+            R.id.cab_move_to_vault -> moveSelectedToVault()
             R.id.cab_create_shortcut -> createShortcut()
             R.id.cab_select_all -> selectAll()
             R.id.cab_open_with -> openPath()
@@ -270,6 +290,16 @@ class MediaAdapter(
                 )
             } else {
                 activity.toast(R.string.space_folder_already_added)
+            }
+        }
+    }
+
+    private fun moveSelectedToVault() {
+        val selectedPaths = getSelectedItems().map { it.path }
+        finishActMode()
+        if (selectedPaths.isNotEmpty()) {
+            VaultTransferHelper.moveFilesToVault(activity, selectedPaths) {
+                listener?.refreshItems()
             }
         }
     }
@@ -832,21 +862,38 @@ class MediaAdapter(
                 }
             )
 
-            activity.loadImage(
-                type = medium.type,
-                path = path,
-                target = mediumThumbnail,
-                horizontalScroll = scrollHorizontally,
-                animateGifs = animateGifs,
-                cropThumbnails = cropThumbnails,
-                roundCorners = roundedCorners,
-                signature = medium.getKey(),
-                skipMemoryCacheAtPaths = rotatedImagePaths,
-                onError = {
-                    mediumThumbnail.scaleType = ImageView.ScaleType.CENTER
-                    mediumThumbnail.setImageDrawable(AppCompatResources.getDrawable(activity, R.drawable.ic_vector_warning_colored))
+            if (isVaultMode) {
+                val ref = vaultThumbnails[path]
+                if (ref != null) {
+                    VaultThumbnailLoader.load(
+                        context = activity,
+                        ref = ref,
+                        target = mediumThumbnail,
+                        cropThumbnails = cropThumbnails,
+                        roundCorners = roundedCorners,
+                        onError = {
+                            mediumThumbnail.scaleType = ImageView.ScaleType.CENTER
+                            mediumThumbnail.setImageDrawable(AppCompatResources.getDrawable(activity, R.drawable.ic_vector_warning_colored))
+                        }
+                    )
                 }
-            )
+            } else {
+                activity.loadImage(
+                    type = medium.type,
+                    path = path,
+                    target = mediumThumbnail,
+                    horizontalScroll = scrollHorizontally,
+                    animateGifs = animateGifs,
+                    cropThumbnails = cropThumbnails,
+                    roundCorners = roundedCorners,
+                    signature = medium.getKey(),
+                    skipMemoryCacheAtPaths = rotatedImagePaths,
+                    onError = {
+                        mediumThumbnail.scaleType = ImageView.ScaleType.CENTER
+                        mediumThumbnail.setImageDrawable(AppCompatResources.getDrawable(activity, R.drawable.ic_vector_warning_colored))
+                    }
+                )
+            }
 
             if (isListViewType) {
                 mediumName.setTextColor(textColor)

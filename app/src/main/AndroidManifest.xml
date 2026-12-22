@@ -191,6 +191,20 @@
             android:parentActivityName=".activities.SettingsActivity" />
 
         <activity
+            android:name=".activities.VaultActivity"
+            android:configChanges="orientation|keyboardHidden|screenSize"
+            android:exported="false"
+            android:label="@string/vault"
+            android:parentActivityName=".activities.MainActivity" />
+
+        <activity
+            android:name=".activities.VaultViewerActivity"
+            android:configChanges="orientation|keyboardHidden|screenSize"
+            android:exported="false"
+            android:parentActivityName=".activities.VaultActivity"
+            android:theme="@style/TranslucentTheme" />
+
+        <activity
             android:name=".activities.PhotoActivity"
             android:configChanges="orientation|keyboardHidden|screenSize"
             android:exported="true">
