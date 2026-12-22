@@ -5,7 +5,6 @@ import java.io.File
 // room left free beyond what a file needs, which also covers the little that encrypting adds
 private const val FREE_SPACE_MARGIN_BYTES = 33_554_432L
 
-/** The points between two changes on disk, where the tests simulate that the app dies. */
 internal enum class VaultStep {
     IMPORT_JOURNALED,
     BLOB_ENCRYPTED,
