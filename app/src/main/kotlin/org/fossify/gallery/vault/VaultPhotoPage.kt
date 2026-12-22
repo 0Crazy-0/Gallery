@@ -3,7 +3,6 @@ package org.fossify.gallery.vault
 import android.annotation.SuppressLint
 import android.graphics.Color
 import android.graphics.drawable.BitmapDrawable
-import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.PictureDrawable
 import android.os.Build
@@ -14,6 +13,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import androidx.core.graphics.drawable.toBitmapOrNull
+import androidx.core.graphics.drawable.toDrawable
 import androidx.exifinterface.media.ExifInterface
 import com.alexvasilkov.gestures.GestureController
 import com.alexvasilkov.gestures.State
@@ -248,7 +248,7 @@ internal class VaultPhotoPage(
         binding.subsamplingView.apply {
             setMaxTileSize(if (showHighestQuality) Integer.MAX_VALUE else 4096)
             setMinimumTileDpi(minTileDpi)
-            background = ColorDrawable(Color.TRANSPARENT)
+            background = Color.TRANSPARENT.toDrawable()
             bitmapDecoderFactory = object : DecoderFactory<ImageDecoder> {
                 override fun make(): ImageDecoder = VaultImageDecoder(item.id, item.modified, rotation)
             }
@@ -265,7 +265,8 @@ internal class VaultPhotoPage(
 
             onImageEventListener = object : SubsamplingScaleImageView.OnImageEventListener {
                 override fun onReady() {
-                    background = ColorDrawable(if (config.blackBackground) Color.BLACK else activity.getProperBackgroundColor())
+                    val color = if (config.blackBackground) Color.BLACK else activity.getProperBackgroundColor()
+                    background = color.toDrawable()
                     val isSideways = rotation == 90 || rotation == 270
                     doubleTapZoomScale = getDoubleTapZoomScale(
                         width = if (isSideways) sHeight else sWidth,
@@ -276,7 +277,7 @@ internal class VaultPhotoPage(
                 // formats that cannot be tiled keep the zoom of the view underneath
                 override fun onImageLoadError(e: Exception) {
                     binding.gesturesView.controller.settings.isZoomEnabled = true
-                    background = ColorDrawable(Color.TRANSPARENT)
+                    background = Color.TRANSPARENT.toDrawable()
                     beGone()
                 }
 
