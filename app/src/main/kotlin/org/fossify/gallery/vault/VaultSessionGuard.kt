@@ -6,8 +6,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.os.Handler
-import android.os.Looper
 import android.view.WindowManager
 
 /**
@@ -22,8 +20,6 @@ internal class VaultSessionGuard(
 ) {
     private var suppressLock = false
     private var receiverRegistered = false
-    private val handler = Handler(Looper.getMainLooper())
-    private val awayLock = Runnable { lockNow() }
 
     private val screenOffReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -39,7 +35,6 @@ internal class VaultSessionGuard(
 
     fun onStart() {
         suppressLock = false
-        handler.removeCallbacks(awayLock)
         if (!receiverRegistered) {
             activity.registerReceiver(screenOffReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF))
             receiverRegistered = true
@@ -69,16 +64,8 @@ internal class VaultSessionGuard(
         suppressLock = true
     }
 
-    /** Like [suppressNextLock], for a trip to another app: the vault still locks if the user stays away too long. */
-    fun suppressNextLockFor(maxAwayMillis: Long) {
-        suppressNextLock()
-        handler.removeCallbacks(awayLock)
-        handler.postDelayed(awayLock, maxAwayMillis)
-    }
-
     fun clearSuppressLock() {
         suppressLock = false
-        handler.removeCallbacks(awayLock)
     }
 
     fun secureDialog(dialog: Dialog): Dialog {

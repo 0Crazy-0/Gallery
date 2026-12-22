@@ -44,6 +44,9 @@ internal class Vault private constructor(context: Context) {
 
     val exists: Boolean get() = environment.store.exists()
 
+    /** Set when sharing took the user out of the vault, so that coming back asks to unlock it again. */
+    var lockedBySharing = false
+
     fun <T> withBlobs(block: (VaultBlobs) -> T): T? {
         return session.withMasterKey { masterKey -> block(VaultBlobs(directory, masterKey)) }
     }

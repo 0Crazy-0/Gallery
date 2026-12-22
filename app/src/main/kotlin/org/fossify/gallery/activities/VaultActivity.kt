@@ -110,10 +110,13 @@ class VaultActivity : SimpleActivity() {
         vault = Vault.getInstance(this)
         sessionGuard = VaultSessionGuard(this) {
             clearVaultContent()
-            if (!isFinishing && !isDestroyed) {
+            // after sharing, stay here so that onStart can ask to unlock again
+            if (!vault.lockedBySharing && !isFinishing && !isDestroyed) {
                 finish()
             }
         }
+        // a new screen asks to unlock on its own
+        vault.lockedBySharing = false
         sessionGuard.attach()
         setContentView(binding.root)
 
@@ -131,6 +134,10 @@ class VaultActivity : SimpleActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
+                    !showingVaultContent -> {
+                        isEnabled = false
+                        onBackPressedDispatcher.onBackPressed()
+                    }
                     binding.vaultMenu.isSearchOpen -> binding.vaultMenu.closeSearch()
                     currentAlbumId != null -> {
                         currentAlbumId = contents.albums.firstOrNull { it.id == currentAlbumId }?.parentId
@@ -164,7 +171,11 @@ class VaultActivity : SimpleActivity() {
     override fun onStart() {
         super.onStart()
         sessionGuard.onStart()
-        if (showingVaultContent && !vault.session.isUnlocked) {
+        if (vault.lockedBySharing) {
+            vault.lockedBySharing = false
+            clearVaultContent()
+            showLockScreen(tryBiometric = true)
+        } else if (showingVaultContent && !vault.session.isUnlocked) {
             clearVaultContent()
             finish()
         }
@@ -596,6 +607,11 @@ class VaultActivity : SimpleActivity() {
     }
 
     private fun renderContents() {
+        // a search or a dialog may still report changes while the lock screen is up
+        if (!showingVaultContent) {
+            return
+        }
+
         updateMenuState()
         val filter = config.filterMedia
         val query = searchQuery.trim().lowercase()

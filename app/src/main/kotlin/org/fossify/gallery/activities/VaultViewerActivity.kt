@@ -69,7 +69,6 @@ class VaultViewerActivity : BaseViewerActivity() {
     companion object {
         const val EXTRA_ITEM_IDS = "vault_item_ids"
         const val EXTRA_INITIAL_ID = "vault_initial_id"
-        private const val MAX_SHARING_MILLIS = 2 * 60 * 1000L
     }
 
     private val binding by viewBinding(ActivityMediumBinding::inflate)
@@ -91,6 +90,7 @@ class VaultViewerActivity : BaseViewerActivity() {
     private var isOrientationLocked = false
     private var originalBrightness: Float? = null
     private var editedId: String? = null
+    private var isSharing = false
 
     private val editLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val savedId = result.data?.getStringExtra(VaultEditActivity.EXTRA_SAVED_ID)
@@ -106,6 +106,9 @@ class VaultViewerActivity : BaseViewerActivity() {
         super.onCreate(savedInstanceState)
         vault = Vault.getInstance(this)
         sessionGuard = VaultSessionGuard(this, lockOnFinish = false) {
+            if (isSharing) {
+                vault.lockedBySharing = true
+            }
             releasePages()
             if (!isFinishing && !isDestroyed) {
                 finish()
@@ -154,8 +157,8 @@ class VaultViewerActivity : BaseViewerActivity() {
 
     override fun onResume() {
         super.onResume()
-        // if the share sheet was dismissed we never left, so leaving later has to lock as usual
-        sessionGuard.clearSuppressLock()
+        // if the share sheet was dismissed we never left the vault
+        isSharing = false
         originalBrightness = window.updateBrightness(config.maxBrightness, originalBrightness)
         if (!isOrientationLocked) {
             if (config.screenRotation == ROTATE_BY_DEVICE_ROTATION) {
@@ -326,7 +329,8 @@ class VaultViewerActivity : BaseViewerActivity() {
             clipData = ClipData.newRawUri(item.name, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        sessionGuard.suppressNextLockFor(MAX_SHARING_MILLIS)
+        // the vault locks as soon as another app covers it, the share keeps its own access to the file
+        isSharing = true
         startActivity(Intent.createChooser(send, null))
     }
 
