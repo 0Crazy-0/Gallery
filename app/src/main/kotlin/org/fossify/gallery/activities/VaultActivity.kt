@@ -189,6 +189,8 @@ class VaultActivity : SimpleActivity() {
             requireToolbar().inflateMenu(R.menu.menu_vault)
             setupMenu()
             updateColors()
+            findViewById<android.view.View>(org.fossify.commons.R.id.toolbar_container)
+                ?.defaultFocusHighlightEnabled = false
             updateHintText(getString(R.string.vault))
             onSearchTextChangedListener = { text ->
                 searchQuery = text
