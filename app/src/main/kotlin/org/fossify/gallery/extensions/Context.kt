@@ -1422,12 +1422,23 @@ private fun Context.getCachedFolderMedia(folders: List<String>): List<Medium> {
         if (folders.size <= 1) {
             folders.flatMap { mediaDB.getMediaFromPath(it) }
         } else {
-            val mediaByParent = mediaDB.getAllMedia().groupBy { it.parentPath.lowercase() }
-            folders.flatMap { mediaByParent[it.lowercase()].orEmpty() }
+            val mediaByParent = mediaDB.getAllMedia().groupBy { it.parentPath.toNoCaseKey() }
+            folders.flatMap { mediaByParent[it.toNoCaseKey()].orEmpty() }
         }
     } catch (ignored: Exception) {
         emptyList()
     }
+}
+
+// same folding as SQLite NOCASE, which only ignores the case of ASCII letters
+private fun String.toNoCaseKey(): String {
+    val chars = toCharArray()
+    for (i in chars.indices) {
+        if (chars[i] in 'A'..'Z') {
+            chars[i] = chars[i].lowercaseChar()
+        }
+    }
+    return String(chars)
 }
 
 private fun Context.getCachedSubfolderMedia(rootPath: String, showHidden: Boolean): List<Medium> {
