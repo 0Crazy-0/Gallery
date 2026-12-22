@@ -70,7 +70,7 @@ class VaultViewerActivity : SimpleActivity() {
             return
         }
 
-        sessionGuard = VaultSessionGuard(this) {
+        sessionGuard = VaultSessionGuard(this, lockOnFinish = false) {
             releasePlayer()
             if (!isFinishing && !isDestroyed) {
                 finish()
@@ -189,7 +189,6 @@ class VaultViewerActivity : SimpleActivity() {
     }
 
     private fun retrieveCurrentItem(item: VaultItem) {
-        sessionGuard.suppressNextLock()
         FilePickerDialog(
             activity = this,
             currPath = internalStoragePath,

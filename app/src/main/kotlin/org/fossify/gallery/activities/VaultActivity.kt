@@ -317,6 +317,7 @@ class VaultActivity : SimpleActivity() {
             title = getString(R.string.vault_unlock_title),
             negativeText = getString(R.string.vault_biometric_use_pin),
             onBeforeShow = { sessionGuard.suppressNextLock() },
+            onFinished = { sessionGuard.clearSuppressLock() },
             onSuccess = { authenticated ->
                 ensureBackgroundThread {
                     val result = vault.unlocker.unlockWithBiometric(authenticated)
@@ -400,6 +401,7 @@ class VaultActivity : SimpleActivity() {
                     title = getString(R.string.vault_biometric_prompt_enable),
                     negativeText = getString(org.fossify.commons.R.string.skip),
                     onBeforeShow = { sessionGuard.suppressNextLock() },
+                    onFinished = { sessionGuard.clearSuppressLock() },
                     onSuccess = { authenticated ->
                         ensureBackgroundThread {
                             pending.addBiometric(authenticated)
@@ -503,6 +505,7 @@ class VaultActivity : SimpleActivity() {
                     title = getString(R.string.vault_biometric_prompt_enable),
                     negativeText = getString(org.fossify.commons.R.string.cancel),
                     onBeforeShow = { sessionGuard.suppressNextLock() },
+                    onFinished = { sessionGuard.clearSuppressLock() },
                     onSuccess = { authenticated ->
                         ensureBackgroundThread {
                             val ok = vault.enrollment.addBiometric(authenticated)
@@ -767,7 +770,6 @@ class VaultActivity : SimpleActivity() {
     }
 
     private fun startRetrieve(selection: VaultSelection) {
-        sessionGuard.suppressNextLock()
         FilePickerDialog(
             activity = this,
             currPath = internalStoragePath,

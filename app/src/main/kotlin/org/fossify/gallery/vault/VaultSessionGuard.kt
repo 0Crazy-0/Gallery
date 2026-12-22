@@ -15,6 +15,7 @@ import android.view.WindowManager
  */
 internal class VaultSessionGuard(
     private val activity: Activity,
+    private val lockOnFinish: Boolean = true,
     private val onLocked: () -> Unit
 ) {
     private var suppressLock = false
@@ -41,7 +42,9 @@ internal class VaultSessionGuard(
     }
 
     fun onStop() {
-        if (!activity.isChangingConfigurations && !suppressLock) {
+        val wasSuppressed = suppressLock
+        suppressLock = false
+        if (!activity.isChangingConfigurations && ((lockOnFinish && activity.isFinishing) || !wasSuppressed)) {
             lockNow()
         }
     }
@@ -59,6 +62,10 @@ internal class VaultSessionGuard(
 
     fun suppressNextLock() {
         suppressLock = true
+    }
+
+    fun clearSuppressLock() {
+        suppressLock = false
     }
 
     fun secureDialog(dialog: Dialog): Dialog {

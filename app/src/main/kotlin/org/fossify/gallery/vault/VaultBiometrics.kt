@@ -23,12 +23,14 @@ internal object VaultBiometrics {
         title: String,
         negativeText: String,
         onBeforeShow: () -> Unit = {},
+        onFinished: () -> Unit = {},
         onSuccess: (Cipher) -> Unit,
         onCancelledOrFailed: (String?) -> Unit
     ) {
         val executor = ContextCompat.getMainExecutor(activity)
         val callback = object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                onFinished()
                 val authenticatedCipher = result.cryptoObject?.cipher
                 if (authenticatedCipher != null) {
                     onSuccess(authenticatedCipher)
@@ -38,6 +40,7 @@ internal object VaultBiometrics {
             }
 
             override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                onFinished()
                 val userCancelled = errorCode == BiometricPrompt.ERROR_NEGATIVE_BUTTON ||
                     errorCode == BiometricPrompt.ERROR_USER_CANCELED ||
                     errorCode == BiometricPrompt.ERROR_CANCELED
