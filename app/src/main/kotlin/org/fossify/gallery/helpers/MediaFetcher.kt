@@ -10,6 +10,7 @@ import android.provider.BaseColumns
 import android.provider.MediaStore
 import android.provider.MediaStore.Files
 import android.provider.MediaStore.Images
+import android.provider.MediaStore.Video
 import android.text.format.DateFormat
 import org.fossify.commons.extensions.*
 import org.fossify.commons.helpers.*
@@ -29,8 +30,10 @@ class MediaFetcher(val context: Context) {
     // on Android 11 we fetch all files at once from MediaStore and have it split by folder, use it if available
     fun getFilesFrom(
         curPath: String, isPickImage: Boolean, isPickVideo: Boolean, getProperDateTaken: Boolean, getProperLastModified: Boolean,
-        getProperFileSize: Boolean, favoritePaths: ArrayList<String>, getVideoDurations: Boolean,
-        lastModifieds: HashMap<String, Long>, dateTakens: HashMap<String, Long>, android11Files: HashMap<String, ArrayList<Medium>>?
+        getProperFileSize: Boolean, favoritePaths: Collection<String>, getVideoDurations: Boolean,
+        lastModifieds: HashMap<String, Long>, dateTakens: HashMap<String, Long>,
+        android11Files: HashMap<String, ArrayList<Medium>>?,
+        videoDurations: Map<String, Int> = emptyMap()
     ): ArrayList<Medium> {
         val filterMedia = context.config.filterMedia
         if (filterMedia == 0) {
@@ -58,12 +61,14 @@ class MediaFetcher(val context: Context) {
             if (curMedia.isEmpty()) {
                 val newMedia = getMediaInFolder(
                     curPath, isPickImage, isPickVideo, filterMedia, getProperDateTaken, getProperLastModified, getProperFileSize,
-                    favoritePaths, getVideoDurations, HashMap(lastModifieds), HashMap(dateTakens)
+                    favoritePaths, getVideoDurations, lastModifieds, dateTakens, videoDurations
                 )
 
                 if ((curPath == FAVORITES || curPath == SPACE_FILES) && isRPlus() && !isExternalStorageManager()) {
                     val files =
-                        getAndroid11FolderMedia(isPickImage, isPickVideo, favoritePaths, true, getProperDateTaken, HashMap(dateTakens))
+                        getAndroid11FolderMedia(
+                            isPickImage, isPickVideo, favoritePaths, true, getProperDateTaken, dateTakens
+                        )
                     newMedia.forEach { newMedium ->
                         for ((_, media) in files) {
                             media.forEach { medium ->
@@ -104,10 +109,15 @@ class MediaFetcher(val context: Context) {
         lastModifieds: HashMap<String, Long>, dateTakens: HashMap<String, Long>
     ): ArrayList<Medium> {
         val android11Files = if (isRPlus() && !isExternalStorageManager()) {
-            getAndroid11FolderMedia(isPickImage, isPickVideo, favoritePaths, false, getProperDateTaken, HashMap(dateTakens))
+            getAndroid11FolderMedia(isPickImage, isPickVideo, favoritePaths, false, getProperDateTaken, dateTakens)
         } else {
             null
         }
+
+        // MediaStore media of Android 11 already carries the durations
+        val needsDurations = getVideoDurations && !isPickImage && context.config.filterMedia and TYPE_VIDEOS != 0
+        val videoDurations = if (needsDurations && android11Files == null) getAllVideoDurations() else emptyMap()
+        val favorites = favoritePaths.toSet()
 
         val mediaByPath = LinkedHashMap<String, Medium>()
         folders.forEach { folder ->
@@ -116,7 +126,7 @@ class MediaFetcher(val context: Context) {
             }
             val newMedia = getFilesFrom(
                 folder, isPickImage, isPickVideo, getProperDateTaken, getProperLastModified, getProperFileSize,
-                favoritePaths, getVideoDurations, lastModifieds, HashMap(dateTakens), android11Files
+                favorites, getVideoDurations, lastModifieds, dateTakens, android11Files, videoDurations
             )
             newMedia.forEach { medium ->
                 val existing = mediaByPath[medium.path]
@@ -126,6 +136,22 @@ class MediaFetcher(val context: Context) {
             }
         }
         return ArrayList(mediaByPath.values)
+    }
+
+    // a single query for every video, asking for the durations one by one is slow on big libraries
+    private fun getAllVideoDurations(): Map<String, Int> {
+        val durations = HashMap<String, Int>()
+        val projection = arrayOf(Video.Media.DATA, Video.Media.DURATION)
+        try {
+            context.queryCursor(Video.Media.EXTERNAL_CONTENT_URI, projection) { cursor ->
+                val millis = cursor.getLongValue(Video.Media.DURATION)
+                if (millis > 0L) {
+                    durations[cursor.getStringValue(Video.Media.DATA)] = (millis / 1000.0).roundToInt()
+                }
+            }
+        } catch (ignored: Exception) {
+        }
+        return durations
     }
 
     fun getFoldersToScan(respectActiveSpace: Boolean = false): ArrayList<String> {
@@ -178,13 +204,14 @@ class MediaFetcher(val context: Context) {
                 }
             }
 
+            val spaceMatcher = activeSpace?.let { SpacePathMatcher(it) }
             val noMediaFolders = context.getNoMediaFoldersSync()
             noMediaFolders.forEach { folder ->
                 folderNoMediaStatuses["$folder/$NOMEDIA"] = true
             }
 
             distinctPaths.filter {
-                val matchesSpace = activeSpace == null || it.isPathInSpace(activeSpace)
+                val matchesSpace = spaceMatcher == null || spaceMatcher.containsFolder(it)
                 matchesSpace && it.shouldFolderBeVisible(
                     excludedPaths, includedPaths, shouldShowHidden, folderNoMediaStatuses
                 ) { path, hasNoMedia ->
@@ -345,8 +372,9 @@ class MediaFetcher(val context: Context) {
 
     private fun getMediaInFolder(
         folder: String, isPickImage: Boolean, isPickVideo: Boolean, filterMedia: Int, getProperDateTaken: Boolean,
-        getProperLastModified: Boolean, getProperFileSize: Boolean, favoritePaths: ArrayList<String>,
-        getVideoDurations: Boolean, lastModifieds: HashMap<String, Long>, dateTakens: HashMap<String, Long>
+        getProperLastModified: Boolean, getProperFileSize: Boolean, favoritePaths: Collection<String>,
+        getVideoDurations: Boolean, lastModifieds: HashMap<String, Long>, dateTakens: HashMap<String, Long>,
+        videoDurations: Map<String, Int>
     ): ArrayList<Medium> {
         val media = ArrayList<Medium>()
         val isRecycleBin = folder == RECYCLE_BIN
@@ -451,7 +479,7 @@ class MediaFetcher(val context: Context) {
                 }
             } else {
                 var lastModified: Long
-                var newLastModified = lastModifieds.remove(path)
+                var newLastModified = lastModifieds[path]
                 if (newLastModified == null) {
                     newLastModified = if (getProperLastModified) {
                         file.lastModified()
@@ -462,10 +490,14 @@ class MediaFetcher(val context: Context) {
                 lastModified = newLastModified
 
                 var dateTaken = lastModified
-                val videoDuration = if (getVideoDurations && isVideo) context.getDuration(path) ?: 0 else 0
+                val videoDuration = if (getVideoDurations && isVideo) {
+                    videoDurations[path] ?: context.getDuration(path) ?: 0
+                } else {
+                    0
+                }
 
                 if (getProperDateTaken) {
-                    var newDateTaken = dateTakens.remove(path)
+                    var newDateTaken = dateTakens[path]
                     if (newDateTaken == null) {
                         newDateTaken = if (getProperLastModified) {
                             lastModified
@@ -497,7 +529,7 @@ class MediaFetcher(val context: Context) {
     fun getAndroid11FolderMedia(
         isPickImage: Boolean,
         isPickVideo: Boolean,
-        favoritePaths: ArrayList<String>,
+        favoritePaths: Collection<String>,
         getFavoritePathsOnly: Boolean,
         getProperDateTaken: Boolean,
         dateTakens: HashMap<String, Long>
@@ -582,7 +614,7 @@ class MediaFetcher(val context: Context) {
                 var dateTaken = cursor.getLongValue(Images.Media.DATE_TAKEN)
 
                 if (getProperDateTaken) {
-                    dateTaken = dateTakens.remove(path) ?: lastModified
+                    dateTaken = dateTakens[path] ?: lastModified
                 }
 
                 if (dateTaken == 0L) {
@@ -608,7 +640,7 @@ class MediaFetcher(val context: Context) {
     }
 
     private fun getMediaOnOTG(
-        folder: String, isPickImage: Boolean, isPickVideo: Boolean, filterMedia: Int, favoritePaths: ArrayList<String>,
+        folder: String, isPickImage: Boolean, isPickVideo: Boolean, filterMedia: Int, favoritePaths: Collection<String>,
         getVideoDurations: Boolean
     ): ArrayList<Medium> {
         val media = ArrayList<Medium>()

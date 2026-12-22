@@ -10,8 +10,6 @@ import org.fossify.commons.helpers.SORT_BY_DATE_TAKEN
 import org.fossify.commons.helpers.SORT_BY_SIZE
 import org.fossify.gallery.extensions.config
 import org.fossify.gallery.extensions.getFavoritePaths
-import org.fossify.gallery.extensions.isFileInSpace
-import org.fossify.gallery.extensions.isPathInSpace
 import org.fossify.gallery.helpers.*
 import org.fossify.gallery.models.Medium
 import org.fossify.gallery.models.ThumbnailItem
@@ -34,6 +32,8 @@ class GetMediaAsynctask(
 
     private val mediaFetcher = MediaFetcher(context)
     private val activeSpace = if (respectActiveSpace) context.config.getActiveSpace() else null
+
+    private val spaceMatcher = activeSpace?.let { SpacePathMatcher(it) }
 
     @Volatile
     private var isCancelled = false
@@ -99,11 +99,10 @@ class GetMediaAsynctask(
             discoveredMedia
         } else if (allowIncludeSubfolders && context.config.getFolderIncludeSubfolders(mPath)) {
             val foldersToScan = mediaFetcher.getSubfoldersToScan(mPath).let { subfolders ->
-                val space = activeSpace
-                if (space == null) {
+                if (spaceMatcher == null) {
                     subfolders
                 } else {
-                    subfolders.filter { it.isPathInSpace(space) }
+                    subfolders.filter { spaceMatcher.containsFolder(it) }
                 }
             }
             val discoveredMedia = filterMediaBySpace(
@@ -133,13 +132,13 @@ class GetMediaAsynctask(
 
     /** Returns true when this request's active Space filter excludes [medium]. */
     fun isExcludedByActiveSpace(medium: Medium): Boolean {
-        val space = activeSpace ?: return false
+        val matcher = spaceMatcher ?: return false
         if (!shouldFilterByActiveSpace()) {
             return false
         }
 
         val parentPath = medium.parentPath.ifEmpty { medium.path.getParentPath() }
-        return !parentPath.isPathInSpace(space) && !medium.path.isFileInSpace(space)
+        return !matcher.containsMedium(medium.path, parentPath)
     }
 
     private fun filterMediaBySpace(media: ArrayList<Medium>): ArrayList<Medium> {

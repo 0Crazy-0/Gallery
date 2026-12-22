@@ -1291,6 +1291,7 @@ fun Context.getCachedMedia(
         val activeSpace = if (respectActiveSpace) config.getActiveSpace() else null
         val shouldShowHidden = config.shouldShowHidden
         var media = ArrayList<Medium>()
+        val spaceMatcher = activeSpace?.let { SpacePathMatcher(it) }
 
         if (path == SPACE_FILES) {
             val spaceFiles = activeSpace?.files.orEmpty()
@@ -1332,18 +1333,13 @@ fun Context.getCachedMedia(
                 foldersToScan.addAll(
                     foldersToAdd.filterNot {
                         config.isFolderProtected(it) ||
-                            (activeSpace != null && !it.isPathInSpace(activeSpace))
+                            (spaceMatcher != null && !spaceMatcher.containsFolder(it))
                     }
                 )
             }
 
-            foldersToScan.distinct().filter { path.isNotEmpty() || !config.isFolderProtected(it) }.forEach {
-                try {
-                    val currMedia = mediaDB.getMediaFromPath(it)
-                    media.addAll(currMedia)
-                } catch (ignored: Exception) {
-                }
-            }
+            val folders = foldersToScan.distinct().filter { path.isNotEmpty() || !config.isFolderProtected(it) }
+            media.addAll(getCachedFolderMedia(folders))
 
             if (path.isEmpty() && activeSpace != null && !activeSpace.files.isNullOrEmpty()) {
                 val spaceFiles = activeSpace.files.filterNot { config.isFolderProtected(it.getParentPath()) }
@@ -1361,10 +1357,10 @@ fun Context.getCachedMedia(
             }
         }
 
-        if (activeSpace != null && path != FAVORITES && path != RECYCLE_BIN && path != SPACE_FILES) {
+        if (spaceMatcher != null && path != FAVORITES && path != RECYCLE_BIN && path != SPACE_FILES) {
             media = media.filterTo(ArrayList(media.size)) { medium ->
                 val parentPath = medium.parentPath.ifEmpty { medium.path.getParentPath() }
-                parentPath.isPathInSpace(activeSpace) || medium.path.isFileInSpace(activeSpace)
+                spaceMatcher.containsMedium(medium.path, parentPath)
             }
         }
 
@@ -1417,6 +1413,20 @@ fun Context.getCachedMedia(
             }.start()
         } catch (ignored: Exception) {
         }
+    }
+}
+
+// parent_path has no index, so each per folder query reads the whole table: read it once for several folders
+private fun Context.getCachedFolderMedia(folders: List<String>): List<Medium> {
+    return try {
+        if (folders.size <= 1) {
+            folders.flatMap { mediaDB.getMediaFromPath(it) }
+        } else {
+            val mediaByParent = mediaDB.getAllMedia().groupBy { it.parentPath.lowercase() }
+            folders.flatMap { mediaByParent[it.lowercase()].orEmpty() }
+        }
+    } catch (ignored: Exception) {
+        emptyList()
     }
 }
 
