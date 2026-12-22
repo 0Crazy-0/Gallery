@@ -1418,15 +1418,21 @@ fun Context.getCachedMedia(
 
 // parent_path has no index, so each per folder query reads the whole table: read it once for several folders
 private fun Context.getCachedFolderMedia(folders: List<String>): List<Medium> {
-    return try {
-        if (folders.size <= 1) {
-            folders.flatMap { mediaDB.getMediaFromPath(it) }
-        } else {
+    if (folders.size > 1) {
+        try {
             val mediaByParent = mediaDB.getAllMedia().groupBy { it.parentPath.toNoCaseKey() }
-            folders.flatMap { mediaByParent[it.toNoCaseKey()].orEmpty() }
+            return folders.flatMap { mediaByParent[it.toNoCaseKey()].orEmpty() }
+        } catch (ignored: Exception) {
+            // fall back to one query per folder, so a single bad read does not hide them all
         }
-    } catch (ignored: Exception) {
-        emptyList()
+    }
+
+    return folders.flatMap {
+        try {
+            mediaDB.getMediaFromPath(it)
+        } catch (ignored: Exception) {
+            emptyList()
+        }
     }
 }
 
