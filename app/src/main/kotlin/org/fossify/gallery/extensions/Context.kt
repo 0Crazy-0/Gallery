@@ -1416,11 +1416,16 @@ fun Context.getCachedMedia(
     }
 }
 
-// parent_path has no index, so each per folder query reads the whole table: read it once for several folders
+// parent_path has no index, so each query reads the whole table: ask for the folders in batches
 private fun Context.getCachedFolderMedia(folders: List<String>): List<Medium> {
     if (folders.size > 1) {
         try {
-            val mediaByParent = mediaDB.getAllMedia().groupBy { it.parentPath.toNoCaseKey() }
+            val mediaByParent = HashMap<String, MutableList<Medium>>()
+            folders.map { it.toNoCaseKey() }.distinct().chunked(900).forEach { chunk ->
+                mediaDB.getMediaFromPaths(chunk).forEach { medium ->
+                    mediaByParent.getOrPut(medium.parentPath.toNoCaseKey()) { ArrayList() }.add(medium)
+                }
+            }
             return folders.flatMap { mediaByParent[it.toNoCaseKey()].orEmpty() }
         } catch (ignored: Exception) {
             // fall back to one query per folder, so a single bad read does not hide them all
