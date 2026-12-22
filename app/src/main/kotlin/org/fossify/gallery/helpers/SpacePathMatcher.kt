@@ -19,9 +19,6 @@ class SpacePathMatcher(private val space: Space) {
     private val includedFolders by lazy { space.folders.map { SpacePath(it) } }
     private val excludedFolders by lazy { space.excludedFolders.orEmpty().map { SpacePath(it) } }
     private val files by lazy { space.files.orEmpty().map { SpacePath(it) } }
-    private val fileNames by lazy {
-        files.flatMapTo(HashSet()) { listOf(it.normalized.toNameKey(), it.distinct.toNameKey()) }
-    }
     private val folderResults = ConcurrentHashMap<String, Boolean>()
 
     fun containsMedium(path: String, parentPath: String) = containsFolder(parentPath) || containsFile(path)
@@ -38,8 +35,7 @@ class SpacePathMatcher(private val space: Space) {
     }
 
     fun containsFile(path: String): Boolean {
-        // only a file sharing its name with a Space file can be one of them, the rest never touch the disk
-        if (path.isEmpty() || files.isEmpty() || path.toNameKey() !in fileNames) {
+        if (path.isEmpty() || files.isEmpty()) {
             return false
         }
 
@@ -59,6 +55,4 @@ class SpacePathMatcher(private val space: Space) {
             }
         } ?: -1
     }
-
-    private fun String.toNameKey() = trimEnd('/').substringAfterLast('/').lowercase()
 }
