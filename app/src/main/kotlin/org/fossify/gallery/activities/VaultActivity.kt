@@ -563,14 +563,12 @@ class VaultActivity : SimpleActivity() {
     }
 
     private fun runPendingImportsIfAny() {
-        val folders = pendingImportFolders
-        val files = pendingImportFiles
+        val folders = pendingImportFolders.orEmpty()
+        val files = pendingImportFiles.orEmpty()
         pendingImportFolders = null
         pendingImportFiles = null
-        if (!folders.isNullOrEmpty()) {
-            VaultTransferHelper.moveFoldersToVault(this, folders) { loadContents() }
-        } else if (!files.isNullOrEmpty()) {
-            VaultTransferHelper.moveFilesToVault(this, files) { loadContents() }
+        if (folders.isNotEmpty() || files.isNotEmpty()) {
+            VaultTransferHelper.moveToVault(this, folders, files) { loadContents() }
         }
     }
 

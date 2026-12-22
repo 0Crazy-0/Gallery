@@ -11,42 +11,59 @@ import java.io.File
 /** Moves selected folders or media into the vault, confirming counts and non-media skips before importing. */
 internal object VaultTransferHelper {
 
-    fun moveFoldersToVault(
+    fun moveToVault(
         activity: Activity,
         folderPaths: List<String>,
+        filePaths: List<String>,
         onComplete: () -> Unit = {}
     ) {
-        if (folderPaths.isEmpty()) {
+        if (folderPaths.isEmpty() && filePaths.isEmpty()) {
             return
         }
         val vault = Vault.getInstance(activity)
         if (!vault.session.isUnlocked) {
             activity.startActivity(
                 Intent(activity, VaultActivity::class.java).apply {
-                    putStringArrayListExtra(VaultActivity.EXTRA_IMPORT_FOLDERS, ArrayList(folderPaths))
+                    if (folderPaths.isNotEmpty()) {
+                        putStringArrayListExtra(VaultActivity.EXTRA_IMPORT_FOLDERS, ArrayList(folderPaths))
+                    }
+                    if (filePaths.isNotEmpty()) {
+                        putStringArrayListExtra(VaultActivity.EXTRA_IMPORT_FILES, ArrayList(filePaths))
+                    }
                 }
             )
             return
         }
 
         ensureBackgroundThread {
-            val plans = folderPaths.mapNotNull { vault.planner.planAlbum(File(it)) }
+            val folderPlans = folderPaths.mapNotNull { vault.planner.planAlbum(File(it)) }
+            val filePlan = if (filePaths.isNotEmpty()) vault.planner.planFiles(filePaths.map(::File)) else null
+            val plans = folderPlans + listOfNotNull(filePlan)
+            val hadUnsupported = folderPlans.size < folderPaths.size || (filePaths.isNotEmpty() && filePlan == null)
             activity.runOnUiThread {
                 if (plans.isEmpty()) {
                     activity.toast(R.string.vault_unsupported_location)
                     return@runOnUiThread
                 }
                 val totalFiles = plans.sumOf { it.files.size }
-                val totalSubfolders = plans.sumOf { it.subfolderCount }
+                val totalSubfolders = folderPlans.sumOf { it.subfolderCount }
                 val totalSkipped = plans.sumOf { it.skippedFiles }
                 if (totalFiles == 0) {
-                    activity.toast(R.string.vault_nothing_to_move)
+                    activity.toast(if (hadUnsupported) R.string.vault_unsupported_location else R.string.vault_nothing_to_move)
                     return@runOnUiThread
                 }
+                if (hadUnsupported) {
+                    activity.toast(R.string.vault_unsupported_location)
+                }
 
+                val label = if (folderPlans.isNotEmpty() && (filePlan == null || filePlan.files.isEmpty())) {
+                    if (folderPaths.size == 1) File(folderPaths.first()).name else "${folderPaths.size}"
+                } else {
+                    null
+                }
                 val message = buildImportMessage(
                     activity = activity,
-                    label = if (folderPaths.size == 1) File(folderPaths.first()).name else "${folderPaths.size}",
+                    label = label,
                     subfolders = totalSubfolders,
                     files = totalFiles,
                     skipped = totalSkipped
@@ -62,53 +79,17 @@ internal object VaultTransferHelper {
         }
     }
 
+    fun moveFoldersToVault(
+        activity: Activity,
+        folderPaths: List<String>,
+        onComplete: () -> Unit = {}
+    ) = moveToVault(activity, folderPaths, emptyList(), onComplete)
+
     fun moveFilesToVault(
         activity: Activity,
         filePaths: List<String>,
         onComplete: () -> Unit = {}
-    ) {
-        if (filePaths.isEmpty()) {
-            return
-        }
-        val vault = Vault.getInstance(activity)
-        if (!vault.session.isUnlocked) {
-            activity.startActivity(
-                Intent(activity, VaultActivity::class.java).apply {
-                    putStringArrayListExtra(VaultActivity.EXTRA_IMPORT_FILES, ArrayList(filePaths))
-                }
-            )
-            return
-        }
-
-        ensureBackgroundThread {
-            val plan = vault.planner.planFiles(filePaths.map(::File))
-            activity.runOnUiThread {
-                if (plan == null) {
-                    activity.toast(R.string.vault_unsupported_location)
-                    return@runOnUiThread
-                }
-                if (plan.files.isEmpty()) {
-                    activity.toast(R.string.vault_nothing_to_move)
-                    return@runOnUiThread
-                }
-
-                val message = buildImportMessage(
-                    activity = activity,
-                    label = null,
-                    subfolders = 0,
-                    files = plan.files.size,
-                    skipped = plan.skippedFiles
-                )
-
-                VaultDialogs.showImportConfirmationDialog(
-                    activity = activity,
-                    title = activity.getString(R.string.move_to_vault),
-                    message = message,
-                    onConfirm = { runImports(activity, listOf(plan), onComplete) }
-                )
-            }
-        }
-    }
+    ) = moveToVault(activity, emptyList(), filePaths, onComplete)
 
     private fun runImports(
         activity: Activity,

@@ -374,12 +374,8 @@ class DirectoryAdapter(
         val dirPaths = getSelectedItems().map { it.path }.filter { it != FAVORITES && it != RECYCLE_BIN }
         val mediaPaths = getSelectedMediaItems().map { it.path }
         finishActMode()
-        if (dirPaths.isNotEmpty()) {
-            VaultTransferHelper.moveFoldersToVault(activity, dirPaths) {
-                listener?.refreshItems()
-            }
-        } else if (mediaPaths.isNotEmpty()) {
-            VaultTransferHelper.moveFilesToVault(activity, mediaPaths) {
+        if (dirPaths.isNotEmpty() || mediaPaths.isNotEmpty()) {
+            VaultTransferHelper.moveToVault(activity, dirPaths, mediaPaths) {
                 listener?.refreshItems()
             }
         }
