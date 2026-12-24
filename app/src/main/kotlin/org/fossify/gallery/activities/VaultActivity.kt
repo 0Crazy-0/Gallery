@@ -38,12 +38,12 @@ import org.fossify.gallery.extensions.getSortedDirectories
 import org.fossify.gallery.helpers.GridSpacingItemDecoration
 import org.fossify.gallery.helpers.LOCATION_INTERNAL
 import org.fossify.gallery.helpers.MediaFetcher
+import org.fossify.gallery.helpers.SHOW_ALL
 import org.fossify.gallery.helpers.TYPE_GIFS
 import org.fossify.gallery.helpers.TYPE_IMAGES
 import org.fossify.gallery.helpers.TYPE_RAWS
 import org.fossify.gallery.helpers.TYPE_SVGS
 import org.fossify.gallery.helpers.TYPE_VIDEOS
-import org.fossify.gallery.helpers.VAULT_SHOW_ALL
 import org.fossify.gallery.models.Directory
 import org.fossify.gallery.models.Medium
 import org.fossify.gallery.models.ThumbnailItem
@@ -96,7 +96,7 @@ class VaultActivity : SimpleActivity() {
 
     private fun currentPrefKey(): String {
         return when {
-            showAllMedia -> VAULT_SHOW_ALL
+            showAllMedia -> SHOW_ALL
             isShowingAlbums() -> VAULT_ROOT_PREF_KEY
             else -> "$VAULT_PATH_PREFIX$currentAlbumId"
         }
