@@ -6,6 +6,7 @@ import android.os.Bundle
 import androidx.activity.OnBackPressedCallback
 import androidx.core.content.edit
 import androidx.recyclerview.widget.GridLayoutManager
+import org.fossify.commons.adapters.MyRecyclerViewAdapter
 import org.fossify.commons.dialogs.FilePickerDialog
 import org.fossify.commons.extensions.areSystemAnimationsEnabled
 import org.fossify.commons.extensions.beGone
@@ -707,6 +708,9 @@ class VaultActivity : SimpleActivity() {
             currentAlbumId = null
         }
 
+        // a new adapter replaces the current one below, so close any open selection mode first
+        finishSelectionMode()
+
         updateMenuState()
         val filter = config.filterMedia
         val query = searchQuery.trim().lowercase()
@@ -923,6 +927,7 @@ class VaultActivity : SimpleActivity() {
                         val deleted = vault.engine.delete(selection)
                         runOnUiThread {
                             if (deleted) {
+                                finishSelectionMode()
                                 loadContents()
                             } else {
                                 toast(R.string.vault_locked_toast)
@@ -937,6 +942,10 @@ class VaultActivity : SimpleActivity() {
                 VaultDialogs.showItemPropertiesDialog(this, item)
             }
         }
+    }
+
+    private fun finishSelectionMode() {
+        (binding.vaultGrid.adapter as? MyRecyclerViewAdapter)?.finishActMode()
     }
 
     private fun shareItems(itemIds: Set<String>) {
