@@ -11,6 +11,7 @@ import android.view.ViewGroup
 import android.view.animation.Animation
 import android.view.animation.AnimationUtils
 import android.widget.ImageView
+import androidx.core.graphics.createBitmap
 
 /**
  * The vault is a single activity, so going from its albums to its files has no window transition of
@@ -71,7 +72,7 @@ internal class VaultScreenTransition(private val activity: Activity, private val
     }
 
     private fun takePicture(backgroundColor: Int): Bitmap? {
-        val bitmap = Bitmap.createBitmap(screen.width, screen.height, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(screen.width, screen.height)
         return try {
             val canvas = Canvas(bitmap)
             canvas.drawColor(backgroundColor)
