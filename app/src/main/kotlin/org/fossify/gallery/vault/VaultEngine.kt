@@ -70,6 +70,21 @@ internal class VaultEngine(
         return withVault { VaultEditor(it, directory).rename(itemId, newName) }
     }
 
+    /** Returns null if the vault is locked or the album is gone. */
+    fun renameAlbum(albumId: String, newName: String): VaultAlbumRenameResult? {
+        return withVault { VaultEditor(it, directory).renameAlbum(albumId, newName) }
+    }
+
+    /** Persists the custom display order of albums inside the encrypted catalog. */
+    fun reorderAlbums(orderedAlbumIds: List<String>): Boolean {
+        return withVault { VaultEditor(it, directory).reorderAlbums(orderedAlbumIds) } != null
+    }
+
+    /** Clears the custom display order for the given albums inside the encrypted catalog. */
+    fun clearAlbumOrder(albumIds: List<String>): Boolean {
+        return withVault { VaultEditor(it, directory).clearAlbumOrder(albumIds) } != null
+    }
+
     /** Deletes for good. There is no recycle bin in the vault. */
     fun delete(selection: VaultSelection): Boolean = withVault { operation ->
         val albums = operation.catalog.albums().subtreesOf(selection.albumIds)

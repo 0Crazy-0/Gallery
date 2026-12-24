@@ -21,6 +21,7 @@ import org.fossify.commons.extensions.internalStoragePath
 import org.fossify.commons.extensions.toast
 import org.fossify.commons.extensions.viewBinding
 import org.fossify.commons.helpers.NavigationIcon
+import org.fossify.commons.helpers.SORT_BY_CUSTOM
 import org.fossify.commons.helpers.SORT_BY_NAME
 import org.fossify.commons.helpers.SORT_BY_PATH
 import org.fossify.commons.helpers.VIEW_TYPE_GRID
@@ -54,6 +55,7 @@ import org.fossify.gallery.models.ThumbnailSection
 import org.fossify.gallery.vault.PendingVaultKeys
 import org.fossify.gallery.vault.Vault
 import org.fossify.gallery.vault.VaultAlbum
+import org.fossify.gallery.vault.VaultAlbumRenameResult
 import org.fossify.gallery.vault.VaultBiometrics
 import org.fossify.gallery.vault.VaultConflictResolution
 import org.fossify.gallery.vault.VaultConflictResolver
@@ -68,6 +70,7 @@ import org.fossify.gallery.vault.VaultSessionGuard
 import org.fossify.gallery.vault.VaultShares
 import org.fossify.gallery.vault.VaultTransferHelper
 import org.fossify.gallery.vault.VaultUnlockResult
+import org.fossify.gallery.vault.subtreesOf
 import org.fossify.gallery.vault.vaultContentUri
 import java.io.File
 import java.util.concurrent.CountDownLatch
@@ -795,7 +798,15 @@ class VaultActivity : SimpleActivity() {
 
         // albums that the custom order does not know about stay sorted by name
         directories.sortBy { it.name.lowercase() }
-        val sortedDirectories = getSortedDirectories(directories)
+        val hasCustomOrder = visibleAlbums.any { it.sortOrder >= 0 }
+        val sortedDirectories = when {
+            hasCustomOrder -> {
+                val orderById = visibleAlbums.associate { it.id to if (it.sortOrder >= 0) it.sortOrder else Int.MAX_VALUE }
+                ArrayList(directories.sortedWith(compareBy({ orderById[it.path.removePrefix(VAULT_PATH_PREFIX)] ?: Int.MAX_VALUE }, { it.name.lowercase() })))
+            }
+            config.directorySorting and SORT_BY_CUSTOM != 0 -> directories
+            else -> getSortedDirectories(directories)
+        }
 
         val viewType = currentViewType()
         val spanCount = if (viewType == VIEW_TYPE_LIST) 1 else config.dirColumnCnt.coerceAtLeast(1)
@@ -819,6 +830,10 @@ class VaultActivity : SimpleActivity() {
                     albumIds = dirPaths.map { it.removePrefix(VAULT_PATH_PREFIX) }.toSet(),
                     itemIds = mediaPaths.map { it.removePrefix(VAULT_PATH_PREFIX) }.toSet()
                 )
+            },
+            vaultReorderCallback = { reorderedPaths ->
+                val orderedIds = reorderedPaths.map { it.removePrefix(VAULT_PATH_PREFIX) }
+                saveAlbumOrder(orderedIds)
             }
         ) { clicked ->
             when (clicked) {
@@ -925,9 +940,15 @@ class VaultActivity : SimpleActivity() {
             R.id.cab_vault_retrieve -> startRetrieve(selection)
             R.id.cab_share -> shareItems(itemIds)
             R.id.cab_rename -> {
-                val firstId = itemIds.firstOrNull() ?: return
-                val item = contents.items.firstOrNull { it.id == firstId } ?: return
-                askNewName(item)
+                val albumId = albumIds.firstOrNull()
+                if (albumId != null && itemIds.isEmpty()) {
+                    val album = contents.albums.firstOrNull { it.id == albumId } ?: return
+                    askNewAlbumName(album)
+                } else {
+                    val firstId = itemIds.firstOrNull() ?: return
+                    val item = contents.items.firstOrNull { it.id == firstId } ?: return
+                    askNewName(item)
+                }
             }
             R.id.cab_edit -> {
                 val firstId = itemIds.firstOrNull() ?: return
@@ -964,9 +985,17 @@ class VaultActivity : SimpleActivity() {
                 }
             }
             R.id.cab_properties -> {
-                val firstId = itemIds.firstOrNull() ?: return
-                val item = contents.items.firstOrNull { it.id == firstId } ?: return
-                VaultDialogs.showItemPropertiesDialog(this, item)
+                val albumId = albumIds.firstOrNull()
+                if (albumId != null && itemIds.isEmpty()) {
+                    val album = contents.albums.firstOrNull { it.id == albumId } ?: return
+                    val subtreeIds = contents.albums.subtreesOf(setOf(album.id)).keys
+                    val albumItems = contents.items.filter { it.albumId in subtreeIds }
+                    VaultDialogs.showAlbumPropertiesDialog(this, album, albumItems)
+                } else {
+                    val firstId = itemIds.firstOrNull() ?: return
+                    val item = contents.items.firstOrNull { it.id == firstId } ?: return
+                    VaultDialogs.showItemPropertiesDialog(this, item)
+                }
             }
         }
     }
@@ -1044,6 +1073,44 @@ class VaultActivity : SimpleActivity() {
                     null -> toast(org.fossify.commons.R.string.unknown_error_occurred)
                 }
             }
+        }
+    }
+
+    private fun askNewAlbumName(album: VaultAlbum) {
+        VaultDialogs.showNameDialog(this, org.fossify.commons.R.string.rename, album.name) { entered ->
+            if (entered != album.name) {
+                renameAlbum(album.id, entered)
+            }
+        }
+    }
+
+    private fun renameAlbum(albumId: String, newName: String) {
+        ensureBackgroundThread {
+            val result = vault.engine.renameAlbum(albumId, newName)
+            runOnUiThread {
+                when (result) {
+                    is VaultAlbumRenameResult.Renamed -> {
+                        finishSelectionMode()
+                        loadContents()
+                    }
+                    VaultAlbumRenameResult.NameTaken -> toast(R.string.vault_name_taken)
+                    null -> toast(org.fossify.commons.R.string.unknown_error_occurred)
+                }
+            }
+        }
+    }
+
+    private fun saveAlbumOrder(orderedIds: List<String>) {
+        if (orderedIds.isEmpty()) {
+            return
+        }
+        val orderById = orderedIds.withIndex().associate { (index, id) -> id to index }
+        val updatedAlbums = contents.albums.map { album ->
+            orderById[album.id]?.let { album.copy(sortOrder = it) } ?: album
+        }
+        contents = VaultContents(updatedAlbums, contents.items)
+        ensureBackgroundThread {
+            vault.engine.reorderAlbums(orderedIds)
         }
     }
 
@@ -1141,6 +1208,19 @@ class VaultActivity : SimpleActivity() {
     private fun showSortingDialog() {
         val isDirectorySorting = isShowingAlbums()
         ChangeSortingDialog(this, isDirectorySorting, showFolderCheckbox = false, path = currentPrefKey()) {
+            if (isDirectorySorting) {
+                val currentLevelIds = albumsListedIn(currentAlbumId, visibleAlbumIds()).map { it.id }
+                if (currentLevelIds.isNotEmpty()) {
+                    val idSet = currentLevelIds.toSet()
+                    val updatedAlbums = contents.albums.map { album ->
+                        if (album.id in idSet) album.copy(sortOrder = -1) else album
+                    }
+                    contents = VaultContents(updatedAlbums, contents.items)
+                    ensureBackgroundThread {
+                        vault.engine.clearAlbumOrder(currentLevelIds)
+                    }
+                }
+            }
             renderContents(isNewList = true)
         }
     }

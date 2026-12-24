@@ -115,11 +115,14 @@ private fun DataOutputStream.writeAlbum(album: VaultAlbum) {
     writeUTF(album.parentId.orEmpty())
     writeUTF(album.name)
     writeUTF(album.sourcePath)
+    writeInt(album.sortOrder)
 }
 
 private fun DataInputStream.readAlbum(id: String) = VaultAlbum(
     id = id,
     parentId = readUTF().ifEmpty { null },
     name = readUTF(),
-    sourcePath = readUTF()
+    sourcePath = readUTF(),
+    // albums saved before sort order was stored end right here
+    sortOrder = if (available() > 0) readInt() else -1
 )

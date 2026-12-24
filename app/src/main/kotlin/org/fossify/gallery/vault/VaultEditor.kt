@@ -19,6 +19,11 @@ internal sealed interface VaultRenameResult {
     object NameTaken : VaultRenameResult
 }
 
+internal sealed interface VaultAlbumRenameResult {
+    class Renamed(val album: VaultAlbum) : VaultAlbumRenameResult
+    object NameTaken : VaultAlbumRenameResult
+}
+
 /**
  * Stores edited images in the same album and path as the image they come from. The new item is complete and verified
  * before the old one is removed, so an interruption never loses both.
@@ -84,6 +89,44 @@ internal class VaultEditor(private val operation: VaultOperation, private val va
         val renamed = source.copy(name = newName, sourcePath = File(folder, newName).path)
         operation.catalog.save(renamed)
         return VaultRenameResult.Renamed(renamed)
+    }
+
+    /** Only the metadata changes, as items and subalbums reference the album by id. Returns null if the album is gone. */
+    fun renameAlbum(albumId: String, newName: String): VaultAlbumRenameResult? {
+        val albums = operation.catalog.albums()
+        val source = albums.firstOrNull { it.id == albumId } ?: return null
+        val isTaken = albums.any { it.id != albumId && it.parentId == source.parentId && it.name == newName }
+        if (isTaken) {
+            return VaultAlbumRenameResult.NameTaken
+        }
+
+        val parent = File(source.sourcePath).parent
+        val newSourcePath = if (parent != null) File(parent, newName).path else newName
+        val renamed = source.copy(name = newName, sourcePath = newSourcePath)
+        operation.catalog.save(renamed)
+        return VaultAlbumRenameResult.Renamed(renamed)
+    }
+
+    /** Stores the custom display order of albums inside the encrypted catalog. */
+    fun reorderAlbums(orderedAlbumIds: List<String>) {
+        val albumsById = operation.catalog.albums().associateBy { it.id }
+        orderedAlbumIds.forEachIndexed { index, id ->
+            val album = albumsById[id] ?: return@forEachIndexed
+            if (album.sortOrder != index) {
+                operation.catalog.save(album.copy(sortOrder = index))
+            }
+        }
+    }
+
+    /** Clears the custom display order for the given albums so normal sorting applies to their level. */
+    fun clearAlbumOrder(albumIds: List<String>) {
+        val albumsById = operation.catalog.albums().associateBy { it.id }
+        for (id in albumIds) {
+            val album = albumsById[id] ?: continue
+            if (album.sortOrder != -1) {
+                operation.catalog.save(album.copy(sortOrder = -1))
+            }
+        }
     }
 
     /** Reads the duration of a video from its encrypted copy and stores it. Returns 0 if there is none to show. */

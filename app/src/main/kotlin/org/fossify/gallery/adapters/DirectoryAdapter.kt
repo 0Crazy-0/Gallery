@@ -150,6 +150,7 @@ class DirectoryAdapter(
     val isVaultMode: Boolean = false,
     var vaultThumbnails: Map<String, VaultImageRef> = emptyMap(),
     var vaultActionCallback: ((Int, List<String>, List<String>) -> Unit)? = null,
+    var vaultReorderCallback: ((List<String>) -> Unit)? = null,
     itemClick: (Any) -> Unit
 ) :
     MyRecyclerViewAdapter(activity, recyclerView, itemClick), ItemTouchHelperContract,
@@ -251,13 +252,18 @@ class DirectoryAdapter(
 
     override fun prepareActionMode(menu: Menu) {
         if (isVaultMode) {
-            val hasDirs = getSelectedItems().isNotEmpty()
+            val selectedDirs = getSelectedItems()
+            val hasDirs = selectedDirs.isNotEmpty()
             val selectedMedia = getSelectedMediaItems()
             val hasMedia = selectedMedia.isNotEmpty()
             val isOneMediaSelected = !hasDirs && selectedMedia.size == 1
+            val isOneDirSelected = !hasMedia && selectedDirs.size == 1
             val firstMedia = selectedMedia.firstOrNull()
+            menu.findItem(R.id.cab_move_to_top)?.isVisible = hasDirs && !hasMedia && isDragAndDropping
+            menu.findItem(R.id.cab_move_to_bottom)?.isVisible = hasDirs && !hasMedia && isDragAndDropping
+            menu.findItem(R.id.cab_change_order)?.isVisible = hasDirs && !hasMedia && dirs.size > 1
             menu.findItem(R.id.cab_share)?.isVisible = !hasDirs && hasMedia
-            menu.findItem(R.id.cab_rename)?.isVisible = isOneMediaSelected
+            menu.findItem(R.id.cab_rename)?.isVisible = isOneMediaSelected || isOneDirSelected
             menu.findItem(R.id.cab_edit)?.isVisible = isOneMediaSelected && firstMedia != null && firstMedia.type != TYPE_SVGS && firstMedia.type != TYPE_VIDEOS
             menu.findItem(R.id.cab_open_with)?.isVisible = isOneMediaSelected
             menu.findItem(R.id.cab_set_as)?.isVisible = isOneMediaSelected && firstMedia != null && firstMedia.type != TYPE_VIDEOS
@@ -342,12 +348,16 @@ class DirectoryAdapter(
         }
 
         if (isVaultMode) {
-            if (id == R.id.cab_select_all) {
-                selectAll()
-            } else {
-                val dirPaths = getSelectedItems().map { it.path }
-                val mediaPaths = getSelectedMediaItems().map { it.path }
-                vaultActionCallback?.invoke(id, dirPaths, mediaPaths)
+            when (id) {
+                R.id.cab_select_all -> selectAll()
+                R.id.cab_change_order -> changeOrder()
+                R.id.cab_move_to_top -> moveSelectedItemsToTop()
+                R.id.cab_move_to_bottom -> moveSelectedItemsToBottom()
+                else -> {
+                    val dirPaths = getSelectedItems().map { it.path }
+                    val mediaPaths = getSelectedMediaItems().map { it.path }
+                    vaultActionCallback?.invoke(id, dirPaths, mediaPaths)
+                }
             }
             return
         }
@@ -424,8 +434,12 @@ class DirectoryAdapter(
             notifyDataSetChanged()
 
             val reorderedFoldersList = dirs.map { it.path }
-            config.customFoldersOrder = TextUtils.join("|||", reorderedFoldersList)
-            config.directorySorting = SORT_BY_CUSTOM
+            if (isVaultMode) {
+                vaultReorderCallback?.invoke(reorderedFoldersList)
+            } else {
+                config.customFoldersOrder = TextUtils.join("|||", reorderedFoldersList)
+                config.directorySorting = SORT_BY_CUSTOM
+            }
         }
 
         isDragAndDropping = false

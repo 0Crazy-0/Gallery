@@ -364,6 +364,34 @@ internal object VaultDialogs {
         }
     }
 
+    fun showAlbumPropertiesDialog(activity: Activity, album: VaultAlbum, items: List<VaultItem>) {
+        val dateFormat = activity.config.dateFormat
+        val timeFormat = activity.getTimeFormat()
+        val totalSize = items.sumOf { it.size }
+        val lastModified = items.maxOfOrNull { it.modified } ?: 0L
+        val lines = buildList {
+            add("${activity.getString(org.fossify.commons.R.string.name)}: ${album.name}")
+            add("${activity.resources.getQuantityString(R.plurals.files_count, items.size, items.size)} (${totalSize.formatSize()})")
+            if (lastModified > 0L) {
+                add("${activity.getString(org.fossify.commons.R.string.last_modified)}: ${lastModified.formatDate(activity, dateFormat, timeFormat)}")
+            }
+            add("${activity.getString(R.string.vault_property_source)}: ${album.sourcePath}")
+        }
+
+        val view = TextView(activity).apply {
+            val margin = activity.resources.getDimensionPixelSize(org.fossify.commons.R.dimen.activity_margin)
+            setPadding(margin, margin / 2, margin, margin / 2)
+            text = lines.joinToString("\n")
+        }
+
+        val builder = activity.getAlertDialogBuilder()
+            .setPositiveButton(org.fossify.commons.R.string.ok, null)
+
+        activity.setupDialogStuff(view, builder, titleText = activity.getString(org.fossify.commons.R.string.properties)) { dialog ->
+            secure(dialog)
+        }
+    }
+
     fun showNameDialog(activity: Activity, titleId: Int, currentName: String, onName: (String) -> Unit) {
         val margin = activity.resources.getDimensionPixelSize(org.fossify.commons.R.dimen.activity_margin)
         val input = AppCompatEditText(activity).apply {

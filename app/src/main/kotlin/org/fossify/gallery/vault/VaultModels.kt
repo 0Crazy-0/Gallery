@@ -18,7 +18,14 @@ internal enum class VaultItemState(val code: Int) {
 }
 
 /** A folder moved into the vault. [sourcePath] is where it was. */
-internal data class VaultAlbum(val id: String, val parentId: String?, val name: String, val sourcePath: String)
+internal data class VaultAlbum(
+    val id: String,
+    val parentId: String?,
+    val name: String,
+    val sourcePath: String,
+    /** Position set by manual reordering, or -1 if the album uses normal sorting. */
+    val sortOrder: Int = -1
+)
 
 /** A photo or video in the vault. [type] is one of the TYPE_ constants of the gallery. */
 internal data class VaultItem(
