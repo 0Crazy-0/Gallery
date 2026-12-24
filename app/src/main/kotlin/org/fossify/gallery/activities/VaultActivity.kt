@@ -6,6 +6,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.core.content.edit
 import androidx.recyclerview.widget.GridLayoutManager
 import org.fossify.commons.dialogs.FilePickerDialog
+import org.fossify.commons.extensions.areSystemAnimationsEnabled
 import org.fossify.commons.extensions.beGone
 import org.fossify.commons.extensions.beVisible
 import org.fossify.commons.extensions.beVisibleIf
@@ -45,6 +46,7 @@ import org.fossify.gallery.helpers.TYPE_VIDEOS
 import org.fossify.gallery.helpers.VAULT_SHOW_ALL
 import org.fossify.gallery.models.Directory
 import org.fossify.gallery.models.Medium
+import org.fossify.gallery.models.ThumbnailItem
 import org.fossify.gallery.models.ThumbnailSection
 import org.fossify.gallery.vault.PendingVaultKeys
 import org.fossify.gallery.vault.Vault
@@ -56,6 +58,7 @@ import org.fossify.gallery.vault.VaultContents
 import org.fossify.gallery.vault.VaultDialogs
 import org.fossify.gallery.vault.VaultImageRef
 import org.fossify.gallery.vault.VaultItem
+import org.fossify.gallery.vault.VaultScreenTransition
 import org.fossify.gallery.vault.VaultSelection
 import org.fossify.gallery.vault.VaultSessionGuard
 import org.fossify.gallery.vault.VaultTransferHelper
@@ -89,6 +92,7 @@ class VaultActivity : SimpleActivity() {
     private var pendingImportFolders: ArrayList<String>? = null
     private var pendingImportFiles: ArrayList<String>? = null
     private var pendingKeys: PendingVaultKeys? = null
+    private val screenTransition by lazy { VaultScreenTransition(this, binding.root) }
 
     private fun currentPrefKey(): String {
         return when {
@@ -181,15 +185,13 @@ class VaultActivity : SimpleActivity() {
                         onBackPressedDispatcher.onBackPressed()
                     }
                     binding.vaultMenu.isSearchOpen -> binding.vaultMenu.closeSearch()
-                    currentAlbumId != null -> {
+                    currentAlbumId != null -> navigate(isClosing = true) {
                         val visibleIds = visibleAlbumIds()
                         currentAlbumId = contents.albums.firstOrNull { it.id == currentAlbumId }
                             ?.let { groupParentId(it, visibleIds) }
-                        renderContents()
                     }
-                    showAllMedia -> {
+                    showAllMedia -> navigate(isClosing = true) {
                         showAllMedia = false
-                        renderContents()
                     }
                     else -> {
                         isEnabled = false
@@ -242,6 +244,7 @@ class VaultActivity : SimpleActivity() {
     }
 
     override fun onStop() {
+        screenTransition.cancel()
         super.onStop()
         sessionGuard.onStop()
     }
@@ -267,12 +270,11 @@ class VaultActivity : SimpleActivity() {
             }
             requireToolbar().setOnMenuItemClickListener { item ->
                 when (item.itemId) {
-                    R.id.vault_show_all -> {
+                    R.id.vault_show_all -> navigate(isClosing = false) {
                         showAllMedia = !showAllMedia
                         if (showAllMedia) {
                             currentAlbumId = null
                         }
-                        renderContents()
                     }
                     R.id.vault_toggle_filename -> toggleFilenameVisibility()
                     R.id.vault_sort -> showSortingDialog()
@@ -598,6 +600,7 @@ class VaultActivity : SimpleActivity() {
     }
 
     private fun clearVaultContent() {
+        screenTransition.cancel()
         showingVaultContent = false
         contents = VaultContents(emptyList(), emptyList())
         binding.vaultGrid.adapter = null
@@ -630,7 +633,21 @@ class VaultActivity : SimpleActivity() {
         }
     }
 
-    private fun renderContents() {
+    private fun navigate(isClosing: Boolean, changeLocation: () -> Unit) {
+        val wasShowingAlbums = isShowingAlbums()
+        changeLocation()
+        // outside of the vault, only going between folders and files changes the screen
+        if (!showingVaultContent || isShowingAlbums() == wasShowingAlbums) {
+            renderContents()
+        } else {
+            screenTransition.play(isClosing, getProperBackgroundColor()) {
+                // going back returns to a screen that was already there
+                renderContents(isNewList = !isClosing)
+            }
+        }
+    }
+
+    private fun renderContents(isNewList: Boolean = false) {
         // a search or a dialog may still report changes while the lock screen is up
         if (!showingVaultContent) {
             return
@@ -644,6 +661,7 @@ class VaultActivity : SimpleActivity() {
         updateMenuState()
         val filter = config.filterMedia
         val query = searchQuery.trim().lowercase()
+        val animateList = isNewList || binding.vaultGrid.adapter == null
 
         // only the media grid has spacing, and it is added again with every render
         gridSpacing?.let { binding.vaultGrid.removeItemDecoration(it) }
@@ -653,6 +671,11 @@ class VaultActivity : SimpleActivity() {
             renderAlbums(filter, query)
         } else {
             renderMedia(filter, query)
+        }
+
+        // as outside of the vault, a list falls into place when it is new
+        if (animateList && currentViewType() == VIEW_TYPE_LIST && areSystemAnimationsEnabled) {
+            binding.vaultGrid.scheduleLayoutAnimation()
         }
     }
 
@@ -743,9 +766,8 @@ class VaultActivity : SimpleActivity() {
             }
         ) { clicked ->
             when (clicked) {
-                is Directory -> {
+                is Directory -> navigate(isClosing = false) {
                     currentAlbumId = clicked.path.removePrefix(VAULT_PATH_PREFIX)
-                    renderContents()
                 }
                 is Medium -> openViewer(clicked.path.removePrefix(VAULT_PATH_PREFIX), sortedLoose.map { it.id })
             }
@@ -784,19 +806,11 @@ class VaultActivity : SimpleActivity() {
 
         val viewType = currentViewType()
         val spanCount = if (viewType == VIEW_TYPE_LIST) 1 else config.mediaColumnCnt.coerceAtLeast(1)
-        val layoutManager = GridLayoutManager(this, spanCount)
+        val layoutManager = MyGridLayoutManager(this, spanCount)
         binding.vaultGrid.layoutManager = layoutManager
 
         if (viewType == VIEW_TYPE_GRID) {
-            gridSpacing = GridSpacingItemDecoration(
-                spanCount = spanCount,
-                spacing = config.thumbnailSpacing,
-                // the vault only scrolls vertically
-                isScrollingHorizontally = false,
-                addSideSpacing = config.fileRoundedCorners,
-                items = mediaList,
-                useGridPosition = mediaList.firstOrNull() is ThumbnailSection
-            ).also { binding.vaultGrid.addItemDecoration(it) }
+            addGridSpacing(spanCount, mediaList)
         }
 
         binding.vaultEmptyPlaceholder.beVisibleIf(mediaList.isEmpty())
@@ -822,7 +836,10 @@ class VaultActivity : SimpleActivity() {
             openViewer(medium.path.removePrefix(VAULT_PATH_PREFIX), orderedIds)
         }
         layoutManager.spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
-            override fun getSpanSize(position: Int) = if (adapter.isASectionTitle(position)) spanCount else 1
+            // the column count can change while this adapter stays
+            override fun getSpanSize(position: Int): Int {
+                return if (adapter.isASectionTitle(position)) layoutManager.spanCount else 1
+            }
         }
         binding.vaultGrid.adapter = adapter
     }
@@ -910,19 +927,19 @@ class VaultActivity : SimpleActivity() {
     private fun showSortingDialog() {
         val isDirectorySorting = isShowingAlbums()
         ChangeSortingDialog(this, isDirectorySorting, showFolderCheckbox = false, path = currentPrefKey()) {
-            renderContents()
+            renderContents(isNewList = true)
         }
     }
 
     private fun showFilterDialog() {
         FilterMediaDialog(this) {
-            renderContents()
+            renderContents(isNewList = true)
         }
     }
 
     private fun showGroupingDialog() {
         ChangeGroupingDialog(this, currentPrefKey(), allowGroupByFolder = showAllMedia) {
-            renderContents()
+            renderContents(isNewList = true)
         }
     }
 
@@ -935,7 +952,7 @@ class VaultActivity : SimpleActivity() {
             customGroupDirectSubfolders = if (currentAlbumId == null) isGroupingDirectSubfolders() else null,
             onCustomGroupDirectSubfolders = { setGroupingDirectSubfolders(it) }
         ) {
-            renderContents()
+            renderContents(isNewList = true)
         }
     }
 
@@ -945,14 +962,36 @@ class VaultActivity : SimpleActivity() {
     }
 
     private fun cycleColumnCount() {
-        if (isShowingAlbums()) {
+        val showingAlbums = isShowingAlbums()
+        if (showingAlbums) {
             val next = if (config.dirColumnCnt >= 5) 2 else config.dirColumnCnt + 1
             config.dirColumnCnt = next
         } else {
             val next = if (config.mediaColumnCnt >= 6) 2 else config.mediaColumnCnt + 1
             config.mediaColumnCnt = next
         }
-        renderContents()
+
+        // same as outside of the vault: the adapter stays, so the thumbnails move into place
+        val spanCount = if (showingAlbums) config.dirColumnCnt else config.mediaColumnCnt
+        (binding.vaultGrid.layoutManager as MyGridLayoutManager).spanCount = spanCount
+        val adapter = binding.vaultGrid.adapter ?: return
+        if (adapter is MediaAdapter) {
+            gridSpacing?.let { binding.vaultGrid.removeItemDecoration(it) }
+            addGridSpacing(spanCount, adapter.media)
+        }
+        adapter.notifyItemRangeChanged(0, adapter.itemCount)
+    }
+
+    private fun addGridSpacing(spanCount: Int, items: ArrayList<ThumbnailItem>) {
+        gridSpacing = GridSpacingItemDecoration(
+            spanCount = spanCount,
+            spacing = config.thumbnailSpacing,
+            // the vault only scrolls vertically
+            isScrollingHorizontally = false,
+            addSideSpacing = config.fileRoundedCorners,
+            items = items,
+            useGridPosition = items.firstOrNull() is ThumbnailSection
+        ).also { binding.vaultGrid.addItemDecoration(it) }
     }
 
     private fun sortItems(items: List<VaultItem>, prefKey: String): List<VaultItem> {

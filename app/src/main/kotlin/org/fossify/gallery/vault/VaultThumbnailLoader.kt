@@ -38,6 +38,8 @@ internal object VaultThumbnailLoader {
 
         val options = RequestOptions()
             .diskCacheStrategy(DiskCacheStrategy.NONE)
+            // the screen transition draws the thumbnails in software
+            .disallowHardwareConfig()
             .let { base ->
                 if (radius > 0) {
                     base.transform(MultiTransformation(scaleTransform, RoundedCorners(radius)))
