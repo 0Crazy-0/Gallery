@@ -34,12 +34,6 @@
         android:title="@string/group_by"
         app:showAsAction="never" />
     <item
-        android:id="@+id/vault_group_subfolders"
-        android:checkable="true"
-        android:showAsAction="never"
-        android:title="@string/group_direct_subfolders"
-        app:showAsAction="never" />
-    <item
         android:id="@+id/vault_column_count"
         android:icon="@drawable/ic_column_count_vector"
         android:title="@string/column_count"

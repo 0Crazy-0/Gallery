@@ -21,14 +21,16 @@ class ChangeViewTypeDialog(
     val path: String = "",
     val spaceId: String = activity.config.getActiveSpace()?.id.orEmpty(),
     val allowIncludeSubfolders: Boolean = true,
+    val customGroupDirectSubfolders: Boolean? = null,
+    val onCustomGroupDirectSubfolders: (Boolean) -> Unit = {},
     val callback: () -> Unit
 ) {
     private val binding = DialogChangeViewTypeBinding.inflate(activity.layoutInflater)
     private var config = activity.config
     private var pathToUse = path.ifEmpty { SHOW_ALL }
     private val isValidFolderPath = path.isNotEmpty() && path != SHOW_ALL && path != FAVORITES && path != RECYCLE_BIN && path != SPACE_FILES
-    private val isGroupDirectSubfoldersEnabled = config.getSpaceGroupDirectSubfolders(spaceId)
-    private val canGroupDirectSubfolders = fromFoldersView && path.isEmpty()
+    private val isGroupDirectSubfoldersEnabled = customGroupDirectSubfolders ?: config.getSpaceGroupDirectSubfolders(spaceId)
+    private val canGroupDirectSubfolders = fromFoldersView && (path.isEmpty() || customGroupDirectSubfolders != null)
     private val hasSubdirectories = !fromFoldersView && isValidFolderPath && !activity.isPathOnOTG(path) &&
         (File(path).listFiles()?.any { it.isDirectory && !it.name.startsWith(".") } == true)
     private val canIncludeSubfolders = allowIncludeSubfolders && isValidFolderPath && (
@@ -89,7 +91,12 @@ class ChangeViewTypeDialog(
         if (fromFoldersView) {
             config.viewTypeFolders = viewType
             if (canGroupDirectSubfolders) {
-                config.saveSpaceGroupDirectSubfolders(spaceId, binding.changeViewTypeDialogGroupDirectSubfolders.isChecked)
+                val isChecked = binding.changeViewTypeDialogGroupDirectSubfolders.isChecked
+                if (customGroupDirectSubfolders != null) {
+                    onCustomGroupDirectSubfolders(isChecked)
+                } else {
+                    config.saveSpaceGroupDirectSubfolders(spaceId, isChecked)
+                }
             }
         } else {
             if (binding.changeViewTypeDialogUseForThisFolder.isChecked) {

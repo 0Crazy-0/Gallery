@@ -58,7 +58,6 @@ import org.fossify.gallery.vault.VaultSelection
 import org.fossify.gallery.vault.VaultSessionGuard
 import org.fossify.gallery.vault.VaultTransferHelper
 import org.fossify.gallery.vault.VaultUnlockResult
-import org.fossify.gallery.vault.subtreesOf
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicReference
@@ -92,9 +91,45 @@ class VaultActivity : SimpleActivity() {
     private fun currentPrefKey(): String {
         return when {
             showAllMedia -> VAULT_ALL_PREF_KEY
-            currentAlbumId != null -> "$VAULT_PATH_PREFIX$currentAlbumId"
-            else -> VAULT_ROOT_PREF_KEY
+            isShowingAlbums() -> VAULT_ROOT_PREF_KEY
+            else -> "$VAULT_PATH_PREFIX$currentAlbumId"
         }
+    }
+
+    // albums are listed like folders outside: they need media of their own or, when grouping, two or more subalbums
+    private fun visibleAlbumIds(): Set<String> {
+        val filter = config.filterMedia
+        val albumsWithMedia = contents.items.filter { it.type and filter != 0 }.mapNotNullTo(HashSet()) { it.albumId }
+        val childrenByParent = contents.albums.groupBy { it.parentId }
+        val groupSubfolders = isGroupingDirectSubfolders()
+        val visibleIds = HashSet<String>()
+
+        fun visit(album: VaultAlbum) {
+            val children = childrenByParent[album.id].orEmpty()
+            children.forEach { visit(it) }
+            if (album.id in albumsWithMedia || (groupSubfolders && children.count { it.id in visibleIds } >= 2)) {
+                visibleIds.add(album.id)
+            }
+        }
+
+        childrenByParent[null].orEmpty().forEach { visit(it) }
+        return visibleIds
+    }
+
+    /** The album under which [album] is listed, or null if it is listed at the root. */
+    private fun groupParentId(album: VaultAlbum, visibleIds: Set<String>): String? {
+        return album.parentId?.takeIf { isGroupingDirectSubfolders() && it in visibleIds }
+    }
+
+    private fun albumsListedIn(albumId: String?, visibleIds: Set<String>): List<VaultAlbum> {
+        return contents.albums.filter { it.id in visibleIds && groupParentId(it, visibleIds) == albumId }
+    }
+
+    private fun isShowingAlbums(): Boolean {
+        if (showAllMedia) {
+            return false
+        }
+        return currentAlbumId == null || albumsListedIn(currentAlbumId, visibleAlbumIds()).isNotEmpty()
     }
 
     private fun isGroupingDirectSubfolders(): Boolean {
@@ -140,7 +175,9 @@ class VaultActivity : SimpleActivity() {
                     }
                     binding.vaultMenu.isSearchOpen -> binding.vaultMenu.closeSearch()
                     currentAlbumId != null -> {
-                        currentAlbumId = contents.albums.firstOrNull { it.id == currentAlbumId }?.parentId
+                        val visibleIds = visibleAlbumIds()
+                        currentAlbumId = contents.albums.firstOrNull { it.id == currentAlbumId }
+                            ?.let { groupParentId(it, visibleIds) }
                         renderContents()
                     }
                     showAllMedia -> {
@@ -234,12 +271,6 @@ class VaultActivity : SimpleActivity() {
                     R.id.vault_sort -> showSortingDialog()
                     R.id.vault_filter -> showFilterDialog()
                     R.id.vault_group -> showGroupingDialog()
-                    R.id.vault_group_subfolders -> {
-                        val next = !isGroupingDirectSubfolders()
-                        setGroupingDirectSubfolders(next)
-                        item.isChecked = next
-                        renderContents()
-                    }
                     R.id.vault_change_view_type -> showViewTypeDialog()
                     R.id.vault_column_count -> cycleColumnCount()
                     R.id.vault_change_pin -> startChangePin()
@@ -256,21 +287,17 @@ class VaultActivity : SimpleActivity() {
     }
 
     private fun updateMenuState() {
-        val isRoot = currentAlbumId == null && !showAllMedia
+        val showingAlbums = isShowingAlbums()
         binding.vaultMenu.requireToolbar().menu.apply {
             findItem(R.id.vault_show_all)?.apply {
-                isVisible = currentAlbumId == null
+                isVisible = showAllMedia || showingAlbums
                 title = getString(if (showAllMedia) R.string.folder_view else R.string.show_all)
                 setIcon(if (showAllMedia) R.drawable.ic_folders_vector else R.drawable.ic_files_vector)
             }
-            findItem(R.id.vault_group)?.isVisible = !isRoot
-            findItem(R.id.vault_group_subfolders)?.apply {
-                isVisible = isRoot
-                isChecked = isGroupingDirectSubfolders()
-            }
+            findItem(R.id.vault_group)?.isVisible = !showingAlbums
             val viewType = config.getFolderViewType(currentPrefKey())
             findItem(R.id.vault_column_count)?.isVisible = viewType == VIEW_TYPE_GRID
-            findItem(R.id.vault_toggle_filename)?.isVisible = !isRoot && viewType == VIEW_TYPE_GRID
+            findItem(R.id.vault_toggle_filename)?.isVisible = !showingAlbums && viewType == VIEW_TYPE_GRID
             findItem(R.id.vault_enable_biometric)?.isVisible = VaultBiometrics.isAvailable(this@VaultActivity)
         }
         updateMenuItemColors(binding.vaultMenu.requireToolbar().menu)
@@ -601,12 +628,16 @@ class VaultActivity : SimpleActivity() {
             return
         }
 
+        // leave an album that has nothing left to show
+        if (currentAlbumId !in visibleAlbumIds()) {
+            currentAlbumId = null
+        }
+
         updateMenuState()
         val filter = config.filterMedia
         val query = searchQuery.trim().lowercase()
-        val isRoot = currentAlbumId == null && !showAllMedia
 
-        if (isRoot) {
+        if (isShowingAlbums()) {
             renderAlbums(filter, query)
         } else {
             renderMedia(filter, query)
@@ -615,27 +646,25 @@ class VaultActivity : SimpleActivity() {
 
     private fun renderAlbums(filter: Int, query: String) {
         val groupSubfolders = isGroupingDirectSubfolders()
-        val albumById = contents.albums.associateBy { it.id }
         val itemsByAlbum = contents.items.groupBy { it.albumId }
-        val childrenByParent = contents.albums.groupBy { it.parentId }
+        val visibleIds = visibleAlbumIds()
+
+        fun ownItems(albumId: String?) = itemsByAlbum[albumId].orEmpty().filter { it.type and filter != 0 }
 
         fun subtreeItems(albumId: String): List<VaultItem> {
-            val direct = itemsByAlbum[albumId].orEmpty()
-            val nested = childrenByParent[albumId].orEmpty().flatMap { subtreeItems(it.id) }
-            return direct + nested
+            return ownItems(albumId) + albumsListedIn(albumId, visibleIds).flatMap { subtreeItems(it.id) }
         }
 
-        val visibleAlbums = contents.albums.filter { album ->
-            (!groupSubfolders || album.parentId == null || album.parentId !in albumById) &&
-                (query.isEmpty() || album.name.lowercase().contains(query))
-        }
+        val visibleAlbums = albumsListedIn(currentAlbumId, visibleIds)
+            .filter { query.isEmpty() || it.name.lowercase().contains(query) }
 
         val thumbnails = HashMap<String, VaultImageRef>()
         val directories = ArrayList<Directory>()
         for (album in visibleAlbums) {
-            val albumItems = if (groupSubfolders) subtreeItems(album.id) else itemsByAlbum[album.id].orEmpty()
-            val filteredItems = albumItems.filter { it.type and filter != 0 }
-            val cover = filteredItems.maxByOrNull { it.modified }
+            val own = ownItems(album.id)
+            val subtree = subtreeItems(album.id)
+            val shownItems = own.ifEmpty { subtree }
+            val cover = shownItems.maxByOrNull { it.modified }
             val dirPath = "$VAULT_PATH_PREFIX${album.id}"
             val coverKey = cover?.let { "$VAULT_PATH_PREFIX${it.id}" } ?: ""
             if (cover != null) {
@@ -647,19 +676,21 @@ class VaultActivity : SimpleActivity() {
                     path = dirPath,
                     tmb = coverKey,
                     name = album.name,
-                    mediaCnt = filteredItems.size,
-                    modified = filteredItems.maxOfOrNull { it.modified } ?: 0L,
-                    taken = filteredItems.maxOfOrNull { it.taken } ?: 0L,
-                    size = filteredItems.sumOf { it.size },
+                    mediaCnt = own.size,
+                    modified = shownItems.maxOfOrNull { it.modified } ?: 0L,
+                    taken = shownItems.maxOfOrNull { it.taken } ?: 0L,
+                    size = shownItems.sumOf { it.size },
                     location = LOCATION_INTERNAL,
-                    types = filteredItems.fold(0) { acc, item -> acc or item.type },
-                    sortValue = album.name
+                    types = shownItems.fold(0) { acc, item -> acc or item.type },
+                    sortValue = album.name,
+                    subfoldersCount = subtree.distinctBy { it.albumId }.size,
+                    subfoldersMediaCount = subtree.size
                 )
             )
         }
 
-        val looseItems = itemsByAlbum[null].orEmpty()
-            .filter { it.type and filter != 0 && (query.isEmpty() || it.name.lowercase().contains(query)) }
+        val looseItems = ownItems(currentAlbumId)
+            .filter { query.isEmpty() || it.name.lowercase().contains(query) }
         val sortedLoose = sortItems(looseItems, VAULT_ROOT_PREF_KEY)
         val looseMedia = ArrayList<Medium>()
         for (item in sortedLoose) {
@@ -711,12 +742,7 @@ class VaultActivity : SimpleActivity() {
         val sourceItems = if (showAllMedia) {
             contents.items
         } else {
-            val childIds = if (isGroupingDirectSubfolders() && albumId != null) {
-                contents.albums.subtreesOf(setOf(albumId)).keys
-            } else {
-                setOfNotNull(albumId)
-            }
-            contents.items.filter { it.albumId in childIds }
+            contents.items.filter { it.albumId == albumId }
         }
 
         val filtered = sourceItems.filter { item ->
@@ -844,8 +870,8 @@ class VaultActivity : SimpleActivity() {
     }
 
     private fun showSortingDialog() {
-        val isRoot = currentAlbumId == null && !showAllMedia
-        ChangeSortingDialog(this, isDirectorySorting = isRoot, showFolderCheckbox = false, path = currentPrefKey()) {
+        val isDirectorySorting = isShowingAlbums()
+        ChangeSortingDialog(this, isDirectorySorting, showFolderCheckbox = false, path = currentPrefKey()) {
             renderContents()
         }
     }
@@ -863,7 +889,14 @@ class VaultActivity : SimpleActivity() {
     }
 
     private fun showViewTypeDialog() {
-        ChangeViewTypeDialog(this, fromFoldersView = currentAlbumId == null && !showAllMedia, path = currentPrefKey()) {
+        ChangeViewTypeDialog(
+            activity = this,
+            fromFoldersView = isShowingAlbums(),
+            path = currentPrefKey(),
+            allowIncludeSubfolders = false,
+            customGroupDirectSubfolders = if (currentAlbumId == null) isGroupingDirectSubfolders() else null,
+            onCustomGroupDirectSubfolders = { setGroupingDirectSubfolders(it) }
+        ) {
             renderContents()
         }
     }
@@ -874,8 +907,7 @@ class VaultActivity : SimpleActivity() {
     }
 
     private fun cycleColumnCount() {
-        val isRoot = currentAlbumId == null && !showAllMedia
-        if (isRoot) {
+        if (isShowingAlbums()) {
             val next = if (config.dirColumnCnt >= 5) 2 else config.dirColumnCnt + 1
             config.dirColumnCnt = next
         } else {
