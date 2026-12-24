@@ -100,7 +100,7 @@ class VaultActivity : SimpleActivity() {
     private fun currentPrefKey(): String {
         return when {
             showAllMedia -> SHOW_ALL
-            isShowingAlbums() -> VAULT_ROOT_PREF_KEY
+            isShowingAlbums() || currentAlbumId == null -> VAULT_ROOT_PREF_KEY
             else -> "$VAULT_PATH_PREFIX$currentAlbumId"
         }
     }
@@ -138,7 +138,7 @@ class VaultActivity : SimpleActivity() {
         if (showAllMedia) {
             return false
         }
-        return currentAlbumId == null || albumsListedIn(currentAlbumId, visibleAlbumIds()).isNotEmpty()
+        return albumsListedIn(currentAlbumId, visibleAlbumIds()).isNotEmpty()
     }
 
     // same settings as the gallery: albums are a folders view, everything else lists files
