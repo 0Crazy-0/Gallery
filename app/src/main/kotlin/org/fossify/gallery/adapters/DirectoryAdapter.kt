@@ -251,6 +251,9 @@ class DirectoryAdapter(
 
     override fun prepareActionMode(menu: Menu) {
         if (isVaultMode) {
+            val hasDirs = getSelectedItems().isNotEmpty()
+            val hasMedia = getSelectedMediaItems().isNotEmpty()
+            menu.findItem(R.id.cab_share)?.isVisible = !hasDirs && hasMedia
             return
         }
         val selectedDirs = getSelectedItems()

@@ -1,5 +1,6 @@
 package org.fossify.gallery.activities
 
+import android.content.ClipData
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.OnBackPressedCallback
@@ -61,6 +62,7 @@ import org.fossify.gallery.vault.VaultItem
 import org.fossify.gallery.vault.VaultScreenTransition
 import org.fossify.gallery.vault.VaultSelection
 import org.fossify.gallery.vault.VaultSessionGuard
+import org.fossify.gallery.vault.VaultShares
 import org.fossify.gallery.vault.VaultTransferHelper
 import org.fossify.gallery.vault.VaultUnlockResult
 import java.io.File
@@ -906,6 +908,7 @@ class VaultActivity : SimpleActivity() {
         val count = albumIds.size + itemIds.size
         when (actionId) {
             R.id.cab_vault_retrieve -> startRetrieve(selection)
+            R.id.cab_share -> shareItems(itemIds)
             R.id.cab_delete -> {
                 VaultDialogs.showDeleteConfirmationDialog(this, count) {
                     ensureBackgroundThread {
@@ -926,6 +929,47 @@ class VaultActivity : SimpleActivity() {
                 VaultDialogs.showItemPropertiesDialog(this, item)
             }
         }
+    }
+
+    private fun shareItems(itemIds: Set<String>) {
+        val selectedItems = contents.items.filter { it.id in itemIds }
+        if (selectedItems.isEmpty()) {
+            return
+        }
+
+        val uris = selectedItems.mapNotNull { item ->
+            VaultShares.create(this, item)?.let { item to it }
+        }
+        if (uris.isEmpty()) {
+            toast(org.fossify.commons.R.string.unknown_error_occurred)
+            return
+        }
+
+        val send = if (uris.size == 1) {
+            val (item, uri) = uris.first()
+            Intent(Intent.ACTION_SEND).apply {
+                type = contentResolver.getType(uri) ?: "*/*"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                clipData = ClipData.newRawUri(item.name, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+        } else {
+            val mimeTypes = uris.mapNotNull { contentResolver.getType(it.second) }.toSet()
+            val mimeType = if (mimeTypes.size == 1) mimeTypes.first() else "*/*"
+            val clipData = ClipData.newRawUri(uris.first().first.name, uris.first().second).apply {
+                for (i in 1 until uris.size) {
+                    addItem(ClipData.Item(uris[i].second))
+                }
+            }
+            Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                type = mimeType
+                putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris.map { it.second }))
+                this.clipData = clipData
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+        }
+        // the vault locks as soon as another app covers it, each share keeps its own access to the file
+        startActivity(Intent.createChooser(send, null))
     }
 
     private fun startRetrieve(selection: VaultSelection) {

@@ -195,6 +195,7 @@ class MediaAdapter(
 
     override fun prepareActionMode(menu: Menu) {
         if (isVaultMode) {
+            menu.findItem(R.id.cab_share)?.isVisible = getSelectedItems().isNotEmpty()
             return
         }
         val selectedItems = getSelectedItems()
