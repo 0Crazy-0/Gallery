@@ -629,6 +629,45 @@ class VaultActivity : SimpleActivity() {
                 contents = loaded
                 renderContents()
                 onLoaded()
+                fillVideoDurations()
+            }
+        }
+    }
+
+    private fun fillVideoDurations() {
+        ensureBackgroundThread {
+            vault.engine.fillVideoDurations { itemId, seconds ->
+                runOnUiThread { showVideoDuration(itemId, seconds) }
+            }
+        }
+    }
+
+    // updates only that thumbnail, rendering everything again would lose the scroll position and the selection
+    private fun showVideoDuration(itemId: String, seconds: Int) {
+        if (!showingVaultContent) {
+            return
+        }
+
+        val items = contents.items.map { if (it.id == itemId) it.copy(videoDuration = seconds) else it }
+        contents = VaultContents(contents.albums, items)
+
+        val path = "$VAULT_PATH_PREFIX$itemId"
+        when (val adapter = binding.vaultGrid.adapter) {
+            is MediaAdapter -> {
+                val position = adapter.media.indexOfFirst { (it as? Medium)?.path == path }
+                if (position != -1) {
+                    (adapter.media[position] as Medium).videoDuration = seconds
+                    adapter.notifyItemChanged(position)
+                }
+            }
+
+            // videos that are not in an album are listed next to the albums
+            is DirectoryAdapter -> {
+                val index = adapter.spaceMedia.indexOfFirst { it.path == path }
+                if (index != -1) {
+                    adapter.spaceMedia[index].videoDuration = seconds
+                    adapter.notifyItemChanged(adapter.dirs.size + index)
+                }
             }
         }
     }
@@ -1017,7 +1056,7 @@ class VaultActivity : SimpleActivity() {
             taken = taken,
             size = size,
             type = type,
-            videoDuration = 0,
+            videoDuration = videoDuration,
             isFavorite = false,
             deletedTS = 0L,
             mediaStoreId = 0L

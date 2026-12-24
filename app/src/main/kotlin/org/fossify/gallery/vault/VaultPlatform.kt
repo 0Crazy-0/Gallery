@@ -1,6 +1,7 @@
 package org.fossify.gallery.vault
 
 import java.io.File
+import java.nio.channels.SeekableByteChannel
 
 /** What the engine needs from the system and from the rest of the app. */
 internal interface VaultPlatform {
@@ -14,6 +15,12 @@ internal interface VaultPlatform {
 
     /** When the photo or video was taken, or 0 if unknown. */
     fun dateTaken(file: File): Long
+
+    /** Duration of a video in seconds, or 0 if unknown. */
+    fun videoDuration(file: File): Int
+
+    /** Same, for a video that is only available through [content], which is left open. */
+    fun videoDuration(content: SeekableByteChannel): Int
 
     /** A small preview, or null if none can be made. Nothing of it may be cached in plain form. */
     fun createThumbnail(file: File): ByteArray?

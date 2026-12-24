@@ -14,10 +14,9 @@ internal class VaultCatalog(private val index: VaultIndex, masterKey: ByteArray)
     // apart from the key of the files, which Tink derives from the master key on its own
     private val key = VaultCrypto.hkdf(masterKey, "gallery.vault.v1".toByteArray(), "metadata".toByteArray())
 
-    fun items(): List<VaultItem> = index.items().map { row ->
-        val state = VaultItemState.entries.firstOrNull { it.code == row.state } ?: throw corrupted()
-        read("item:${row.id}", row.metadata) { readItem(row.id, state) }
-    }
+    fun items(): List<VaultItem> = index.items().map(::decrypt)
+
+    fun item(id: String): VaultItem? = index.item(id)?.let(::decrypt)
 
     fun albums(): List<VaultAlbum> = index.albums().map { row ->
         read("album:${row.id}", row.metadata) { readAlbum(row.id) }
@@ -46,6 +45,11 @@ internal class VaultCatalog(private val index: VaultIndex, masterKey: ByteArray)
     }
 
     override fun close() = key.fill(0)
+
+    private fun decrypt(row: VaultItemRow): VaultItem {
+        val state = VaultItemState.entries.firstOrNull { it.code == row.state } ?: throw corrupted()
+        return read("item:${row.id}", row.metadata) { readItem(row.id, state) }
+    }
 
     private fun write(context: String, block: DataOutputStream.() -> Unit): ByteArray {
         val bytes = ByteArrayOutputStream()
@@ -87,6 +91,7 @@ private fun DataOutputStream.writeItem(item: VaultItem) {
     writeUTF(item.sha256)
     writeUTF(item.restoreTemporaryPath)
     writeUTF(item.restoreTargetPath)
+    writeInt(item.videoDuration)
 }
 
 private fun DataInputStream.readItem(id: String, state: VaultItemState) = VaultItem(
@@ -101,7 +106,9 @@ private fun DataInputStream.readItem(id: String, state: VaultItemState) = VaultI
     state = state,
     sha256 = readUTF(),
     restoreTemporaryPath = readUTF(),
-    restoreTargetPath = readUTF()
+    restoreTargetPath = readUTF(),
+    // items saved before the duration was stored end right here
+    videoDuration = if (available() > 0) readInt() else 0
 )
 
 private fun DataOutputStream.writeAlbum(album: VaultAlbum) {

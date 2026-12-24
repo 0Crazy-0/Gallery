@@ -1,6 +1,8 @@
 package org.fossify.gallery.vault
 
+import org.fossify.gallery.helpers.TYPE_VIDEOS
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Everything that changes or reads the content of an open vault, one operation at a time. All of its functions do slow
@@ -19,9 +21,32 @@ internal class VaultEngine(
 ) {
     private val lock = Any()
 
+    // videos whose duration could not be read, so that they are not decrypted over and over
+    private val unreadableVideos = ConcurrentHashMap.newKeySet<String>()
+
     fun contents(): VaultContents? = withVault { operation ->
         val items = operation.catalog.items().filter { it.state == VaultItemState.STORED }
         VaultContents(operation.catalog.albums(), items)
+    }
+
+    /**
+     * Reads and stores the missing durations of videos, such as those moved in before durations were stored.
+     * [onRead] gets each one as it is found. Other operations can run in between videos.
+     */
+    fun fillVideoDurations(onRead: (itemId: String, seconds: Int) -> Unit) {
+        val missing = contents()?.items.orEmpty().filter { it.type == TYPE_VIDEOS && it.videoDuration == 0 }
+        for (video in missing) {
+            if (video.id in unreadableVideos) {
+                continue
+            }
+
+            val seconds = withVault { VaultEditor(it, directory).fillVideoDuration(video.id) } ?: break
+            if (seconds == 0) {
+                unreadableVideos.add(video.id)
+            } else {
+                onRead(video.id, seconds)
+            }
+        }
     }
 
     fun import(plan: VaultImportPlan, listener: VaultTransferListener = silent()): VaultTransferReport? {

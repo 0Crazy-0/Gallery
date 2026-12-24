@@ -1,5 +1,6 @@
 package org.fossify.gallery.vault
 
+import org.fossify.gallery.helpers.TYPE_VIDEOS
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -70,7 +71,8 @@ internal class VaultImporter(private val operation: VaultOperation, private val 
             size = source.length(),
             modified = source.lastModified(),
             taken = operation.platform.dateTaken(source),
-            state = VaultItemState.PENDING
+            state = VaultItemState.PENDING,
+            videoDuration = if (planned.type == TYPE_VIDEOS) operation.platform.videoDuration(source) else 0
         )
         operation.catalog.save(item)
         operation.checkpoint(VaultStep.IMPORT_JOURNALED)

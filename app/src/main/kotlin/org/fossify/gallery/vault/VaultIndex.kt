@@ -20,6 +20,9 @@ internal interface VaultIndex {
     @Query("SELECT * FROM items")
     fun items(): List<VaultItemRow>
 
+    @Query("SELECT * FROM items WHERE id = :id")
+    fun item(id: String): VaultItemRow?
+
     @Query("SELECT * FROM albums")
     fun albums(): List<VaultAlbumRow>
 

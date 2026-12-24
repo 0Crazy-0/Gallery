@@ -4,12 +4,15 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.media.MediaDataSource
+import android.media.MediaMetadataRetriever
 import android.media.MediaScannerConnection
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import com.bumptech.glide.Glide
 import com.bumptech.glide.load.engine.DiskCacheStrategy
+import org.fossify.commons.extensions.getDuration
 import org.fossify.commons.extensions.isGif
 import org.fossify.commons.extensions.isImageFast
 import org.fossify.commons.extensions.isRawFast
@@ -22,9 +25,13 @@ import org.fossify.gallery.helpers.TYPE_SVGS
 import org.fossify.gallery.helpers.TYPE_VIDEOS
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.channels.SeekableByteChannel
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
+import kotlin.math.roundToInt
 
 private const val THUMBNAIL_SIZE_PX = 512
 private const val THUMBNAIL_QUALITY = 85
@@ -75,6 +82,25 @@ internal class AndroidVaultPlatform(private val context: Context) : VaultPlatfor
         }
     }
 
+    override fun videoDuration(file: File): Int = context.getDuration(file.absolutePath) ?: 0
+
+    override fun videoDuration(content: SeekableByteChannel): Int {
+        // reads through the decrypting channel, so no plain copy of the video is ever written
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(ChannelDataSource(content))
+            val millis = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            (millis / 1000.0).roundToInt()
+        } catch (ignored: IOException) {
+            0
+        } catch (ignored: RuntimeException) {
+            // what the retriever throws for content it cannot parse
+            0
+        } finally {
+            retriever.release()
+        }
+    }
+
     override fun createThumbnail(file: File): ByteArray? {
         // caching either on disk or in memory would keep a plain copy around
         val target = Glide.with(context)
@@ -116,4 +142,20 @@ internal class AndroidVaultPlatform(private val context: Context) : VaultPlatfor
 
     // scanning a path that no longer exists drops its entry
     private fun scan(path: String) = MediaScannerConnection.scanFile(context, arrayOf(path), null, null)
+}
+
+private class ChannelDataSource(private val channel: SeekableByteChannel) : MediaDataSource() {
+    override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
+        if (position >= channel.size()) {
+            return -1
+        }
+
+        channel.position(position)
+        return channel.read(ByteBuffer.wrap(buffer, offset, size))
+    }
+
+    override fun getSize(): Long = channel.size()
+
+    // the channel belongs to whoever opened it
+    override fun close() = Unit
 }

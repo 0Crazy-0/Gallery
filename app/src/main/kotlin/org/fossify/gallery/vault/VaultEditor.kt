@@ -86,6 +86,27 @@ internal class VaultEditor(private val operation: VaultOperation, private val va
         return VaultRenameResult.Renamed(renamed)
     }
 
+    /** Reads the duration of a video from its encrypted copy and stores it. Returns 0 if there is none to show. */
+    fun fillVideoDuration(itemId: String): Int {
+        // it may have been deleted or filled in the meantime
+        val item = operation.catalog.item(itemId)?.takeIf { it.state == VaultItemState.STORED } ?: return 0
+        if (item.videoDuration > 0) {
+            return item.videoDuration
+        }
+
+        val seconds = try {
+            operation.blobs.openSeekableBlob(itemId).use { operation.platform.videoDuration(it) }
+        } catch (ignored: IOException) {
+            0
+        }
+
+        if (seconds > 0) {
+            operation.catalog.save(item.copy(videoDuration = seconds))
+        }
+
+        return seconds
+    }
+
     private fun write(item: VaultItem, edit: VaultEdit): VaultItem? {
         val blobs = operation.blobs
         val sha256 = blobs.encrypt(item.id, edit.content)

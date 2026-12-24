@@ -33,7 +33,9 @@ internal data class VaultItem(
     val state: VaultItemState,
     val sha256: String = "",
     val restoreTemporaryPath: String = "",
-    val restoreTargetPath: String = ""
+    val restoreTargetPath: String = "",
+    /** In seconds. 0 for anything that is not a video, or if unknown. */
+    val videoDuration: Int = 0
 )
 
 internal class VaultContents(val albums: List<VaultAlbum>, val items: List<VaultItem>)
