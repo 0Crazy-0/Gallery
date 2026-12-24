@@ -76,6 +76,7 @@ class VaultActivity : SimpleActivity() {
         const val EXTRA_IMPORT_FILES = "vault_import_files"
         private const val VAULT_ROOT_PREF_KEY = "vault/"
         private const val VAULT_GROUP_SUBFOLDERS_KEY = "vault_group_direct_subfolders"
+        private const val VAULT_SHOW_ALL_KEY = "vault_show_all"
         private const val VAULT_PATH_PREFIX = "vault/"
     }
 
@@ -153,6 +154,14 @@ class VaultActivity : SimpleActivity() {
         getSharedPreferences("Prefs", MODE_PRIVATE).edit { putBoolean(VAULT_GROUP_SUBFOLDERS_KEY, enabled) }
     }
 
+    private fun isVaultShowAllEnabled(): Boolean {
+        return getSharedPreferences("Prefs", MODE_PRIVATE).getBoolean(VAULT_SHOW_ALL_KEY, false)
+    }
+
+    private fun setVaultShowAllEnabled(enabled: Boolean) {
+        getSharedPreferences("Prefs", MODE_PRIVATE).edit { putBoolean(VAULT_SHOW_ALL_KEY, enabled) }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         vault = Vault.getInstance(this)
@@ -170,6 +179,7 @@ class VaultActivity : SimpleActivity() {
 
         pendingImportFolders = intent.getStringArrayListExtra(EXTRA_IMPORT_FOLDERS)
         pendingImportFiles = intent.getStringArrayListExtra(EXTRA_IMPORT_FILES)
+        showAllMedia = isVaultShowAllEnabled()
 
         setupMenu()
         setupLockScreen()
@@ -191,9 +201,6 @@ class VaultActivity : SimpleActivity() {
                         val visibleIds = visibleAlbumIds()
                         currentAlbumId = contents.albums.firstOrNull { it.id == currentAlbumId }
                             ?.let { groupParentId(it, visibleIds) }
-                    }
-                    showAllMedia -> navigate(isClosing = true) {
-                        showAllMedia = false
                     }
                     else -> {
                         isEnabled = false
@@ -274,6 +281,7 @@ class VaultActivity : SimpleActivity() {
                 when (item.itemId) {
                     R.id.vault_show_all -> navigate(isClosing = false) {
                         showAllMedia = !showAllMedia
+                        setVaultShowAllEnabled(showAllMedia)
                         if (showAllMedia) {
                             currentAlbumId = null
                         }
