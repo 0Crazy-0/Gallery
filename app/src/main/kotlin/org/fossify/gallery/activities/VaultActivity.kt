@@ -311,7 +311,8 @@ class VaultActivity : SimpleActivity() {
 
         val hintText = when {
             showAllMedia -> getString(org.fossify.commons.R.string.search_files)
-            currentAlbumId != null -> contents.albums.firstOrNull { it.id == currentAlbumId }?.name
+            currentAlbumId != null -> contents.albums.firstOrNull { it.id == currentAlbumId }
+                ?.let { getString(org.fossify.commons.R.string.search_in_placeholder, it.name) }
                 ?: getString(org.fossify.commons.R.string.search_files)
             else -> getString(R.string.vault)
         }
