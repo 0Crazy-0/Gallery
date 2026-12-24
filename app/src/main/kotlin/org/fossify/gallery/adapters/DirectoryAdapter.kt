@@ -1443,6 +1443,7 @@ class DirectoryAdapter(
                             target = dirThumbnail,
                             cropThumbnails = cropThumbnails,
                             roundCorners = roundedCorners,
+                            animateGifs = animateGifs,
                             onError = {
                                 dirThumbnail.scaleType = ImageView.ScaleType.CENTER
                                 dirThumbnail.setImageDrawable(AppCompatResources.getDrawable(activity, R.drawable.ic_vector_warning_colored))
@@ -1653,6 +1654,7 @@ class DirectoryAdapter(
                         target = mediumThumbnail,
                         cropThumbnails = cropThumbnails,
                         roundCorners = roundedCorners,
+                        animateGifs = animateGifs,
                         onError = {
                             mediumThumbnail.scaleType = ImageView.ScaleType.CENTER
                             mediumThumbnail.setImageDrawable(AppCompatResources.getDrawable(activity, R.drawable.ic_vector_warning_colored))

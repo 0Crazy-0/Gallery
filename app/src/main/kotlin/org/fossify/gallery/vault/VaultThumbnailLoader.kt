@@ -16,6 +16,7 @@ import com.bumptech.glide.request.RequestOptions
 import com.bumptech.glide.request.target.Target
 import org.fossify.gallery.R
 import org.fossify.gallery.helpers.ROUNDED_CORNERS_BIG
+import org.fossify.gallery.helpers.ROUNDED_CORNERS_NONE
 import org.fossify.gallery.helpers.ROUNDED_CORNERS_SMALL
 
 /** Loads encrypted vault thumbnails via Glide with disk caching strictly disabled. */
@@ -27,6 +28,7 @@ internal object VaultThumbnailLoader {
         target: ImageView,
         cropThumbnails: Boolean,
         roundCorners: Int,
+        animateGifs: Boolean,
         onError: (() -> Unit)? = null
     ) {
         val scaleTransform = if (cropThumbnails) CenterCrop() else FitCenter()
@@ -35,6 +37,11 @@ internal object VaultThumbnailLoader {
             ROUNDED_CORNERS_BIG -> context.resources.getDimensionPixelSize(org.fossify.commons.R.dimen.rounded_corner_radius_big)
             else -> 0
         }
+
+        // as outside of the vault, only thumbnails without rounded corners are animated
+        val animate = animateGifs && ref.isGif && roundCorners == ROUNDED_CORNERS_NONE
+        // the stored thumbnail is a still picture, the animation is only in the file itself
+        val model = if (animate) ref.copy(isThumbnail = false) else ref
 
         val options = RequestOptions()
             .diskCacheStrategy(DiskCacheStrategy.NONE)
@@ -47,9 +54,13 @@ internal object VaultThumbnailLoader {
                     base.transform(scaleTransform)
                 }
             }
+            .let { base ->
+                // without asking for a Drawable, Glide picks a still bitmap decoder for GIFs too
+                if (animate) base.decode(Drawable::class.java) else base
+            }
 
         Glide.with(context)
-            .load(ref)
+            .load(model)
             .apply(options)
             .listener(object : RequestListener<Drawable> {
                 override fun onLoadFailed(

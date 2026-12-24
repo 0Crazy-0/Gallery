@@ -50,6 +50,7 @@ import org.fossify.gallery.helpers.LOW_TILE_DPI
 import org.fossify.gallery.helpers.MAX_ZOOM_EQUALITY_TOLERANCE
 import org.fossify.gallery.helpers.NORMAL_TILE_DPI
 import org.fossify.gallery.helpers.PicassoRegionDecoder
+import org.fossify.gallery.helpers.TYPE_GIFS
 import org.fossify.gallery.helpers.TYPE_IMAGES
 import org.fossify.gallery.helpers.TYPE_RAWS
 import org.fossify.gallery.helpers.TYPE_SVGS
@@ -163,6 +164,10 @@ internal class VaultPhotoPage(
             .run {
                 if (rotationDegrees != 0) transform(Rotate(rotationDegrees)) else this
             }
+            .run {
+                // without asking for a Drawable, Glide picks a still bitmap decoder and the GIF does not move
+                if (item.type == TYPE_GIFS) decode(Drawable::class.java) else this
+            }
 
         Glide.with(activity)
             .load(ref)
@@ -184,7 +189,8 @@ internal class VaultPhotoPage(
                     isFirstResource: Boolean
                 ): Boolean {
                     applyColorMode(resource)
-                    binding.gesturesView.controller.settings.isZoomEnabled =
+                    // GIFs and RAWs never get the zoom view on top, so they are zoomed right here
+                    binding.gesturesView.controller.settings.isZoomEnabled = item.type == TYPE_GIFS ||
                         item.type == TYPE_RAWS || rotationDegrees != 0 || !config.allowZoomingImages
                     scheduleZoomView()
                     return false

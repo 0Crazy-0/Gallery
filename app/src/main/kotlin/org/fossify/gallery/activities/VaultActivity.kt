@@ -744,7 +744,7 @@ class VaultActivity : SimpleActivity() {
             val dirPath = "$VAULT_PATH_PREFIX${album.id}"
             val coverKey = cover?.let { "$VAULT_PATH_PREFIX${it.id}" } ?: ""
             if (cover != null) {
-                thumbnails[coverKey] = VaultImageRef(cover.id, isThumbnail = true, modified = cover.modified)
+                thumbnails[coverKey] = cover.toThumbnailRef()
             }
             directories.add(
                 Directory(
@@ -772,7 +772,7 @@ class VaultActivity : SimpleActivity() {
         val looseMedia = ArrayList<Medium>()
         for (item in sortedLoose) {
             val itemPath = "$VAULT_PATH_PREFIX${item.id}"
-            thumbnails[itemPath] = VaultImageRef(item.id, isThumbnail = true, modified = item.modified)
+            thumbnails[itemPath] = item.toThumbnailRef()
             looseMedia.add(item.toMedium(itemPath))
         }
 
@@ -832,7 +832,7 @@ class VaultActivity : SimpleActivity() {
         val media = ArrayList<Medium>(sorted.size)
         for (item in sorted) {
             val path = "$VAULT_PATH_PREFIX${item.id}"
-            thumbnails[path] = VaultImageRef(item.id, isThumbnail = true, modified = item.modified)
+            thumbnails[path] = item.toThumbnailRef()
             val medium = item.toMedium(path)
             // group by folder shows the folder the item came from, as outside of the vault
             medium.parentPath = albumById[item.albumId]?.sourcePath ?: item.sourcePath.getParentPath()
@@ -882,6 +882,13 @@ class VaultActivity : SimpleActivity() {
         }
         binding.vaultGrid.adapter = adapter
     }
+
+    private fun VaultItem.toThumbnailRef() = VaultImageRef(
+        id = id,
+        isThumbnail = true,
+        modified = modified,
+        isGif = type == TYPE_GIFS
+    )
 
     private fun openViewer(itemId: String, orderedIds: List<String>) {
         reloadOnResume = true

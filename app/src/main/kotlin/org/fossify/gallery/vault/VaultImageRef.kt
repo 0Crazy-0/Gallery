@@ -4,5 +4,6 @@ package org.fossify.gallery.vault
 data class VaultImageRef(
     val id: String,
     val isThumbnail: Boolean,
-    val modified: Long = 0L
+    val modified: Long = 0L,
+    val isGif: Boolean = false
 )

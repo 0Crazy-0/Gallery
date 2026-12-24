@@ -873,6 +873,7 @@ class MediaAdapter(
                         target = mediumThumbnail,
                         cropThumbnails = cropThumbnails,
                         roundCorners = roundedCorners,
+                        animateGifs = animateGifs,
                         onError = {
                             mediumThumbnail.scaleType = ImageView.ScaleType.CENTER
                             mediumThumbnail.setImageDrawable(AppCompatResources.getDrawable(activity, R.drawable.ic_vector_warning_colored))
