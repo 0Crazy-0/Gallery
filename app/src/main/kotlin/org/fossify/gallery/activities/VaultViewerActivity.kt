@@ -1,5 +1,6 @@
 package org.fossify.gallery.activities
 
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -86,7 +87,8 @@ class VaultViewerActivity : BaseViewerActivity() {
     private val orderedIds = ArrayList<String>()
     private val pages = HashSet<VaultViewerPage>()
     private var activePage: VaultViewerPage? = null
-    private var isFullScreen = false
+    var isFullScreen = false
+        private set
     private var isOrientationLocked = false
     private var originalBrightness: Float? = null
     private var editedId: String? = null
@@ -195,6 +197,7 @@ class VaultViewerActivity : BaseViewerActivity() {
 
         isFullScreen = !isFullScreen
         if (isFullScreen) hideSystemUI() else showSystemUI()
+        pages.forEach { it.onFullScreenChanged(isFullScreen) }
 
         val alpha = if (isFullScreen) 0f else 1f
         binding.topShadow.animate().alpha(alpha).start()
@@ -264,7 +267,7 @@ class VaultViewerActivity : BaseViewerActivity() {
         binding.mediumViewerToolbar.title = item.name
 
         val actions = if (config.bottomActions) config.visibleBottomActions else 0
-        val canEdit = item.type != TYPE_VIDEOS && item.type != TYPE_SVGS
+        val canEdit = item.type != TYPE_SVGS
         val canRotate = item.type == TYPE_IMAGES
 
         binding.bottomActions.apply {
@@ -367,11 +370,37 @@ class VaultViewerActivity : BaseViewerActivity() {
     }
 
     private fun openVaultEditor(item: VaultItem) {
+        if (item.type == TYPE_VIDEOS) {
+            editVideoItem(item)
+            return
+        }
         editedId = item.id
         sessionGuard.suppressNextLock()
         editLauncher.launch(
             Intent(this, VaultEditActivity::class.java).setData(vaultContentUri(this, item.id, item.name))
         )
+    }
+
+    private fun editVideoItem(item: VaultItem) {
+        val uri = VaultShares.create(this, item)
+        if (uri == null) {
+            toast(org.fossify.commons.R.string.unknown_error_occurred)
+            return
+        }
+
+        val editIntent = Intent(Intent.ACTION_EDIT).apply {
+            setDataAndType(uri, contentResolver.getType(uri) ?: "video/*")
+            clipData = ClipData.newRawUri(item.name, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        // the vault locks as soon as another app covers it, the shared URI keeps its own read access
+        isSharing = true
+        try {
+            startActivity(Intent.createChooser(editIntent, getString(R.string.edit)))
+        } catch (ignored: ActivityNotFoundException) {
+            isSharing = false
+            toast(org.fossify.commons.R.string.no_app_found)
+        }
     }
 
     private fun loadItems(targetId: String?) {

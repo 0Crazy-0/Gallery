@@ -13,5 +13,6 @@ internal interface VaultViewerPage {
 
     fun rotate(degrees: Int) = Unit
     fun onConfigurationChanged() = Unit
+    fun onFullScreenChanged(isFullScreen: Boolean) = Unit
     fun release()
 }

@@ -1,13 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
-
-    <TextureView
-        android:id="@+id/vault_video_surface"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:layout_gravity="center" />
+    android:layout_height="match_parent"
+    android:layoutDirection="ltr">
 
     <ImageView
         android:id="@+id/vault_video_preview"
@@ -16,12 +11,34 @@
         android:contentDescription="@null"
         android:scaleType="fitCenter" />
 
+    <TextureView
+        android:id="@+id/vault_video_surface"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_centerInParent="true" />
+
     <ImageView
         android:id="@+id/vault_video_play_button"
         android:layout_width="@dimen/play_outline_size_big"
         android:layout_height="@dimen/play_outline_size_big"
-        android:layout_gravity="center"
+        android:layout_centerInParent="true"
         android:contentDescription="@null"
         android:padding="20dp"
         android:src="@drawable/ic_play_outline_vector" />
-</FrameLayout>
+
+    <Space
+        android:id="@+id/bottom_actions_dummy"
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/bottom_actions_height"
+        android:layout_alignParentBottom="true"
+        android:paddingTop="@dimen/normal_margin" />
+
+    <include
+        android:id="@+id/bottom_video_time_holder"
+        layout="@layout/bottom_video_time_holder"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_alignWithParentIfMissing="true"
+        android:layout_above="@id/bottom_actions_dummy" />
+
+</RelativeLayout>
