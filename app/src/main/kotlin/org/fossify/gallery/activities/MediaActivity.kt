@@ -42,7 +42,6 @@ import org.fossify.commons.extensions.getProperPrimaryColor
 import org.fossify.commons.extensions.getProperTextColor
 import org.fossify.commons.extensions.getTimeFormat
 import org.fossify.commons.extensions.handleHiddenFolderPasswordProtection
-import org.fossify.commons.extensions.handleLockedFolderOpening
 import org.fossify.commons.extensions.hideKeyboard
 import org.fossify.commons.extensions.humanizePath
 import org.fossify.commons.extensions.isExternalStorageManager
@@ -141,7 +140,6 @@ import org.fossify.gallery.helpers.RESULT_PICK_SOURCE_NAVIGATE_BACK
 import org.fossify.gallery.helpers.SAVED_PICKED_SOURCE_PATHS
 import org.fossify.gallery.helpers.SHOW_RECYCLE_BIN
 import org.fossify.gallery.helpers.SHOW_TEMP_HIDDEN_DURATION
-import org.fossify.gallery.helpers.SKIP_AUTHENTICATION
 import org.fossify.gallery.helpers.SLIDESHOW_START_ON_ENTER
 import org.fossify.gallery.helpers.SPACE_PARENT_SUBFOLDERS
 import org.fossify.gallery.helpers.SPACE_SCROLL_OFFSET
@@ -387,24 +385,9 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         // do not refresh Random sorted files after opening a fullscreen image and going Back
         val isRandomSorting = config.getFolderSorting(mPath) and SORT_BY_RANDOM != 0
         if (mMedia.isEmpty() || !isRandomSorting || !mWasFullscreenViewOpen) {
-            loadDirectoryWithLockCheck()
-        } else {
-            saveLastOpenedDirectoryIfNeeded()
-        }
-    }
-
-    private fun loadDirectoryWithLockCheck(skipAuthentication: Boolean = shouldSkipAuthentication()) {
-        if (skipAuthentication) {
             tryLoadGallery()
         } else {
-            handleLockedFolderOpening(mPath) { success ->
-                if (success) {
-                    tryLoadGallery()
-                } else {
-                    clearLastOpenedDirectoryIfNeeded()
-                    finish()
-                }
-            }
+            saveLastOpenedDirectoryIfNeeded()
         }
     }
 
@@ -581,7 +564,6 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             hideKeyboard()
             Intent(this, ViewPagerActivity::class.java).apply {
                 val item = mMedia.firstOrNull { it is Medium } as? Medium ?: return
-                putExtra(SKIP_AUTHENTICATION, shouldSkipAuthentication())
                 putExtra(PATH, item.path)
                 putExtra(SHOW_ALL, mShowAll)
                 putExtra(SLIDESHOW_START_ON_ENTER, true)
@@ -1069,8 +1051,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
 
         mSpacesDrawerHelper?.refresh()
         refreshMenuItems()
-        // Always check the target folder's lock on an in-place switch, even if the launch intent skipped authentication
-        loadDirectoryWithLockCheck(skipAuthentication = false)
+        tryLoadGallery()
     }
 
     private fun saveSpaceStateBeforeSwitch(previousSpaceId: String, targetSpaceId: String) {
@@ -1923,7 +1904,6 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
 
     private fun openInViewPager(path: String) {
         Intent(this, ViewPagerActivity::class.java).apply {
-            putExtra(SKIP_AUTHENTICATION, shouldSkipAuthentication())
             putExtra(PATH, path)
             putExtra(SHOW_ALL, mShowAll)
             putExtra(SHOW_FAVORITES, mPath == FAVORITES)
@@ -1942,7 +1922,6 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             forceChooser = false,
             extras = hashMapOf(SHOW_FAVORITES to (mPath == FAVORITES)).apply {
                 if (path.startsWith(recycleBinPath)) put(IS_IN_RECYCLE_BIN, true)
-                if (shouldSkipAuthentication()) put(SKIP_AUTHENTICATION, true)
             }
         )
     }
@@ -2019,10 +1998,6 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             toast(deletingItems)
             deleteFilteredFiles(filtered)
         }
-    }
-
-    private fun shouldSkipAuthentication(): Boolean {
-        return intent.getBooleanExtra(SKIP_AUTHENTICATION, false)
     }
 
     private fun deleteFilteredFiles(filtered: ArrayList<FileDirItem>, copiedToBin: Boolean = false) {

@@ -81,6 +81,7 @@ class VaultActivity : SimpleActivity() {
     companion object {
         const val EXTRA_IMPORT_FOLDERS = "vault_import_folders"
         const val EXTRA_IMPORT_FILES = "vault_import_files"
+        const val EXTRA_CLEAR_LEGACY_LOCKS = "vault_clear_legacy_locks"
         private const val VAULT_ROOT_PREF_KEY = "vault/"
         private const val VAULT_GROUP_SUBFOLDERS_KEY = "vault_group_direct_subfolders"
         private const val VAULT_SHOW_ALL_KEY = "vault_show_all"
@@ -101,6 +102,7 @@ class VaultActivity : SimpleActivity() {
     private var searchQuery = ""
     private var pendingImportFolders: ArrayList<String>? = null
     private var pendingImportFiles: ArrayList<String>? = null
+    private var pendingClearLegacyLocks = false
     private var pendingKeys: PendingVaultKeys? = null
     private val screenTransition by lazy { VaultScreenTransition(this, binding.root) }
 
@@ -186,6 +188,7 @@ class VaultActivity : SimpleActivity() {
 
         pendingImportFolders = intent.getStringArrayListExtra(EXTRA_IMPORT_FOLDERS)
         pendingImportFiles = intent.getStringArrayListExtra(EXTRA_IMPORT_FILES)
+        pendingClearLegacyLocks = intent.getBooleanExtra(EXTRA_CLEAR_LEGACY_LOCKS, false)
         showAllMedia = isVaultShowAllEnabled()
 
         setupMenu()
@@ -628,10 +631,17 @@ class VaultActivity : SimpleActivity() {
     private fun runPendingImportsIfAny() {
         val folders = pendingImportFolders.orEmpty()
         val files = pendingImportFiles.orEmpty()
+        val clearLegacyLocks = pendingClearLegacyLocks
         pendingImportFolders = null
         pendingImportFiles = null
+        pendingClearLegacyLocks = false
         if (folders.isNotEmpty() || files.isNotEmpty()) {
-            VaultTransferHelper.moveToVault(this, folders, files) { loadContents() }
+            VaultTransferHelper.moveToVault(this, folders, files) {
+                if (clearLegacyLocks) {
+                    config.removeLegacyFolderLocks()
+                }
+                loadContents()
+            }
         }
     }
 

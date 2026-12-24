@@ -12,8 +12,12 @@ internal class VaultRecovery(private val operation: VaultOperation) {
     /** Returns the paths of the files that are in the vault but also still outside of it. */
     fun recover(): List<String> {
         val albums = operation.catalog.albums().associateBy { it.id }
-        val duplicated = operation.catalog.items().mapNotNull { recover(it, albums) }
+        val items = operation.catalog.items()
+        val duplicated = items.mapNotNull { recover(it, albums) }
         operation.catalog.pruneEmptyAlbums()
+        if (items.any { it.state == VaultItemState.PENDING || it.state == VaultItemState.VERIFIED }) {
+            operation.platform.onImportFinished()
+        }
         return duplicated
     }
 

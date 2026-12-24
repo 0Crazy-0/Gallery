@@ -240,9 +240,8 @@ fun leavesFilesOutOfBin(folders: List<File>, binnedPaths: Set<String>): Boolean 
     }
 }
 
-// non-media files that would be deleted for good. Locked subfolders are left out so the names of their files are
-// not revealed
-fun findNonMediaFiles(context: Context, folders: List<File>): NonMediaFiles {
+// non-media files that would be deleted for good
+fun findNonMediaFiles(folders: List<File>): NonMediaFiles {
     var count = 0
     var countCapped = false
     val sampleNames = ArrayList<String>(MAX_SAMPLE_NAMES)
@@ -252,9 +251,7 @@ fun findNonMediaFiles(context: Context, folders: List<File>): NonMediaFiles {
         val children = queue.removeFirst().listFiles() ?: continue
         for (child in children) {
             if (isSafeSubdirectory(child)) {
-                if (!context.config.isFolderProtected(child.absolutePath)) {
-                    queue.addLast(child)
-                }
+                queue.addLast(child)
             } else if (!child.isDirectory && !child.absolutePath.isMediaFile()) {
                 if (count == FOLDER_SCAN_ITEM_LIMIT) {
                     countCapped = true

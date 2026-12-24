@@ -29,4 +29,10 @@ internal interface VaultPlatform {
     fun onRemoved(path: String)
 
     fun onRestored(path: String)
+
+    /** Drops what the app remembers about a folder that was moved and has no photo or video left. */
+    fun onFolderEmptied(path: String)
+
+    /** Called once a batch of files has been moved in, to drop what can't be dropped file by file. */
+    fun onImportFinished()
 }

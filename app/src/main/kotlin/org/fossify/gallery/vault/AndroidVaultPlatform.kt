@@ -39,6 +39,7 @@ private const val THUMBNAIL_TIMEOUT_SECONDS = 30L
 private const val PATH_SELECTION = "${MediaStore.Images.Media.DATA} = ?"
 
 internal class AndroidVaultPlatform(private val context: Context) : VaultPlatform {
+    private val traces = VaultTraceCleaner(context)
     private val mediaStoreFiles get() = MediaStore.Files.getContentUri("external")
 
     @Suppress("DEPRECATION")
@@ -136,9 +137,14 @@ internal class AndroidVaultPlatform(private val context: Context) : VaultPlatfor
         } catch (ignored: SecurityException) {
             scan(path)
         }
+        traces.forgetFile(path)
     }
 
     override fun onRestored(path: String) = scan(path)
+
+    override fun onFolderEmptied(path: String) = traces.forgetFolder(path)
+
+    override fun onImportFinished() = traces.dropCachedPictures()
 
     // scanning a path that no longer exists drops its entry
     private fun scan(path: String) = MediaScannerConnection.scanFile(context, arrayOf(path), null, null)

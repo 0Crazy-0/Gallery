@@ -15,6 +15,7 @@ internal object VaultTransferHelper {
         activity: Activity,
         folderPaths: List<String>,
         filePaths: List<String>,
+        clearLegacyLocks: Boolean = false,
         onComplete: () -> Unit = {}
     ) {
         if (folderPaths.isEmpty() && filePaths.isEmpty()) {
@@ -29,6 +30,9 @@ internal object VaultTransferHelper {
                     }
                     if (filePaths.isNotEmpty()) {
                         putStringArrayListExtra(VaultActivity.EXTRA_IMPORT_FILES, ArrayList(filePaths))
+                    }
+                    if (clearLegacyLocks) {
+                        putExtra(VaultActivity.EXTRA_CLEAR_LEGACY_LOCKS, true)
                     }
                 }
             )
@@ -82,14 +86,15 @@ internal object VaultTransferHelper {
     fun moveFoldersToVault(
         activity: Activity,
         folderPaths: List<String>,
+        clearLegacyLocks: Boolean = false,
         onComplete: () -> Unit = {}
-    ) = moveToVault(activity, folderPaths, emptyList(), onComplete)
+    ) = moveToVault(activity, folderPaths, emptyList(), clearLegacyLocks, onComplete)
 
     fun moveFilesToVault(
         activity: Activity,
         filePaths: List<String>,
         onComplete: () -> Unit = {}
-    ) = moveToVault(activity, emptyList(), filePaths, onComplete)
+    ) = moveToVault(activity, emptyList(), filePaths, onComplete = onComplete)
 
     private fun runImports(
         activity: Activity,

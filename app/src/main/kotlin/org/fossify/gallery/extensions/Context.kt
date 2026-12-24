@@ -1295,7 +1295,6 @@ fun Context.getCachedMedia(
 
         if (path == SPACE_FILES) {
             val spaceFiles = activeSpace?.files.orEmpty()
-                .filterNot { config.isFolderProtected(it.getParentPath()) }
             if (spaceFiles.isNotEmpty()) {
                 spaceFiles.chunked(900).forEach { chunk ->
                     try {
@@ -1332,17 +1331,16 @@ fun Context.getCachedMedia(
                 }
                 foldersToScan.addAll(
                     foldersToAdd.filterNot {
-                        config.isFolderProtected(it) ||
-                            (spaceMatcher != null && !spaceMatcher.containsFolder(it))
+                        spaceMatcher != null && !spaceMatcher.containsFolder(it)
                     }
                 )
             }
 
-            val folders = foldersToScan.distinct().filter { path.isNotEmpty() || !config.isFolderProtected(it) }
+            val folders = foldersToScan.distinct()
             media.addAll(getCachedFolderMedia(folders))
 
             if (path.isEmpty() && activeSpace != null && !activeSpace.files.isNullOrEmpty()) {
-                val spaceFiles = activeSpace.files.filterNot { config.isFolderProtected(it.getParentPath()) }
+                val spaceFiles = activeSpace.files.orEmpty()
                 val existingPaths = media.mapTo(HashSet(media.size)) { it.path.lowercase() }
                 spaceFiles.chunked(900).forEach { chunk ->
                     try {
@@ -1481,8 +1479,6 @@ private fun Context.getCachedSubfolderMedia(rootPath: String, showHidden: Boolea
             else -> subfolderVisibilityCache.getOrPut(parentPath) {
                 isCachedSubfolderVisible(
                     folderPath = parentPath,
-                    normalizedRoot = normalizedRoot,
-                    subfolderPrefix = subfolderPrefix,
                     excludedPaths = excludedPaths,
                     includedPaths = includedPaths,
                     showHidden = showHidden,
@@ -1496,22 +1492,12 @@ private fun Context.getCachedSubfolderMedia(rootPath: String, showHidden: Boolea
 
 private fun Context.isCachedSubfolderVisible(
     folderPath: String,
-    normalizedRoot: String,
-    subfolderPrefix: String,
     excludedPaths: MutableSet<String>,
     includedPaths: MutableSet<String>,
     showHidden: Boolean,
     showPortraits: Boolean,
     folderNoMediaStatuses: HashMap<String, Boolean>
 ): Boolean {
-    var current = folderPath
-    while (current.length > normalizedRoot.length && current.startsWith(subfolderPrefix, ignoreCase = true)) {
-        if (config.isFolderProtected(current)) {
-            return false
-        }
-        current = current.substringBeforeLast('/', "")
-    }
-
     return when {
         !showPortraits && folderPath.isBurstFolder() -> false
         includedPaths.any { folderPath.equals(it, ignoreCase = true) } -> true

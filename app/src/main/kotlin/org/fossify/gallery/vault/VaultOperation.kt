@@ -1,6 +1,7 @@
 package org.fossify.gallery.vault
 
 import java.io.File
+import java.nio.file.Files
 
 // room left free beyond what a file needs, which also covers the little that encrypting adds
 private const val FREE_SPACE_MARGIN_BYTES = 33_554_432L
@@ -37,8 +38,15 @@ internal class VaultOperation(
         // deleting only works on folders that have been left empty, whose names would give the albums away
         generateSequence(albums[item.albumId]) { albums[it.parentId] }
             .map { File(it.sourcePath) }
-            .filter { it.isDirectory }
-            .forEach { it.delete() }
+            .forEach { folder ->
+                if (folder.isDirectory) {
+                    folder.delete()
+                }
+                // a folder that got new photos in the meantime stays in the gallery, along with its settings
+                if (!folder.holdsMedia()) {
+                    platform.onFolderEmptied(folder.path)
+                }
+            }
         catalog.save(item.copy(state = VaultItemState.STORED))
         checkpoint(VaultStep.IMPORT_FINISHED)
     }
@@ -56,6 +64,12 @@ internal class VaultOperation(
         blobs.delete(item.id)
         checkpoint(VaultStep.FILES_REMOVED)
         catalog.removeItem(item.id)
+    }
+
+    private fun File.holdsMedia(): Boolean {
+        return walkTopDown()
+            .onEnter { !Files.isSymbolicLink(it.toPath()) }
+            .any { it.isFile && platform.mediaType(it) != null }
     }
 
     override fun close() = catalog.close()

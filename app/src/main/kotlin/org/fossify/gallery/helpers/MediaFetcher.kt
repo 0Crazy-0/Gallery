@@ -91,8 +91,7 @@ class MediaFetcher(val context: Context) {
         val normalizedRoot = rootPath.trimEnd('/')
         val subfolderPrefix = "$normalizedRoot/"
         val matchingFolders = getFoldersToScan().filter { folder ->
-            (folder.equals(normalizedRoot, ignoreCase = true) || folder.startsWith(subfolderPrefix, ignoreCase = true)) &&
-                (folder.equals(normalizedRoot, ignoreCase = true) || !context.config.isFolderProtected(folder))
+            folder.equals(normalizedRoot, ignoreCase = true) || folder.startsWith(subfolderPrefix, ignoreCase = true)
         }
 
         val result = ArrayList<String>(matchingFolders.size + 1)
@@ -398,7 +397,6 @@ class MediaFetcher(val context: Context) {
                 val spaceFilePaths = config.getActiveSpace()?.files.orEmpty()
                 spaceFilePaths.filter {
                     (showHidden || !it.contains("/.")) &&
-                        !config.isFolderProtected(it.getParentPath()) &&
                         File(it).exists()
                 }
                     .map { File(it) }
@@ -422,7 +420,7 @@ class MediaFetcher(val context: Context) {
             val isSvg = !isImage && !isVideo && !isGif && !isRaw && path.isSvg()
 
             if (!isImage && !isVideo && !isGif && !isRaw && !isSvg) {
-                if (showPortraits && file.name.startsWith("img_", true) && file.isDirectory && !config.isFolderProtected(path)) {
+                if (showPortraits && file.name.startsWith("img_", true) && file.isDirectory) {
                     val portraitFiles = file.listFiles() ?: continue
                     val cover = portraitFiles.firstOrNull { it.name.contains("cover", true) } ?: portraitFiles.firstOrNull()
                     if (cover != null && !files.contains(cover)) {

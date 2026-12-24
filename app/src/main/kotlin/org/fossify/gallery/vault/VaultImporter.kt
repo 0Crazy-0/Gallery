@@ -21,6 +21,7 @@ internal class VaultImporter(private val operation: VaultOperation, private val 
         }
 
         operation.catalog.pruneEmptyAlbums()
+        operation.platform.onImportFinished()
         return report
     }
 

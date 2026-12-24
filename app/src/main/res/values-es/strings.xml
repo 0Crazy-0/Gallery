@@ -473,4 +473,9 @@
         <item quantity="many">¿Eliminar definitivamente %d elementos de la bóveda? No se puede deshacer ni usa la papelera.</item>
         <item quantity="other">¿Eliminar definitivamente %d elementos de la bóveda? No se puede deshacer ni usa la papelera.</item>
     </plurals>
+    <string name="vault_lock_removed_title">Se quitó el bloqueo de álbumes</string>
+    <string name="vault_lock_removed_message">El bloqueo de álbumes ya no existe, así que estos quedaron visibles:\n\n%1$s</string>
+    <string name="vault_lock_removed_offer">Muévelos a la bóveda para mantenerlos privados.</string>
+    <string name="vault_not_now">Ahora no</string>
+    <string name="vault_shortcut_unavailable">No disponible</string>
 </resources>
