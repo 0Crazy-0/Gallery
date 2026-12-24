@@ -122,7 +122,9 @@ class MediaAdapter(
     }
 
     private val config = activity.config
-    private val viewType = config.getFolderViewType(if (config.showAll) SHOW_ALL else path)
+    // vault screens have their own keys, the "show all" mode of the gallery does not apply to them
+    private val settingsPath = if (config.showAll && !isVaultMode) SHOW_ALL else path
+    private val viewType = config.getFolderViewType(settingsPath)
     private val isListViewType = viewType == VIEW_TYPE_LIST
     private var rotatedImagePaths = ArrayList<String>()
     private var currentMediaHash = media.hashCode()
@@ -134,7 +136,7 @@ class MediaAdapter(
     private var displayFilenames = config.displayFileNames
     private var showFileTypes = config.showThumbnailFileTypes
 
-    var sorting = config.getFolderSorting(if (config.showAll) SHOW_ALL else path)
+    var sorting = config.getFolderSorting(settingsPath)
     var dateFormat = config.dateFormat
     var timeFormat = activity.getTimeFormat()
 

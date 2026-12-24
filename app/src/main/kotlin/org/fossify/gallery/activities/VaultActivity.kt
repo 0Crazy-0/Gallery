@@ -16,11 +16,8 @@ import org.fossify.commons.extensions.internalStoragePath
 import org.fossify.commons.extensions.toast
 import org.fossify.commons.extensions.viewBinding
 import org.fossify.commons.helpers.NavigationIcon
-import org.fossify.commons.helpers.SORT_BY_DATE_MODIFIED
-import org.fossify.commons.helpers.SORT_BY_DATE_TAKEN
 import org.fossify.commons.helpers.SORT_BY_NAME
-import org.fossify.commons.helpers.SORT_BY_SIZE
-import org.fossify.commons.helpers.SORT_DESCENDING
+import org.fossify.commons.helpers.SORT_BY_PATH
 import org.fossify.commons.helpers.VIEW_TYPE_GRID
 import org.fossify.commons.helpers.VIEW_TYPE_LIST
 import org.fossify.commons.helpers.ensureBackgroundThread
@@ -34,6 +31,8 @@ import org.fossify.gallery.dialogs.ChangeSortingDialog
 import org.fossify.gallery.dialogs.ChangeViewTypeDialog
 import org.fossify.gallery.dialogs.FilterMediaDialog
 import org.fossify.gallery.extensions.config
+import org.fossify.gallery.extensions.getDirectorySortingValue
+import org.fossify.gallery.extensions.getSortedDirectories
 import org.fossify.gallery.helpers.LOCATION_INTERNAL
 import org.fossify.gallery.helpers.MediaFetcher
 import org.fossify.gallery.helpers.TYPE_GIFS
@@ -130,6 +129,11 @@ class VaultActivity : SimpleActivity() {
             return false
         }
         return currentAlbumId == null || albumsListedIn(currentAlbumId, visibleAlbumIds()).isNotEmpty()
+    }
+
+    // same settings as the gallery: albums are a folders view, everything else lists files
+    private fun currentViewType(): Int {
+        return if (isShowingAlbums()) config.viewTypeFolders else config.getFolderViewType(currentPrefKey())
     }
 
     private fun isGroupingDirectSubfolders(): Boolean {
@@ -295,7 +299,7 @@ class VaultActivity : SimpleActivity() {
                 setIcon(if (showAllMedia) R.drawable.ic_folders_vector else R.drawable.ic_files_vector)
             }
             findItem(R.id.vault_group)?.isVisible = !showingAlbums
-            val viewType = config.getFolderViewType(currentPrefKey())
+            val viewType = currentViewType()
             findItem(R.id.vault_column_count)?.isVisible = viewType == VIEW_TYPE_GRID
             findItem(R.id.vault_toggle_filename)?.isVisible = !showingAlbums && viewType == VIEW_TYPE_GRID
             findItem(R.id.vault_enable_biometric)?.isVisible = VaultBiometrics.isAvailable(this@VaultActivity)
@@ -665,6 +669,8 @@ class VaultActivity : SimpleActivity() {
             val subtree = subtreeItems(album.id)
             val shownItems = own.ifEmpty { subtree }
             val cover = shownItems.maxByOrNull { it.modified }
+            val albumMedia = shownItems.mapTo(ArrayList()) { it.toMedium("$VAULT_PATH_PREFIX${it.id}") }
+            val size = shownItems.sumOf { it.size }
             val dirPath = "$VAULT_PATH_PREFIX${album.id}"
             val coverKey = cover?.let { "$VAULT_PATH_PREFIX${it.id}" } ?: ""
             if (cover != null) {
@@ -679,10 +685,11 @@ class VaultActivity : SimpleActivity() {
                     mediaCnt = own.size,
                     modified = shownItems.maxOfOrNull { it.modified } ?: 0L,
                     taken = shownItems.maxOfOrNull { it.taken } ?: 0L,
-                    size = shownItems.sumOf { it.size },
+                    size = size,
                     location = LOCATION_INTERNAL,
                     types = shownItems.fold(0) { acc, item -> acc or item.type },
-                    sortValue = album.name,
+                    // vault paths are random ids, so the name stands in for the path
+                    sortValue = getDirectorySortingValue(albumMedia, album.name, album.name, size, albumMedia.size),
                     subfoldersCount = subtree.distinctBy { it.albumId }.size,
                     subfoldersMediaCount = subtree.size
                 )
@@ -699,17 +706,18 @@ class VaultActivity : SimpleActivity() {
             looseMedia.add(item.toMedium(itemPath))
         }
 
-        val sorting = config.getFolderSorting(VAULT_ROOT_PREF_KEY)
-        sortDirectories(directories, sorting)
+        // albums that the custom order does not know about stay sorted by name
+        directories.sortBy { it.name.lowercase() }
+        val sortedDirectories = getSortedDirectories(directories)
 
-        val viewType = config.getFolderViewType(VAULT_ROOT_PREF_KEY)
+        val viewType = currentViewType()
         val spanCount = if (viewType == VIEW_TYPE_LIST) 1 else config.dirColumnCnt.coerceAtLeast(1)
         binding.vaultGrid.layoutManager = MyGridLayoutManager(this, spanCount)
 
         binding.vaultEmptyPlaceholder.beVisibleIf(directories.isEmpty() && looseMedia.isEmpty())
         val adapter = DirectoryAdapter(
             activity = this,
-            dirs = directories,
+            dirs = sortedDirectories,
             listener = null,
             recyclerView = binding.vaultGrid,
             isPickIntent = false,
@@ -760,7 +768,7 @@ class VaultActivity : SimpleActivity() {
             mediaList.add(item.toMedium(path))
         }
 
-        val viewType = config.getFolderViewType(prefKey)
+        val viewType = currentViewType()
         val spanCount = if (viewType == VIEW_TYPE_LIST) 1 else config.mediaColumnCnt.coerceAtLeast(1)
         binding.vaultGrid.layoutManager = GridLayoutManager(this, spanCount)
 
@@ -917,31 +925,17 @@ class VaultActivity : SimpleActivity() {
         renderContents()
     }
 
-    private fun sortDirectories(dirs: ArrayList<Directory>, sorting: Int) {
-        val desc = sorting and SORT_DESCENDING != 0
-        dirs.sortWith { a, b ->
-            val cmp = when {
-                sorting and SORT_BY_SIZE != 0 -> a.size.compareTo(b.size)
-                sorting and SORT_BY_DATE_MODIFIED != 0 -> a.modified.compareTo(b.modified)
-                sorting and SORT_BY_DATE_TAKEN != 0 -> a.taken.compareTo(b.taken)
-                else -> a.name.lowercase().compareTo(b.name.lowercase())
-            }
-            if (desc) -cmp else cmp
-        }
-    }
-
     private fun sortItems(items: List<VaultItem>, prefKey: String): List<VaultItem> {
-        val sorting = config.getFolderSorting(prefKey)
-        val desc = sorting and SORT_DESCENDING != 0
-        return items.sortedWith { a, b ->
-            val cmp = when {
-                sorting and SORT_BY_SIZE != 0 -> a.size.compareTo(b.size)
-                sorting and SORT_BY_DATE_MODIFIED != 0 -> a.modified.compareTo(b.modified)
-                sorting and SORT_BY_DATE_TAKEN != 0 -> a.taken.compareTo(b.taken)
-                else -> a.name.lowercase().compareTo(b.name.lowercase())
-            }
-            if (desc) -cmp else cmp
+        var sorting = config.getFolderSorting(prefKey)
+        // vault paths are random ids, so sorting by path goes by name instead
+        if (sorting and SORT_BY_PATH != 0) {
+            sorting = sorting or SORT_BY_NAME
         }
+
+        val itemById = items.associateBy { it.id }
+        val media = items.mapTo(ArrayList()) { it.toMedium(it.id) }
+        MediaFetcher(applicationContext).sortMedia(media, sorting)
+        return media.map { itemById.getValue(it.path) }
     }
 
     private fun VaultItem.toMedium(vaultPath: String): Medium {

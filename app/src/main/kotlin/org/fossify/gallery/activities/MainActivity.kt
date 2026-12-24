@@ -645,7 +645,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
 
         val styleString =
-            "${config.folderStyle}${config.showFolderMediaCount}${config.limitFolderTitle}"
+            "${config.folderStyle}${config.showFolderMediaCount}${config.limitFolderTitle}" +
+                "${config.viewTypeFolders}${config.directorySorting}"
         if (mStoredStyleString != styleString) {
             setupAdapter(mDirs, forceRecreate = true)
         }
@@ -1024,7 +1025,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             mStoredAnimateGifs = animateGifs
             mStoredCropThumbnails = cropThumbnails
             mStoredScrollHorizontally = scrollHorizontally
-            mStoredStyleString = "$folderStyle$showFolderMediaCount$limitFolderTitle"
+            mStoredStyleString = "$folderStyle$showFolderMediaCount$limitFolderTitle" +
+                "$viewTypeFolders$directorySorting"
         }
     }
 
