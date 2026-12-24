@@ -91,6 +91,8 @@ import org.fossify.gallery.helpers.SHOW_FAVORITES
 import org.fossify.gallery.helpers.SHOW_RECYCLE_BIN
 import org.fossify.gallery.helpers.TYPE_GIFS
 import org.fossify.gallery.helpers.TYPE_RAWS
+import org.fossify.gallery.helpers.TYPE_SVGS
+import org.fossify.gallery.helpers.TYPE_VIDEOS
 import org.fossify.gallery.interfaces.MediaOperationsListener
 import org.fossify.gallery.models.Medium
 import org.fossify.gallery.models.ThumbnailItem
@@ -195,7 +197,14 @@ class MediaAdapter(
 
     override fun prepareActionMode(menu: Menu) {
         if (isVaultMode) {
-            menu.findItem(R.id.cab_share)?.isVisible = getSelectedItems().isNotEmpty()
+            val selectedItems = getSelectedItems()
+            val isOneItemSelected = selectedItems.size == 1
+            val firstItem = selectedItems.firstOrNull()
+            menu.findItem(R.id.cab_share)?.isVisible = selectedItems.isNotEmpty()
+            menu.findItem(R.id.cab_rename)?.isVisible = isOneItemSelected
+            menu.findItem(R.id.cab_edit)?.isVisible = isOneItemSelected && firstItem != null && firstItem.type != TYPE_SVGS && firstItem.type != TYPE_VIDEOS
+            menu.findItem(R.id.cab_open_with)?.isVisible = isOneItemSelected
+            menu.findItem(R.id.cab_set_as)?.isVisible = isOneItemSelected && firstItem != null && firstItem.type != TYPE_VIDEOS
             return
         }
         val selectedItems = getSelectedItems()

@@ -340,7 +340,11 @@ class VaultViewerActivity : BaseViewerActivity() {
         VaultDialogs.showNameDialog(this, org.fossify.commons.R.string.rename, item.name) { entered ->
             // keep the extension if it was left out, the file would be unusable without it outside the vault
             val extension = item.name.substringAfterLast('.', "")
-            val newName = if ('.' in entered || extension.isEmpty()) entered else "$entered.$extension"
+            val newName = if (extension.isEmpty() || entered.endsWith(".$extension", ignoreCase = true)) {
+                entered
+            } else {
+                "$entered.$extension"
+            }
             if (newName != item.name) {
                 renameItem(item.id, newName)
             }

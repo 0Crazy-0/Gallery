@@ -1,5 +1,6 @@
 package org.fossify.gallery.activities
 
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Intent
 import android.os.Bundle
@@ -60,12 +61,14 @@ import org.fossify.gallery.vault.VaultContents
 import org.fossify.gallery.vault.VaultDialogs
 import org.fossify.gallery.vault.VaultImageRef
 import org.fossify.gallery.vault.VaultItem
+import org.fossify.gallery.vault.VaultRenameResult
 import org.fossify.gallery.vault.VaultScreenTransition
 import org.fossify.gallery.vault.VaultSelection
 import org.fossify.gallery.vault.VaultSessionGuard
 import org.fossify.gallery.vault.VaultShares
 import org.fossify.gallery.vault.VaultTransferHelper
 import org.fossify.gallery.vault.VaultUnlockResult
+import org.fossify.gallery.vault.vaultContentUri
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicReference
@@ -921,6 +924,30 @@ class VaultActivity : SimpleActivity() {
         when (actionId) {
             R.id.cab_vault_retrieve -> startRetrieve(selection)
             R.id.cab_share -> shareItems(itemIds)
+            R.id.cab_rename -> {
+                val firstId = itemIds.firstOrNull() ?: return
+                val item = contents.items.firstOrNull { it.id == firstId } ?: return
+                askNewName(item)
+            }
+            R.id.cab_edit -> {
+                val firstId = itemIds.firstOrNull() ?: return
+                val item = contents.items.firstOrNull { it.id == firstId } ?: return
+                if (item.type != TYPE_SVGS && item.type != TYPE_VIDEOS) {
+                    openVaultEditor(item)
+                }
+            }
+            R.id.cab_open_with -> {
+                val firstId = itemIds.firstOrNull() ?: return
+                val item = contents.items.firstOrNull { it.id == firstId } ?: return
+                openWith(item)
+            }
+            R.id.cab_set_as -> {
+                val firstId = itemIds.firstOrNull() ?: return
+                val item = contents.items.firstOrNull { it.id == firstId } ?: return
+                if (item.type != TYPE_VIDEOS) {
+                    setAsItem(item)
+                }
+            }
             R.id.cab_delete -> {
                 VaultDialogs.showDeleteConfirmationDialog(this, count) {
                     ensureBackgroundThread {
@@ -987,6 +1014,86 @@ class VaultActivity : SimpleActivity() {
         }
         // the vault locks as soon as another app covers it, each share keeps its own access to the file
         startActivity(Intent.createChooser(send, null))
+    }
+
+    private fun askNewName(item: VaultItem) {
+        VaultDialogs.showNameDialog(this, org.fossify.commons.R.string.rename, item.name) { entered ->
+            // keep the extension if it was left out, the file would be unusable without it outside the vault
+            val extension = item.name.substringAfterLast('.', "")
+            val newName = if (extension.isEmpty() || entered.endsWith(".$extension", ignoreCase = true)) {
+                entered
+            } else {
+                "$entered.$extension"
+            }
+            if (newName != item.name) {
+                renameItem(item.id, newName)
+            }
+        }
+    }
+
+    private fun renameItem(itemId: String, newName: String) {
+        ensureBackgroundThread {
+            val result = vault.engine.rename(itemId, newName)
+            runOnUiThread {
+                when (result) {
+                    is VaultRenameResult.Renamed -> {
+                        finishSelectionMode()
+                        loadContents()
+                    }
+                    VaultRenameResult.NameTaken -> toast(R.string.vault_name_taken)
+                    null -> toast(org.fossify.commons.R.string.unknown_error_occurred)
+                }
+            }
+        }
+    }
+
+    private fun openVaultEditor(item: VaultItem) {
+        reloadOnResume = true
+        sessionGuard.suppressNextLock()
+        startActivity(
+            Intent(this, VaultEditActivity::class.java).setData(vaultContentUri(this, item.id, item.name))
+        )
+    }
+
+    private fun openWith(item: VaultItem) {
+        val uri = VaultShares.create(this, item)
+        if (uri == null) {
+            toast(org.fossify.commons.R.string.unknown_error_occurred)
+            return
+        }
+
+        val mimeType = contentResolver.getType(uri) ?: "*/*"
+        val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, mimeType)
+            clipData = ClipData.newRawUri(item.name, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        try {
+            startActivity(Intent.createChooser(viewIntent, null))
+        } catch (ignored: ActivityNotFoundException) {
+            toast(org.fossify.commons.R.string.no_app_found)
+        }
+    }
+
+    private fun setAsItem(item: VaultItem) {
+        val uri = VaultShares.create(this, item)
+        if (uri == null) {
+            toast(org.fossify.commons.R.string.unknown_error_occurred)
+            return
+        }
+
+        val mimeType = contentResolver.getType(uri) ?: "image/*"
+        val attachIntent = Intent(Intent.ACTION_ATTACH_DATA).apply {
+            setDataAndType(uri, mimeType)
+            putExtra("mimeType", mimeType)
+            clipData = ClipData.newRawUri(item.name, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        try {
+            startActivity(Intent.createChooser(attachIntent, getString(org.fossify.commons.R.string.set_as)))
+        } catch (ignored: ActivityNotFoundException) {
+            toast(org.fossify.commons.R.string.no_app_found)
+        }
     }
 
     private fun startRetrieve(selection: VaultSelection) {
