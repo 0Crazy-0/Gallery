@@ -230,6 +230,7 @@ class VaultActivity : SimpleActivity() {
                         }
                         renderContents()
                     }
+                    R.id.vault_toggle_filename -> toggleFilenameVisibility()
                     R.id.vault_sort -> showSortingDialog()
                     R.id.vault_filter -> showFilterDialog()
                     R.id.vault_group -> showGroupingDialog()
@@ -269,6 +270,7 @@ class VaultActivity : SimpleActivity() {
             }
             val viewType = config.getFolderViewType(currentPrefKey())
             findItem(R.id.vault_column_count)?.isVisible = viewType == VIEW_TYPE_GRID
+            findItem(R.id.vault_toggle_filename)?.isVisible = !isRoot && viewType == VIEW_TYPE_GRID
             findItem(R.id.vault_enable_biometric)?.isVisible = VaultBiometrics.isAvailable(this@VaultActivity)
         }
         updateMenuItemColors(binding.vaultMenu.requireToolbar().menu)
@@ -280,19 +282,6 @@ class VaultActivity : SimpleActivity() {
             else -> getString(R.string.vault)
         }
         binding.vaultMenu.updateHintText(hintText)
-        binding.vaultMenu.requireToolbar().navigationIcon = if (isRoot) {
-            null
-        } else {
-            androidx.appcompat.content.res.AppCompatResources.getDrawable(
-                this,
-                org.fossify.commons.R.drawable.ic_arrow_left_vector
-            )
-        }
-        binding.vaultMenu.requireToolbar().setNavigationOnClickListener {
-            if (!isRoot) {
-                onBackPressedDispatcher.onBackPressed()
-            }
-        }
     }
 
     private fun setupLockScreen() {
@@ -877,6 +866,11 @@ class VaultActivity : SimpleActivity() {
         ChangeViewTypeDialog(this, fromFoldersView = currentAlbumId == null && !showAllMedia, path = currentPrefKey()) {
             renderContents()
         }
+    }
+
+    private fun toggleFilenameVisibility() {
+        config.displayFileNames = !config.displayFileNames
+        (binding.vaultGrid.adapter as? MediaAdapter)?.updateDisplayFilenames(config.displayFileNames)
     }
 
     private fun cycleColumnCount() {

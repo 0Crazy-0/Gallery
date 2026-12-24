@@ -4,6 +4,11 @@
     xmlns:tools="http://schemas.android.com/tools"
     tools:ignore="AppCompatResource">
     <item
+        android:id="@+id/vault_toggle_filename"
+        android:icon="@drawable/ic_label_vector"
+        android:title="@string/toggle_filename"
+        app:showAsAction="always" />
+    <item
         android:id="@+id/vault_show_all"
         android:icon="@drawable/ic_files_vector"
         android:title="@string/show_all"
@@ -12,12 +17,12 @@
         android:id="@+id/vault_sort"
         android:icon="@drawable/ic_sort_vector"
         android:title="@string/sort_by"
-        app:showAsAction="ifRoom" />
+        app:showAsAction="never" />
     <item
         android:id="@+id/vault_filter"
         android:icon="@drawable/ic_filter_vector"
         android:title="@string/filter_media"
-        app:showAsAction="ifRoom" />
+        app:showAsAction="never" />
     <item
         android:id="@+id/vault_change_view_type"
         android:showAsAction="never"
@@ -38,7 +43,7 @@
         android:id="@+id/vault_column_count"
         android:icon="@drawable/ic_column_count_vector"
         android:title="@string/column_count"
-        app:showAsAction="ifRoom" />
+        app:showAsAction="never" />
     <item
         android:id="@+id/vault_change_pin"
         android:showAsAction="never"
