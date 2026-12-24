@@ -9,6 +9,7 @@ import org.fossify.commons.dialogs.FilePickerDialog
 import org.fossify.commons.extensions.beGone
 import org.fossify.commons.extensions.beVisible
 import org.fossify.commons.extensions.beVisibleIf
+import org.fossify.commons.extensions.getParentPath
 import org.fossify.commons.extensions.getProperBackgroundColor
 import org.fossify.commons.extensions.getProperPrimaryColor
 import org.fossify.commons.extensions.getProperTextColor
@@ -40,9 +41,9 @@ import org.fossify.gallery.helpers.TYPE_IMAGES
 import org.fossify.gallery.helpers.TYPE_RAWS
 import org.fossify.gallery.helpers.TYPE_SVGS
 import org.fossify.gallery.helpers.TYPE_VIDEOS
+import org.fossify.gallery.helpers.VAULT_SHOW_ALL
 import org.fossify.gallery.models.Directory
 import org.fossify.gallery.models.Medium
-import org.fossify.gallery.models.ThumbnailItem
 import org.fossify.gallery.vault.PendingVaultKeys
 import org.fossify.gallery.vault.Vault
 import org.fossify.gallery.vault.VaultAlbum
@@ -67,7 +68,6 @@ class VaultActivity : SimpleActivity() {
         const val EXTRA_IMPORT_FOLDERS = "vault_import_folders"
         const val EXTRA_IMPORT_FILES = "vault_import_files"
         private const val VAULT_ROOT_PREF_KEY = "vault/"
-        private const val VAULT_ALL_PREF_KEY = "vault/_all"
         private const val VAULT_GROUP_SUBFOLDERS_KEY = "vault_group_direct_subfolders"
         private const val VAULT_PATH_PREFIX = "vault/"
     }
@@ -89,7 +89,7 @@ class VaultActivity : SimpleActivity() {
 
     private fun currentPrefKey(): String {
         return when {
-            showAllMedia -> VAULT_ALL_PREF_KEY
+            showAllMedia -> VAULT_SHOW_ALL
             isShowingAlbums() -> VAULT_ROOT_PREF_KEY
             else -> "$VAULT_PATH_PREFIX$currentAlbumId"
         }
@@ -298,7 +298,7 @@ class VaultActivity : SimpleActivity() {
                 title = getString(if (showAllMedia) R.string.folder_view else R.string.show_all)
                 setIcon(if (showAllMedia) R.drawable.ic_folders_vector else R.drawable.ic_files_vector)
             }
-            findItem(R.id.vault_group)?.isVisible = !showingAlbums
+            findItem(R.id.vault_group)?.isVisible = !showingAlbums && !config.scrollHorizontally
             val viewType = currentViewType()
             findItem(R.id.vault_column_count)?.isVisible = viewType == VIEW_TYPE_GRID
             findItem(R.id.vault_toggle_filename)?.isVisible = !showingAlbums && viewType == VIEW_TYPE_GRID
@@ -758,19 +758,26 @@ class VaultActivity : SimpleActivity() {
         }
         val prefKey = currentPrefKey()
         val sorted = sortItems(filtered, prefKey)
-        val orderedIds = sorted.map { it.id }
-
+        val albumById = contents.albums.associateBy { it.id }
         val thumbnails = HashMap<String, VaultImageRef>(sorted.size)
-        val mediaList = ArrayList<ThumbnailItem>(sorted.size)
+        val media = ArrayList<Medium>(sorted.size)
         for (item in sorted) {
             val path = "$VAULT_PATH_PREFIX${item.id}"
             thumbnails[path] = VaultImageRef(item.id, isThumbnail = true, modified = item.modified)
-            mediaList.add(item.toMedium(path))
+            val medium = item.toMedium(path)
+            // group by folder shows the folder the item came from, as outside of the vault
+            medium.parentPath = albumById[item.albumId]?.sourcePath ?: item.sourcePath.getParentPath()
+            media.add(medium)
         }
+
+        val mediaList = MediaFetcher(applicationContext).groupMedia(media, prefKey)
+        // the viewer has to swipe in the order shown on screen
+        val orderedIds = mediaList.filterIsInstance<Medium>().map { it.path.removePrefix(VAULT_PATH_PREFIX) }
 
         val viewType = currentViewType()
         val spanCount = if (viewType == VIEW_TYPE_LIST) 1 else config.mediaColumnCnt.coerceAtLeast(1)
-        binding.vaultGrid.layoutManager = GridLayoutManager(this, spanCount)
+        val layoutManager = GridLayoutManager(this, spanCount)
+        binding.vaultGrid.layoutManager = layoutManager
 
         binding.vaultEmptyPlaceholder.beVisibleIf(mediaList.isEmpty())
         val adapter = MediaAdapter(
@@ -793,6 +800,9 @@ class VaultActivity : SimpleActivity() {
         ) { clicked ->
             val medium = clicked as? Medium ?: return@MediaAdapter
             openViewer(medium.path.removePrefix(VAULT_PATH_PREFIX), orderedIds)
+        }
+        layoutManager.spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
+            override fun getSpanSize(position: Int) = if (adapter.isASectionTitle(position)) spanCount else 1
         }
         binding.vaultGrid.adapter = adapter
     }
@@ -891,7 +901,7 @@ class VaultActivity : SimpleActivity() {
     }
 
     private fun showGroupingDialog() {
-        ChangeGroupingDialog(this, currentPrefKey()) {
+        ChangeGroupingDialog(this, currentPrefKey(), allowGroupByFolder = showAllMedia) {
             renderContents()
         }
     }

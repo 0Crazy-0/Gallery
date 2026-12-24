@@ -54,7 +54,7 @@ class Config(context: Context) : BaseConfig(context) {
 
     fun getFolderGrouping(path: String): Int {
         var groupBy = prefs.getInt(GROUP_FOLDER_PREFIX + path.lowercase(Locale.getDefault()), groupBy)
-        if (path != SHOW_ALL && groupBy and GROUP_BY_FOLDER != 0) {
+        if (path != SHOW_ALL && path != VAULT_SHOW_ALL && groupBy and GROUP_BY_FOLDER != 0) {
             groupBy -= GROUP_BY_FOLDER + 1
         }
         return groupBy
