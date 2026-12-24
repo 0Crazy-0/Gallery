@@ -34,6 +34,7 @@ import org.fossify.gallery.dialogs.FilterMediaDialog
 import org.fossify.gallery.extensions.config
 import org.fossify.gallery.extensions.getDirectorySortingValue
 import org.fossify.gallery.extensions.getSortedDirectories
+import org.fossify.gallery.helpers.GridSpacingItemDecoration
 import org.fossify.gallery.helpers.LOCATION_INTERNAL
 import org.fossify.gallery.helpers.MediaFetcher
 import org.fossify.gallery.helpers.TYPE_GIFS
@@ -44,6 +45,7 @@ import org.fossify.gallery.helpers.TYPE_VIDEOS
 import org.fossify.gallery.helpers.VAULT_SHOW_ALL
 import org.fossify.gallery.models.Directory
 import org.fossify.gallery.models.Medium
+import org.fossify.gallery.models.ThumbnailSection
 import org.fossify.gallery.vault.PendingVaultKeys
 import org.fossify.gallery.vault.Vault
 import org.fossify.gallery.vault.VaultAlbum
@@ -82,6 +84,7 @@ class VaultActivity : SimpleActivity() {
     private var reloadOnResume = false
     private var currentAlbumId: String? = null
     private var showAllMedia = false
+    private var gridSpacing: GridSpacingItemDecoration? = null
     private var searchQuery = ""
     private var pendingImportFolders: ArrayList<String>? = null
     private var pendingImportFiles: ArrayList<String>? = null
@@ -641,6 +644,10 @@ class VaultActivity : SimpleActivity() {
         val filter = config.filterMedia
         val query = searchQuery.trim().lowercase()
 
+        // only the media grid has spacing, and it is added again with every render
+        gridSpacing?.let { binding.vaultGrid.removeItemDecoration(it) }
+        gridSpacing = null
+
         if (isShowingAlbums()) {
             renderAlbums(filter, query)
         } else {
@@ -778,6 +785,18 @@ class VaultActivity : SimpleActivity() {
         val spanCount = if (viewType == VIEW_TYPE_LIST) 1 else config.mediaColumnCnt.coerceAtLeast(1)
         val layoutManager = GridLayoutManager(this, spanCount)
         binding.vaultGrid.layoutManager = layoutManager
+
+        if (viewType == VIEW_TYPE_GRID) {
+            gridSpacing = GridSpacingItemDecoration(
+                spanCount = spanCount,
+                spacing = config.thumbnailSpacing,
+                // the vault only scrolls vertically
+                isScrollingHorizontally = false,
+                addSideSpacing = config.fileRoundedCorners,
+                items = mediaList,
+                useGridPosition = mediaList.firstOrNull() is ThumbnailSection
+            ).also { binding.vaultGrid.addItemDecoration(it) }
+        }
 
         binding.vaultEmptyPlaceholder.beVisibleIf(mediaList.isEmpty())
         val adapter = MediaAdapter(
