@@ -39,6 +39,7 @@ import org.fossify.gallery.dialogs.FilterMediaDialog
 import org.fossify.gallery.extensions.config
 import org.fossify.gallery.extensions.getDirectorySortingValue
 import org.fossify.gallery.extensions.getSortedDirectories
+import org.fossify.gallery.extensions.movePinnedDirectoriesToFront
 import org.fossify.gallery.helpers.GridSpacingItemDecoration
 import org.fossify.gallery.helpers.LOCATION_INTERNAL
 import org.fossify.gallery.helpers.MediaFetcher
@@ -806,6 +807,8 @@ class VaultActivity : SimpleActivity() {
             looseMedia.add(item.toMedium(itemPath))
         }
 
+        val pinnedPaths = visibleAlbums.filter { it.isPinned }.mapTo(HashSet()) { "$VAULT_PATH_PREFIX${it.id}" }
+
         // albums that the custom order does not know about stay sorted by name
         directories.sortBy { it.name.lowercase() }
         val hasCustomOrder = visibleAlbums.any { it.sortOrder >= 0 }
@@ -815,7 +818,7 @@ class VaultActivity : SimpleActivity() {
                 ArrayList(directories.sortedWith(compareBy({ orderById[it.path.removePrefix(VAULT_PATH_PREFIX)] ?: Int.MAX_VALUE }, { it.name.lowercase() })))
             }
             config.directorySorting and SORT_BY_CUSTOM != 0 -> directories
-            else -> getSortedDirectories(directories)
+            else -> movePinnedDirectoriesToFront(getSortedDirectories(directories), pinnedPaths)
         }
 
         val viewType = currentViewType()
@@ -844,7 +847,8 @@ class VaultActivity : SimpleActivity() {
             vaultReorderCallback = { reorderedPaths ->
                 val orderedIds = reorderedPaths.map { it.removePrefix(VAULT_PATH_PREFIX) }
                 saveAlbumOrder(orderedIds)
-            }
+            },
+            vaultPinnedPaths = pinnedPaths
         ) { clicked ->
             when (clicked) {
                 is Directory -> navigate(isClosing = false) {
@@ -948,6 +952,8 @@ class VaultActivity : SimpleActivity() {
         val count = albumIds.size + itemIds.size
         when (actionId) {
             R.id.cab_vault_retrieve -> startRetrieve(selection)
+            R.id.cab_pin -> setAlbumsPinned(albumIds, isPinned = true)
+            R.id.cab_unpin -> setAlbumsPinned(albumIds, isPinned = false)
             R.id.cab_share -> shareItems(itemIds)
             R.id.cab_rename -> {
                 val albumId = albumIds.firstOrNull()
@@ -1122,6 +1128,21 @@ class VaultActivity : SimpleActivity() {
         ensureBackgroundThread {
             vault.engine.reorderAlbums(orderedIds)
         }
+    }
+
+    private fun setAlbumsPinned(albumIds: Set<String>, isPinned: Boolean) {
+        val updatedAlbums = contents.albums.map { album ->
+            if (album.id in albumIds) album.copy(isPinned = isPinned) else album
+        }
+        contents = VaultContents(updatedAlbums, contents.items)
+        ensureBackgroundThread {
+            vault.engine.setAlbumsPinned(albumIds, isPinned)
+        }
+
+        // as outside of the vault, the selection closes and the list stays where it was scrolled to
+        val scrollState = binding.vaultGrid.layoutManager?.onSaveInstanceState()
+        renderContents()
+        binding.vaultGrid.layoutManager?.onRestoreInstanceState(scrollState)
     }
 
     private fun openVaultEditor(item: VaultItem) {

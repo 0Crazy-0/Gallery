@@ -129,6 +129,13 @@ internal class VaultEditor(private val operation: VaultOperation, private val va
         }
     }
 
+    /** Stores which albums are pinned to the top inside the encrypted catalog. */
+    fun setAlbumsPinned(albumIds: Set<String>, isPinned: Boolean) {
+        operation.catalog.albums()
+            .filter { it.id in albumIds && it.isPinned != isPinned }
+            .forEach { operation.catalog.save(it.copy(isPinned = isPinned)) }
+    }
+
     /** Reads the duration of a video from its encrypted copy and stores it. Returns 0 if there is none to show. */
     fun fillVideoDuration(itemId: String): Int {
         // it may have been deleted or filled in the meantime

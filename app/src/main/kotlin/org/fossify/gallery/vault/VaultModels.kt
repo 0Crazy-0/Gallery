@@ -24,7 +24,9 @@ internal data class VaultAlbum(
     val name: String,
     val sourcePath: String,
     /** Position set by manual reordering, or -1 if the album uses normal sorting. */
-    val sortOrder: Int = -1
+    val sortOrder: Int = -1,
+    /** Pinned to the top, as folders can be outside of the vault. */
+    val isPinned: Boolean = false
 )
 
 /** A photo or video in the vault. [type] is one of the TYPE_ constants of the gallery. */

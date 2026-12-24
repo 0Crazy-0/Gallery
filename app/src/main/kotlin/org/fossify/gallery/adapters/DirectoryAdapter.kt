@@ -144,6 +144,7 @@ class DirectoryAdapter(
     var vaultThumbnails: Map<String, VaultImageRef> = emptyMap(),
     var vaultActionCallback: ((Int, List<String>, List<String>) -> Unit)? = null,
     var vaultReorderCallback: ((List<String>) -> Unit)? = null,
+    private val vaultPinnedPaths: Set<String> = emptySet(),
     itemClick: (Any) -> Unit
 ) :
     MyRecyclerViewAdapter(activity, recyclerView, itemClick), ItemTouchHelperContract,
@@ -158,7 +159,7 @@ class DirectoryAdapter(
 
     private val config = activity.config
     private val isListViewType = config.viewTypeFolders == VIEW_TYPE_LIST
-    private var pinnedFolders = config.pinnedFolders
+    private var pinnedFolders = if (isVaultMode) vaultPinnedPaths else config.pinnedFolders
     private var scrollHorizontally = config.scrollHorizontally
     private var animateGifs = config.animateGifs
     private var cropThumbnails = config.cropThumbnails
@@ -258,6 +259,12 @@ class DirectoryAdapter(
             menu.findItem(R.id.cab_edit)?.isVisible = isOneMediaSelected && firstMedia != null && firstMedia.type != TYPE_SVGS && firstMedia.type != TYPE_VIDEOS
             menu.findItem(R.id.cab_open_with)?.isVisible = isOneMediaSelected
             menu.findItem(R.id.cab_set_as)?.isVisible = isOneMediaSelected && firstMedia != null && firstMedia.type != TYPE_VIDEOS
+            if (hasDirs && !hasMedia) {
+                checkPinBtnVisibility(menu, selectedDirs.mapTo(ArrayList()) { it.path })
+            } else {
+                menu.findItem(R.id.cab_pin)?.isVisible = false
+                menu.findItem(R.id.cab_unpin)?.isVisible = false
+            }
             return
         }
         val selectedDirs = getSelectedItems()
@@ -456,7 +463,7 @@ class DirectoryAdapter(
     }
 
     private fun checkPinBtnVisibility(menu: Menu, selectedPaths: ArrayList<String>) {
-        val pinnedFolders = config.pinnedFolders
+        val pinnedFolders = if (isVaultMode) vaultPinnedPaths else config.pinnedFolders
         menu.findItem(R.id.cab_pin).isVisible = selectedPaths.any { !pinnedFolders.contains(it) }
         menu.findItem(R.id.cab_unpin).isVisible = selectedPaths.any { pinnedFolders.contains(it) }
     }

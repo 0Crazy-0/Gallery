@@ -151,9 +151,11 @@ val Context.dateTakensDB: DateTakensDao
 
 val Context.recycleBin: File get() = filesDir
 
-fun Context.movePinnedDirectoriesToFront(dirs: ArrayList<Directory>): ArrayList<Directory> {
+fun Context.movePinnedDirectoriesToFront(
+    dirs: ArrayList<Directory>,
+    pinnedFolders: Set<String> = config.pinnedFolders
+): ArrayList<Directory> {
     val foundFolders = ArrayList<Directory>()
-    val pinnedFolders = config.pinnedFolders
 
     dirs.forEach {
         if (pinnedFolders.contains(it.path)) {

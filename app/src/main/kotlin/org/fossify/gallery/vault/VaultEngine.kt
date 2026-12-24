@@ -85,6 +85,11 @@ internal class VaultEngine(
         return withVault { VaultEditor(it, directory).clearAlbumOrder(albumIds) } != null
     }
 
+    /** Persists which albums are pinned to the top inside the encrypted catalog. */
+    fun setAlbumsPinned(albumIds: Set<String>, isPinned: Boolean): Boolean {
+        return withVault { VaultEditor(it, directory).setAlbumsPinned(albumIds, isPinned) } != null
+    }
+
     /** Deletes for good. There is no recycle bin in the vault. */
     fun delete(selection: VaultSelection): Boolean = withVault { operation ->
         val albums = operation.catalog.albums().subtreesOf(selection.albumIds)
