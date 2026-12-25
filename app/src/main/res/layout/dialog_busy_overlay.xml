@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
+    <!-- The FrameLayout pins the pill to the bottom and receives the window insets (padding),
+         while this LinearLayout lays out the loader and text horizontally. Neither is redundant. -->
     <LinearLayout
         android:id="@+id/busy_overlay_pill"
         android:layout_width="match_parent"
@@ -15,7 +18,8 @@
         android:paddingStart="20dp"
         android:paddingTop="14dp"
         android:paddingEnd="20dp"
-        android:paddingBottom="14dp">
+        android:paddingBottom="14dp"
+        tools:ignore="UselessParent">
 
         <org.fossify.gallery.views.OrbitLoaderView
             android:id="@+id/busy_overlay_loader"
