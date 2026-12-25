@@ -101,6 +101,8 @@ class VaultActivity : SimpleActivity() {
     private var contents = VaultContents(emptyList(), emptyList())
     private var showingVaultContent = false
     private var reloadOnResume = false
+    private var isSelectionModeActive = false
+    private var pendingDepositRefresh = false
     private var currentAlbumId: String? = null
     private var showAllMedia = false
     private var gridSpacing: GridSpacingItemDecoration? = null
@@ -609,24 +611,94 @@ class VaultActivity : SimpleActivity() {
         binding.vaultLockScreen.beGone()
         binding.vaultRefreshLayout.beVisible()
         ensureBackgroundThread {
-            val duplicates = vault.engine.recover().orEmpty()
+            val openResult = vault.engine.open()
             runOnUiThread {
-                if (duplicates.isNotEmpty()) {
+                if (openResult == null) {
+                    finish()
+                    return@runOnUiThread
+                }
+                contents = openResult.contents
+                renderContents()
+                if (openResult.duplicates.isNotEmpty() && !isFinishing && !isDestroyed) {
                     VaultDialogs.showMessageDialog(
                         activity = this,
                         title = getString(R.string.vault_recovery_duplicates_title),
-                        message = getString(R.string.vault_recovery_duplicates_message, duplicates.joinToString("\n"))
+                        message = getString(R.string.vault_recovery_duplicates_message, openResult.duplicates.joinToString("\n"))
                     )
                 }
                 runPendingImportsIfAny()
-                loadContents()
+                fillVideoDurations()
+                ingestDepositsInBackground()
             }
         }
+    }
+
+    private fun ingestDepositsInBackground() {
+        val hadNoContent = contents.items.isEmpty()
+        ensureBackgroundThread {
+            var refreshedOnce = false
+            var pendingRefresh = false
+            val duplicates = vault.engine.ingestPendingDeposits {
+                // Surface newly ingested content promptly when the vault was empty; otherwise refresh once at the end to avoid thrashing.
+                if (hadNoContent && !refreshedOnce) {
+                    refreshedOnce = true
+                    runOnUiThread { refreshContentsIfIdle() }
+                } else {
+                    pendingRefresh = true
+                }
+            }
+            vault.engine.ensureDepositKeypair()
+            if (pendingRefresh || duplicates.isNotEmpty()) {
+                runOnUiThread {
+                    if (!showingVaultContent || !vault.session.isUnlocked || isFinishing || isDestroyed) {
+                        return@runOnUiThread
+                    }
+                    if (pendingRefresh) {
+                        refreshContentsIfIdle()
+                    }
+                    if (duplicates.isNotEmpty()) {
+                        VaultDialogs.showMessageDialog(
+                            activity = this,
+                            title = getString(R.string.vault_recovery_duplicates_title),
+                            message = getString(R.string.vault_recovery_duplicates_message, duplicates.joinToString("\n"))
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onSupportActionModeStarted(mode: androidx.appcompat.view.ActionMode) {
+        super.onSupportActionModeStarted(mode)
+        isSelectionModeActive = true
+    }
+
+    override fun onSupportActionModeFinished(mode: androidx.appcompat.view.ActionMode) {
+        super.onSupportActionModeFinished(mode)
+        isSelectionModeActive = false
+        if (pendingDepositRefresh && showingVaultContent && vault.session.isUnlocked && !isFinishing && !isDestroyed) {
+            pendingDepositRefresh = false
+            val scrollState = binding.vaultGrid.layoutManager?.onSaveInstanceState()
+            loadContents { binding.vaultGrid.layoutManager?.onRestoreInstanceState(scrollState) }
+        }
+    }
+
+    private fun refreshContentsIfIdle() {
+        if (!showingVaultContent || !vault.session.isUnlocked || isFinishing || isDestroyed) {
+            return
+        }
+        if (isSelectionModeActive) {
+            pendingDepositRefresh = true
+            return
+        }
+        val scrollState = binding.vaultGrid.layoutManager?.onSaveInstanceState()
+        loadContents { binding.vaultGrid.layoutManager?.onRestoreInstanceState(scrollState) }
     }
 
     private fun clearVaultContent() {
         screenTransition.cancel()
         showingVaultContent = false
+        pendingDepositRefresh = false
         contents = VaultContents(emptyList(), emptyList())
         binding.vaultGrid.adapter = null
         binding.vaultRefreshLayout.beGone()

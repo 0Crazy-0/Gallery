@@ -23,7 +23,8 @@ internal object VaultTransferHelper {
             return
         }
         val vault = Vault.getInstance(activity)
-        if (!vault.session.isUnlocked) {
+        val depositMode = !vault.session.isUnlocked
+        if (depositMode && (!vault.exists || !vault.canDepositWhileLocked)) {
             activity.startActivity(
                 Intent(activity, VaultActivity::class.java).apply {
                     if (folderPaths.isNotEmpty()) {
@@ -78,7 +79,7 @@ internal object VaultTransferHelper {
                     activity = activity,
                     title = activity.getString(R.string.move_to_vault),
                     message = message,
-                    onConfirm = { runImports(activity, plans, onComplete) }
+                    onConfirm = { runImports(activity, plans, depositMode, onComplete) }
                 )
             }
         }
@@ -100,6 +101,7 @@ internal object VaultTransferHelper {
     private fun runImports(
         activity: Activity,
         plans: List<VaultImportPlan>,
+        depositMode: Boolean,
         onComplete: () -> Unit
     ) {
         val vault = Vault.getInstance(activity)
@@ -109,7 +111,11 @@ internal object VaultTransferHelper {
             var moved = 0
             var failures = 0
             for (plan in plans) {
-                val report = vault.engine.import(plan)
+                val report = if (depositMode) {
+                    vault.deposit.deposit(plan)
+                } else {
+                    vault.engine.import(plan)
+                }
                 if (report == null) {
                     activity.runOnUiThread {
                         busy.dismiss()

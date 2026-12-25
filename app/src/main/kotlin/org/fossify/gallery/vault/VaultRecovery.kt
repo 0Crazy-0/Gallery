@@ -3,6 +3,11 @@ package org.fossify.gallery.vault
 import java.io.File
 import java.io.IOException
 
+internal data class VaultRecoveryResult(
+    val duplicates: List<String>,
+    val contents: VaultContents
+)
+
 /**
  * Finishes or undoes whatever was interrupted. Every step only goes ahead after checking what is on disk, so it can
  * itself be interrupted and run again.
@@ -10,15 +15,50 @@ import java.io.IOException
 internal class VaultRecovery(private val operation: VaultOperation) {
 
     /** Returns the paths of the files that are in the vault but also still outside of it. */
-    fun recover(): List<String> {
-        val albums = operation.catalog.albums().associateBy { it.id }
+    fun recover(): List<String> = recoverWithContents().duplicates
+
+    /**
+     * Runs recovery and returns the resulting stored catalog contents without decrypting the index again when
+     * nothing needed recovery or pruning.
+     */
+    fun recoverWithContents(): VaultRecoveryResult {
+        val albums = operation.catalog.albums()
+        val albumsById = albums.associateBy { it.id }
         val items = operation.catalog.items()
-        val duplicated = items.mapNotNull { recover(it, albums) }
-        operation.catalog.pruneEmptyAlbums()
+        var itemsChanged = false
+        val duplicated = ArrayList<String>()
+
+        for (item in items) {
+            if (item.state != VaultItemState.STORED) {
+                itemsChanged = true
+            }
+            recover(item, albumsById)?.let(duplicated::add)
+        }
+
+        val needsPrune = itemsChanged || hasEmptyAlbums(albums, items)
+        if (needsPrune) {
+            operation.catalog.pruneEmptyAlbums()
+        }
         if (items.any { it.state == VaultItemState.PENDING || it.state == VaultItemState.VERIFIED }) {
             operation.platform.onImportFinished()
         }
-        return duplicated
+
+        val contents = if (needsPrune) {
+            val storedItems = operation.catalog.items().filter { it.state == VaultItemState.STORED }
+            VaultContents(operation.catalog.albums(), storedItems)
+        } else {
+            VaultContents(albums, items)
+        }
+        return VaultRecoveryResult(duplicated, contents)
+    }
+
+    private fun hasEmptyAlbums(albums: List<VaultAlbum>, items: List<VaultItem>): Boolean {
+        if (albums.isEmpty()) {
+            return false
+        }
+        val used = items.mapNotNullTo(HashSet()) { it.albumId }
+        albums.mapNotNullTo(used) { it.parentId }
+        return albums.any { it.id !in used }
     }
 
     private fun recover(item: VaultItem, albums: Map<String, VaultAlbum>): String? {

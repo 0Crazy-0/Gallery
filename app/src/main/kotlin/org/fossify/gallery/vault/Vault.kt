@@ -35,14 +35,17 @@ internal class Vault private constructor(context: Context) {
     val unlocker = VaultUnlocker(environment)
     val enrollment = VaultEnrollment(environment)
     val planner = VaultImportPlanner(platform)
+    val deposit = VaultDeposit(directory, platform)
     val engine = VaultEngine(
         directory = directory,
         session = environment.session,
         index = VaultDatabase.create(context, directory).vaultIndex(),
-        platform = platform
+        platform = platform,
+        deposit = deposit
     )
 
     val exists: Boolean get() = environment.store.exists()
+    val canDepositWhileLocked: Boolean get() = deposit.hasPublicKey()
 
     /** Set when sharing took the user out of the vault, so that coming back asks to unlock it again. */
     var lockedBySharing = false
