@@ -289,7 +289,7 @@ class VaultActivity : SimpleActivity() {
             updateColors()
             findViewById<android.view.View>(org.fossify.commons.R.id.toolbar_container)
                 ?.defaultFocusHighlightEnabled = false
-            updateHintText(getString(R.string.vault))
+            updateHintText(getString(org.fossify.commons.R.string.search_in_placeholder, getString(R.string.vault)))
             onSearchTextChangedListener = { text ->
                 searchQuery = text
                 renderContents()
@@ -343,7 +343,7 @@ class VaultActivity : SimpleActivity() {
             currentAlbumId != null -> contents.albums.firstOrNull { it.id == currentAlbumId }
                 ?.let { getString(org.fossify.commons.R.string.search_in_placeholder, it.name) }
                 ?: getString(org.fossify.commons.R.string.search_files)
-            else -> getString(R.string.vault)
+            else -> getString(org.fossify.commons.R.string.search_in_placeholder, getString(R.string.vault))
         }
         binding.vaultMenu.updateHintText(hintText)
     }
