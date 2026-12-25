@@ -432,7 +432,7 @@
     <string name="vault_property_source">Ruta de origen</string>
     <string name="vault_unsupported_location">Solo se pueden mover a la bóveda archivos del almacenamiento interno.</string>
     <string name="vault_nothing_to_move">No hay fotos ni videos para mover.</string>
-    <string name="vault_moving">Moviendo a la bóveda…</string>
+    <string name="vault_moving">Agregando a la bóveda…</string>
     <string name="vault_retrieving">Retirando de la bóveda…</string>
     <string name="vault_locked_toast">La bóveda está cerrada.</string>
     <string name="vault_move_partial">Movidos: %1$d, fallidos: %2$d.</string>
@@ -478,4 +478,8 @@
     <string name="vault_lock_removed_offer">Muévelos a la bóveda para mantenerlos privados.</string>
     <string name="vault_not_now">Ahora no</string>
     <string name="vault_shortcut_unavailable">No disponible</string>
+    <string name="busy_copying">Copiando…</string>
+    <string name="busy_moving">Moviendo…</string>
+    <string name="busy_deleting">Borrando…</string>
+    <string name="busy_moving_to_bin">Moviendo a la papelera…</string>
 </resources>

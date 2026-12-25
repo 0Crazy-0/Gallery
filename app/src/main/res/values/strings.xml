@@ -451,7 +451,7 @@
     <string name="vault_property_source">Original path</string>
     <string name="vault_unsupported_location">Only files on internal storage can be moved to the vault.</string>
     <string name="vault_nothing_to_move">No photos or videos found to move.</string>
-    <string name="vault_moving">Moving to vault…</string>
+    <string name="vault_moving">Adding to vault…</string>
     <string name="vault_retrieving">Retrieving from vault…</string>
     <string name="vault_locked_toast">The vault is locked.</string>
     <string name="vault_move_partial">Moved: %1$d, failed: %2$d.</string>
@@ -495,4 +495,8 @@
     <string name="vault_lock_removed_offer">Move them into the vault to keep them private.</string>
     <string name="vault_not_now">Not now</string>
     <string name="vault_shortcut_unavailable">Not available</string>
+    <string name="busy_copying">Copying…</string>
+    <string name="busy_moving">Moving…</string>
+    <string name="busy_deleting">Deleting…</string>
+    <string name="busy_moving_to_bin">Moving to the Recycle Bin…</string>
 </resources>

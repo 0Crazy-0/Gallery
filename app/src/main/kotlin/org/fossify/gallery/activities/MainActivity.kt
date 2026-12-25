@@ -100,12 +100,14 @@ import org.fossify.gallery.R
 import org.fossify.gallery.adapters.DirectoryAdapter
 import org.fossify.gallery.databases.GalleryDatabase
 import org.fossify.gallery.databinding.ActivityMainBinding
+import org.fossify.gallery.dialogs.BusyOverlay
 import org.fossify.gallery.dialogs.ChangeSortingDialog
 import org.fossify.gallery.dialogs.ChangeViewTypeDialog
 import org.fossify.gallery.dialogs.FilterMediaDialog
 import org.fossify.gallery.dialogs.GrantAllFilesDialog
 import org.fossify.gallery.dialogs.ManageSpaceFoldersDialog
 import org.fossify.gallery.dialogs.MultiFolderPickerDialog
+import org.fossify.gallery.dialogs.isBulkOperation
 import org.fossify.gallery.extensions.addTempFolderIfNeeded
 import org.fossify.gallery.extensions.captureScrollPosition
 import org.fossify.gallery.extensions.checkRecycleBinAccepts
@@ -1416,37 +1418,25 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             .mapTo(ArrayList(safeFolders.size)) { FileDirItem(it.absolutePath, it.name, true) }
 
         val totalEntries = fileDirItems.size + spaceMedia.size
-        when {
-            totalEntries == 0 -> return
-            fileDirItems.size == 1 && spaceMedia.isEmpty() -> {
-                try {
-                    toast(
-                        String.format(
-                            getString(org.fossify.commons.R.string.deleting_folder),
-                            fileDirItems.first().name
-                        )
-                    )
-                } catch (e: Exception) {
-                    showErrorToast(e)
-                }
-            }
-
-            else -> {
-                val baseString = if (config.useRecycleBin && !config.tempSkipRecycleBin) {
-                    org.fossify.commons.R.plurals.moving_items_into_bin
-                } else {
-                    org.fossify.commons.R.plurals.deleting_items
-                }
-
-                toast(
-                    msg = resources.getQuantityString(
-                        baseString, totalEntries, totalEntries
-                    )
-                )
-            }
+        if (totalEntries == 0) {
+            return
         }
 
         val useRecycleBin = config.useRecycleBin && !config.tempSkipRecycleBin
+        val needsOverlay = fileDirItems.isNotEmpty() || isBulkOperation(spaceMedia.map { it.path })
+        val busy = if (needsOverlay) {
+            val message = if (useRecycleBin) R.string.busy_moving_to_bin else R.string.busy_deleting
+            BusyOverlay(this, message).apply { show() }
+        } else {
+            val baseString = if (useRecycleBin) {
+                org.fossify.commons.R.plurals.moving_items_into_bin
+            } else {
+                org.fossify.commons.R.plurals.deleting_items
+            }
+            toast(resources.getQuantityString(baseString, totalEntries, totalEntries))
+            null
+        }
+
         // on Android 11+ without all-files access only the contained media can be removed, not the folders
         val canRemoveFolders = !isRPlus() || isExternalStorageManager()
         if (useRecycleBin) {
@@ -1462,7 +1452,14 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 itemsToDelete.mapTo(pathsToDelete) { it.path }
 
                 ensureSpaceMediaInDB(spaceMedia)
-                checkRecycleBinAccepts(pathsToDelete) {
+                checkRecycleBinAccepts(
+                    paths = pathsToDelete,
+                    onCheckFailed = {
+                        busy?.dismiss()
+                        toast(org.fossify.commons.R.string.unknown_error_occurred)
+                    },
+                    onNameClash = { busy?.dismiss() }
+                ) {
                     val renamedPaths = ArrayList<String>()
                     movePathsInRecycleBin(pathsToDelete, tryMove = true, movedByRename = renamedPaths) { wasSuccess ->
                         if (wasSuccess) {
@@ -1472,7 +1469,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                             deleteFilteredFileDirItems(
                                 remainingItems, safeFolders, spaceMedia, originatingSpaceId, true,
                                 removeFolders = canRemoveFolders,
-                                sourcePaths = itemsToDelete.map { it.path }
+                                sourcePaths = itemsToDelete.map { it.path },
+                                busy = busy
                             )
                         } else {
                             // nothing is deleted after a failed transfer. Rolled back copies and untouched files keep
@@ -1487,6 +1485,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                                 }
 
                                 runOnUiThread {
+                                    busy?.dismiss()
                                     toast(org.fossify.commons.R.string.unknown_error_occurred)
                                     if (movedSpacePaths.isNotEmpty()) {
                                         onSpaceFoldersChanged()
@@ -1507,7 +1506,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 runOnUiThread {
                     deleteFilteredFileDirItems(
                         itemsToDelete, safeFolders, spaceMedia, originatingSpaceId, false,
-                        removeFolders = false
+                        removeFolders = false,
+                        busy = busy
                     )
                 }
             }
@@ -1518,7 +1518,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 .mapTo(ArrayList()) { medium -> medium.toFileDirItem() }
             deleteFilteredFileDirItems(
                 externalSpaceMedia, safeFolders, spaceMedia, originatingSpaceId, false,
-                removeFolders = true
+                removeFolders = true,
+                busy = busy
             )
         }
     }
@@ -1692,7 +1693,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         useRecycleBin: Boolean = config.useRecycleBin && !config.tempSkipRecycleBin,
         removeFolders: Boolean,
         // every path that was emptied by this deletion, including the ones moved away by a rename
-        sourcePaths: Collection<String> = fileDirItems.map { it.path }
+        sourcePaths: Collection<String> = fileDirItems.map { it.path },
+        busy: BusyOverlay? = null
     ) {
         val otgPath = config.OTGPath
         var hadDeleteFailure = false
@@ -1753,6 +1755,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 }
 
                 runOnUiThread {
+                    busy?.dismiss()
                     if (hadDeleteFailure) {
                         toast(org.fossify.commons.R.string.unknown_error_occurred)
                     }
@@ -1782,7 +1785,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                     val protectedPaths = sourcePaths.filterTo(HashSet()) { getDoesFilePathExist(it, otgPath) }
                     runOnUiThread {
                         deleteFoldersSequentially(
-                            foldersToDelete, protectedPaths, removedSubfolders, emptiedPaths = sourcePaths.toSet()
+                            foldersToDelete, protectedPaths, removedSubfolders,
+                            emptiedPaths = sourcePaths.toSet(), busy = busy
                         ) { wasSuccess ->
                             if (!wasSuccess) {
                                 hadDeleteFailure = true
@@ -1797,7 +1801,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
 
         if (fileDirItems.isNotEmpty()) {
-            deleteFiles(fileDirItems) { wasSuccess ->
+            deleteFilesBehindOverlay(fileDirItems, busy) { wasSuccess ->
                 ensureBackgroundThread {
                     // success can be reported when only some files were deleted, so each path is verified
                     if (wasSuccess && fileDirItems.none { getDoesFilePathExist(it.path, otgPath) }) {
@@ -1824,6 +1828,34 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
     }
 
+    // Commons' deleteFiles never calls back when a permission prompt is declined, so the prompts are gone through here
+    // with the overlay out of the way, and it only comes back once they were granted
+    private fun deleteFilesBehindOverlay(
+        files: List<FileDirItem>,
+        busy: BusyOverlay?,
+        callback: (wasSuccess: Boolean) -> Unit
+    ) {
+        val path = files.first().path
+        val asksForSaf = handleSAFDialog(path) { safGranted ->
+            if (!safGranted) {
+                return@handleSAFDialog
+            }
+
+            val asksForSdk30 = checkManageMediaOrHandleSAFDialogSdk30(path) { granted ->
+                if (granted) {
+                    busy?.show()
+                    deleteFiles(files, callback = callback)
+                }
+            }
+            if (asksForSdk30) {
+                busy?.pause()
+            }
+        }
+        if (asksForSaf) {
+            busy?.pause()
+        }
+    }
+
     private fun deleteFoldersSequentially(
         folders: List<FileDirItem>,
         keptPaths: Set<String>,
@@ -1832,6 +1864,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         anyFailed: Boolean = false,
         // paths that this deletion emptied, a file found at one of them is a replacement and is never deleted
         emptiedPaths: Set<String> = emptySet(),
+        busy: BusyOverlay? = null,
         callback: (allOk: Boolean) -> Unit
     ) {
         if (index >= folders.size) {
@@ -1842,7 +1875,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         val folder = folders[index]
         val onFolderDone = { ok: Boolean ->
             deleteFoldersSequentially(
-                folders, keptPaths, removedSubfolders, index + 1, anyFailed || !ok, emptiedPaths, callback
+                folders, keptPaths, removedSubfolders, index + 1, anyFailed || !ok, emptiedPaths, busy, callback
             )
         }
         val keepsReplacement = keptPaths.any { it.startsWith(folder.path.trimEnd('/') + "/") }
@@ -1888,7 +1921,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                         fileDirItem = folder,
                         allowDeleteFolder = true,
                         deleteFromDatabase = false,
-                        isProtected = isProtected
+                        isProtected = isProtected,
+                        busy = busy
                     ) { ok ->
                         if (ok) {
                             onFolderDone(true)

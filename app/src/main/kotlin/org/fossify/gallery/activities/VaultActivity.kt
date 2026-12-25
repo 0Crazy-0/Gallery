@@ -32,6 +32,7 @@ import org.fossify.gallery.R
 import org.fossify.gallery.adapters.DirectoryAdapter
 import org.fossify.gallery.adapters.MediaAdapter
 import org.fossify.gallery.databinding.ActivityVaultBinding
+import org.fossify.gallery.dialogs.BusyOverlay
 import org.fossify.gallery.dialogs.ChangeGroupingDialog
 import org.fossify.gallery.dialogs.ChangeSortingDialog
 import org.fossify.gallery.dialogs.ChangeViewTypeDialog
@@ -71,12 +72,15 @@ import org.fossify.gallery.vault.VaultSessionGuard
 import org.fossify.gallery.vault.VaultShares
 import org.fossify.gallery.vault.VaultTransferHelper
 import org.fossify.gallery.vault.VaultUnlockResult
+import org.fossify.gallery.vault.retrieveOverlay
 import org.fossify.gallery.vault.subtreesOf
 import org.fossify.gallery.vault.vaultContentUri
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.ceil
+
+private const val BULK_VAULT_DELETE = 15
 
 class VaultActivity : SimpleActivity() {
     companion object {
@@ -987,9 +991,15 @@ class VaultActivity : SimpleActivity() {
             }
             R.id.cab_delete -> {
                 VaultDialogs.showDeleteConfirmationDialog(this, count) {
+                    val busy = if (albumIds.isNotEmpty() || itemIds.size >= BULK_VAULT_DELETE) {
+                        BusyOverlay(this, R.string.busy_deleting).apply { show() }
+                    } else {
+                        null
+                    }
                     ensureBackgroundThread {
                         val deleted = vault.engine.delete(selection)
                         runOnUiThread {
+                            busy?.dismiss()
                             if (deleted) {
                                 finishSelectionMode()
                                 loadContents()
@@ -1204,11 +1214,15 @@ class VaultActivity : SimpleActivity() {
             canAddShowHiddenButton = false
         ) { destinationPath ->
             val destination = File(destinationPath)
+            val looseItems = contents.items.filter { it.id in selection.itemIds }
+            val busy = retrieveOverlay(selection.albumIds.isNotEmpty(), looseItems)
             val resolver = VaultConflictResolver { existing ->
                 val result = AtomicReference(VaultConflictResolution.SKIP)
                 val latch = CountDownLatch(1)
                 runOnUiThread {
+                    busy?.pause()
                     VaultDialogs.showConflictDialog(this, existing) { chosen ->
+                        busy?.show()
                         result.set(chosen)
                         latch.countDown()
                     }
@@ -1217,10 +1231,15 @@ class VaultActivity : SimpleActivity() {
                 result.get()
             }
 
-            toast(R.string.vault_retrieving)
+            if (busy == null) {
+                toast(R.string.vault_retrieving)
+            } else {
+                busy.show()
+            }
             ensureBackgroundThread {
                 val report = vault.engine.retrieve(selection, destination, resolver)
                 runOnUiThread {
+                    busy?.dismiss()
                     if (report == null) {
                         toast(R.string.vault_locked_toast)
                         return@runOnUiThread

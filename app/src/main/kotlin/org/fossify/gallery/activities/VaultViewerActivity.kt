@@ -59,6 +59,7 @@ import org.fossify.gallery.vault.VaultSessionGuard
 import org.fossify.gallery.vault.VaultShares
 import org.fossify.gallery.vault.VaultVideoPage
 import org.fossify.gallery.vault.VaultViewerPage
+import org.fossify.gallery.vault.retrieveOverlay
 import org.fossify.gallery.vault.vaultContentUri
 import java.io.File
 import java.util.concurrent.CountDownLatch
@@ -432,11 +433,14 @@ class VaultViewerActivity : BaseViewerActivity() {
             canAddShowHiddenButton = false
         ) { destinationPath ->
             val destination = File(destinationPath)
+            val busy = retrieveOverlay(includesAlbums = false, looseItems = listOf(item))
             val resolver = VaultConflictResolver { existing ->
                 val result = AtomicReference(VaultConflictResolution.SKIP)
                 val latch = CountDownLatch(1)
                 runOnUiThread {
+                    busy?.pause()
                     VaultDialogs.showConflictDialog(this, existing) { chosen ->
+                        busy?.show()
                         result.set(chosen)
                         latch.countDown()
                     }
@@ -445,10 +449,15 @@ class VaultViewerActivity : BaseViewerActivity() {
                 result.get()
             }
 
-            toast(R.string.vault_retrieving)
+            if (busy == null) {
+                toast(R.string.vault_retrieving)
+            } else {
+                busy.show()
+            }
             ensureBackgroundThread {
                 val report = vault.engine.retrieve(VaultSelection(itemIds = setOf(item.id)), destination, resolver)
                 runOnUiThread {
+                    busy?.dismiss()
                     if (report == null) {
                         toast(R.string.vault_locked_toast)
                         finish()

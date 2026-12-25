@@ -42,9 +42,11 @@ import org.fossify.gallery.activities.SettingsActivity
 import org.fossify.gallery.activities.SimpleActivity
 import org.fossify.gallery.activities.VideoPlayerActivity
 import org.fossify.gallery.dialogs.AllFilesPermissionDialog
+import org.fossify.gallery.dialogs.BusyOverlay
 import org.fossify.gallery.dialogs.PickDirectoryDialog
 import org.fossify.gallery.dialogs.ResizeMultipleImagesDialog
 import org.fossify.gallery.dialogs.ResizeWithPathDialog
+import org.fossify.gallery.dialogs.isBulkOperation
 import org.fossify.gallery.helpers.DIRECTORY
 import org.fossify.gallery.helpers.RECYCLE_BIN
 import org.fossify.gallery.helpers.TEMP_FOLDER_NAME
@@ -316,6 +318,7 @@ fun BaseSimpleActivity.performCopyMoveTo(
     fileDirItems: ArrayList<FileDirItem>,
     destination: String,
     isCopyOperation: Boolean,
+    includesAlbums: Boolean = false,
     callback: (destinationPath: String) -> Unit
 ) {
     if (fileDirItems.isEmpty()) {
@@ -338,8 +341,16 @@ fun BaseSimpleActivity.performCopyMoveTo(
 
     val source = itemsToTransfer[0].getParentPath()
     handleSAFDialog(source) { granted ->
-        if (granted) {
-            copyMoveFilesTo(itemsToTransfer, source.trimEnd('/'), destination, isCopyOperation, true, config.shouldShowHidden, callback)
+        if (!granted) {
+            return@handleSAFDialog
+        }
+
+        val sourcePath = source.trimEnd('/')
+        if (includesAlbums || isBulkOperation(itemsToTransfer.map { it.path })) {
+            copyMoveFilesWithOverlay(itemsToTransfer, sourcePath, destination, isCopyOperation, callback)
+        } else {
+            val showHidden = config.shouldShowHidden
+            copyMoveFilesTo(itemsToTransfer, sourcePath, destination, isCopyOperation, true, showHidden, callback)
         }
     }
 }
@@ -369,6 +380,7 @@ fun BaseSimpleActivity.tryCopyMoveFilesTo(
     isCopyOperation: Boolean,
     originatingSpaceId: String? = null,
     originatingSpaceMediaPaths: Collection<String> = emptyList(),
+    includesAlbums: Boolean = false,
     callback: (destinationPath: String) -> Unit
 ) {
     if (fileDirItems.isEmpty()) {
@@ -378,7 +390,7 @@ fun BaseSimpleActivity.tryCopyMoveFilesTo(
 
     val source = fileDirItems[0].getParentPath()
     val handleDestination: (String) -> Unit = { destination ->
-        performCopyMoveTo(fileDirItems, destination, isCopyOperation) { destinationPath ->
+        performCopyMoveTo(fileDirItems, destination, isCopyOperation, includesAlbums) { destinationPath ->
             removeMovedFilesFromSpace(originatingSpaceId, originatingSpaceMediaPaths, isCopyOperation)
             callback(destinationPath)
         }
@@ -396,6 +408,7 @@ fun BaseSimpleActivity.tryCopyMoveFilesTo(
 fun BaseSimpleActivity.tryDeleteFileDirItem(
     fileDirItem: FileDirItem, allowDeleteFolder: Boolean = false, deleteFromDatabase: Boolean,
     isProtected: ((File) -> Boolean)? = null,
+    busy: BusyOverlay? = null,
     callback: ((wasSuccess: Boolean) -> Unit)? = null
 ) {
     // Commons' deleteFile stays silent after a successful recursive folder delete and when a SAF
@@ -449,6 +462,7 @@ fun BaseSimpleActivity.tryDeleteFileDirItem(
 
         // Still there: Commons falls back to SAF, where a declined permission dialog is not reported
         val onPermission = { granted: Boolean ->
+            busy?.show()
             if (granted) {
                 delegateToCommons()
             } else {
@@ -456,8 +470,10 @@ fun BaseSimpleActivity.tryDeleteFileDirItem(
             }
         }
         when {
-            needsStupidWritePermissions(path) -> handleSAFDialog(path, onPermission)
-            isAccessibleWithSAFSdk30(path) && !canManageMedia() -> handleSAFDialogSdk30(path, callback = onPermission)
+            needsStupidWritePermissions(path) -> if (handleSAFDialog(path, onPermission)) busy?.pause()
+            isAccessibleWithSAFSdk30(path) && !canManageMedia() -> {
+                if (handleSAFDialogSdk30(path, callback = onPermission)) busy?.pause()
+            }
             // a plain local folder that the delete above could not remove has nothing left that Commons could do
             isProtected != null -> report(false, false)
             else -> delegateToCommons()
@@ -741,6 +757,7 @@ fun BaseSimpleActivity.revertRecycleBinCopies(
 fun BaseSimpleActivity.checkRecycleBinAccepts(
     paths: List<String>,
     onCheckFailed: () -> Unit = { toast(org.fossify.commons.R.string.unknown_error_occurred) },
+    onNameClash: () -> Unit = {},
     onAccepted: () -> Unit
 ) {
     ensureBackgroundThread {
@@ -755,7 +772,10 @@ fun BaseSimpleActivity.checkRecycleBinAccepts(
         val clashingPath = refusedPath
         when {
             checkFailed -> runOnUiThread { onCheckFailed() }
-            clashingPath != null -> runOnUiThread { showRecycleBinNameClashDialog(clashingPath.getFilenameFromPath()) }
+            clashingPath != null -> runOnUiThread {
+                onNameClash()
+                showRecycleBinNameClashDialog(clashingPath.getFilenameFromPath())
+            }
             else -> runOnUiThread { onAccepted() }
         }
     }

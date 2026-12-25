@@ -6,6 +6,7 @@ import org.fossify.commons.extensions.toast
 import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.gallery.R
 import org.fossify.gallery.activities.VaultActivity
+import org.fossify.gallery.dialogs.BusyOverlay
 import java.io.File
 
 /** Moves selected folders or media into the vault, confirming counts and non-media skips before importing. */
@@ -102,14 +103,18 @@ internal object VaultTransferHelper {
         onComplete: () -> Unit
     ) {
         val vault = Vault.getInstance(activity)
-        activity.toast(R.string.vault_moving)
+        val busy = BusyOverlay(activity, R.string.vault_moving)
+        busy.show()
         ensureBackgroundThread {
             var moved = 0
             var failures = 0
             for (plan in plans) {
                 val report = vault.engine.import(plan)
                 if (report == null) {
-                    activity.runOnUiThread { activity.toast(R.string.vault_locked_toast) }
+                    activity.runOnUiThread {
+                        busy.dismiss()
+                        activity.toast(R.string.vault_locked_toast)
+                    }
                     return@ensureBackgroundThread
                 }
                 moved += report.moved
@@ -117,6 +122,7 @@ internal object VaultTransferHelper {
             }
 
             activity.runOnUiThread {
+                busy.dismiss()
                 if (failures > 0) {
                     activity.toast(activity.getString(R.string.vault_move_partial, moved, failures))
                 } else {
