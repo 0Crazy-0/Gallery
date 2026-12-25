@@ -52,7 +52,6 @@ import org.fossify.commons.extensions.getProperTextColor
 import org.fossify.commons.extensions.getStorageDirectories
 import org.fossify.commons.extensions.getTimeFormat
 import org.fossify.commons.extensions.handleHiddenFolderPasswordProtection
-import org.fossify.commons.extensions.handleLockedFolderOpening
 import org.fossify.commons.extensions.hasAllPermissions
 import org.fossify.commons.extensions.hasOTGConnected
 import org.fossify.commons.extensions.hasPermission
@@ -101,12 +100,14 @@ import org.fossify.gallery.R
 import org.fossify.gallery.adapters.DirectoryAdapter
 import org.fossify.gallery.databases.GalleryDatabase
 import org.fossify.gallery.databinding.ActivityMainBinding
+import org.fossify.gallery.dialogs.BusyOverlay
 import org.fossify.gallery.dialogs.ChangeSortingDialog
 import org.fossify.gallery.dialogs.ChangeViewTypeDialog
 import org.fossify.gallery.dialogs.FilterMediaDialog
 import org.fossify.gallery.dialogs.GrantAllFilesDialog
 import org.fossify.gallery.dialogs.ManageSpaceFoldersDialog
 import org.fossify.gallery.dialogs.MultiFolderPickerDialog
+import org.fossify.gallery.dialogs.isBulkOperation
 import org.fossify.gallery.extensions.addTempFolderIfNeeded
 import org.fossify.gallery.extensions.captureScrollPosition
 import org.fossify.gallery.extensions.checkRecycleBinAccepts
@@ -186,7 +187,6 @@ import org.fossify.gallery.helpers.SAVED_PICKED_SOURCE_PATHS
 import org.fossify.gallery.helpers.SET_WALLPAPER_INTENT
 import org.fossify.gallery.helpers.SHOW_ALL
 import org.fossify.gallery.helpers.SHOW_TEMP_HIDDEN_DURATION
-import org.fossify.gallery.helpers.SKIP_AUTHENTICATION
 import org.fossify.gallery.helpers.SPACE_FILES
 import org.fossify.gallery.helpers.SPACE_PARENT_SUBFOLDERS
 import org.fossify.gallery.helpers.SpacesDrawerHelper
@@ -210,6 +210,7 @@ import org.fossify.gallery.models.Directory
 import org.fossify.gallery.models.Medium
 import org.fossify.gallery.models.ScrollPositionState
 import org.fossify.gallery.models.Space
+import org.fossify.gallery.vault.showRemovedLockNotice
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileNotFoundException
@@ -289,6 +290,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     private val mSpaceFetchGeneration = AtomicLong(0L)
     private var mWasDefaultFolderChecked = false
     private var mWasMediaManagementPromptShown = false
+    private var mIsRemovedLockNoticeShowing = false
     private var mLatestMediaId = 0L
     private var mLatestMediaDateId = 0L
 
@@ -615,6 +617,12 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             mSpacesDrawerHelper?.playDrawerCloseAnimation()
         }
         config.isThirdPartyIntent = false
+        if (!mIsInPickMode && !mIsThirdPartyIntent && !mIsRemovedLockNoticeShowing) {
+            mIsRemovedLockNoticeShowing = showRemovedLockNotice(
+                onMoved = { refreshItems() },
+                onDismiss = { mIsRemovedLockNoticeShowing = false }
+            )
+        }
         mDateFormat = config.dateFormat
         mTimeFormat = getTimeFormat()
 
@@ -645,7 +653,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
 
         val styleString =
-            "${config.folderStyle}${config.showFolderMediaCount}${config.limitFolderTitle}"
+            "${config.folderStyle}${config.showFolderMediaCount}${config.limitFolderTitle}" +
+                "${config.viewTypeFolders}${config.directorySorting}"
         if (mStoredStyleString != styleString) {
             setupAdapter(mDirs, forceRecreate = true)
         }
@@ -901,6 +910,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             binding.mainMenu.requireToolbar().menu.apply {
                 findItem(R.id.column_count).isVisible = config.viewTypeFolders == VIEW_TYPE_GRID
                 findItem(R.id.set_as_default_folder).isVisible = config.defaultFolder.isNotEmpty()
+                findItem(R.id.open_vault)?.isVisible = !mIsInPickMode && !mIsPickImageIntent && !mIsPickVideoIntent && !mIsGetImageContentIntent
                 findItem(R.id.open_recycle_bin).isVisible =
                     config.useRecycleBin && !config.showRecycleBinAtFolders
                 findItem(R.id.add_folder_to_space)?.isVisible = activeSpace != null
@@ -969,6 +979,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 R.id.stop_showing_excluded -> tryToggleTemporarilyShowExcluded()
                 R.id.create_new_folder -> createNewFolder()
                 R.id.open_recycle_bin -> openRecycleBin()
+                R.id.open_vault -> startActivity(Intent(this, VaultActivity::class.java))
                 R.id.column_count -> changeColumnCount()
                 R.id.set_as_default_folder -> setAsDefaultFolder()
                 R.id.settings -> launchSettings()
@@ -1022,7 +1033,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             mStoredAnimateGifs = animateGifs
             mStoredCropThumbnails = cropThumbnails
             mStoredScrollHorizontally = scrollHorizontally
-            mStoredStyleString = "$folderStyle$showFolderMediaCount$limitFolderTitle"
+            mStoredStyleString = "$folderStyle$showFolderMediaCount$limitFolderTitle" +
+                "$viewTypeFolders$directorySorting"
         }
     }
 
@@ -1384,10 +1396,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             it.isDirectory && !isProtectedSystemPath(it.absolutePath, storageRoots, this)
         }
 
-        // the selected folders were already unlocked by the caller, the locked ones inside them were not
-        resolveLockedSubfolders(safeFolders) { keptPaths ->
-            deleteSafeFolders(safeFolders, spaceMedia, originatingSpaceId, keptPaths, showHidden)
-        }
+        deleteSafeFolders(safeFolders, spaceMedia, originatingSpaceId, showHidden)
     }
 
     // what moving these folders to the recycle bin takes, collected the same way the deletion does it. Anything
@@ -1395,7 +1404,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     override fun scanRecycleBinMove(folders: List<File>, showHidden: Boolean): Set<String> {
         val fileDirItems = folders.map { FileDirItem(it.absolutePath, it.name, true) }
         return collectFolderMediaItems(
-            fileDirItems, emptyList(), includeAllMedia = false, keptPaths = emptySet(), showHidden = showHidden
+            fileDirItems, emptyList(), includeAllMedia = false, showHidden = showHidden
         ).mapTo(HashSet()) { it.path }
     }
 
@@ -1403,47 +1412,31 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         safeFolders: ArrayList<File>,
         spaceMedia: List<Medium>,
         originatingSpaceId: String?,
-        keptPaths: Set<String>,
         showHidden: Boolean
     ) {
-        // a selected folder inside a subtree that stayed locked is left intact like the rest of that subtree
-        safeFolders.removeAll { it.absolutePath.isPathInSpace(keptPaths) }
-
         val fileDirItems = safeFolders
             .mapTo(ArrayList(safeFolders.size)) { FileDirItem(it.absolutePath, it.name, true) }
 
         val totalEntries = fileDirItems.size + spaceMedia.size
-        when {
-            totalEntries == 0 -> return
-            fileDirItems.size == 1 && spaceMedia.isEmpty() -> {
-                try {
-                    toast(
-                        String.format(
-                            getString(org.fossify.commons.R.string.deleting_folder),
-                            fileDirItems.first().name
-                        )
-                    )
-                } catch (e: Exception) {
-                    showErrorToast(e)
-                }
-            }
-
-            else -> {
-                val baseString = if (config.useRecycleBin && !config.tempSkipRecycleBin) {
-                    org.fossify.commons.R.plurals.moving_items_into_bin
-                } else {
-                    org.fossify.commons.R.plurals.deleting_items
-                }
-
-                toast(
-                    msg = resources.getQuantityString(
-                        baseString, totalEntries, totalEntries
-                    )
-                )
-            }
+        if (totalEntries == 0) {
+            return
         }
 
         val useRecycleBin = config.useRecycleBin && !config.tempSkipRecycleBin
+        val needsOverlay = fileDirItems.isNotEmpty() || isBulkOperation(spaceMedia.map { it.path })
+        val busy = if (needsOverlay) {
+            val message = if (useRecycleBin) R.string.busy_moving_to_bin else R.string.busy_deleting
+            BusyOverlay(this, message).apply { show() }
+        } else {
+            val baseString = if (useRecycleBin) {
+                org.fossify.commons.R.plurals.moving_items_into_bin
+            } else {
+                org.fossify.commons.R.plurals.deleting_items
+            }
+            toast(resources.getQuantityString(baseString, totalEntries, totalEntries))
+            null
+        }
+
         // on Android 11+ without all-files access only the contained media can be removed, not the folders
         val canRemoveFolders = !isRPlus() || isExternalStorageManager()
         if (useRecycleBin) {
@@ -1451,7 +1444,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 // only the visible media is binned, everything else is deleted permanently with its folder
                 val portraitCoverPaths = HashSet<String>()
                 val itemsToDelete = collectFolderMediaItems(
-                    fileDirItems, spaceMedia, includeAllMedia = false, keptPaths = keptPaths,
+                    fileDirItems, spaceMedia, includeAllMedia = false,
                     showHidden = showHidden, portraitCoverPaths = portraitCoverPaths
                 )
                 markPortraitCovers(portraitCoverPaths)
@@ -1459,7 +1452,14 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 itemsToDelete.mapTo(pathsToDelete) { it.path }
 
                 ensureSpaceMediaInDB(spaceMedia)
-                checkRecycleBinAccepts(pathsToDelete) {
+                checkRecycleBinAccepts(
+                    paths = pathsToDelete,
+                    onCheckFailed = {
+                        busy?.dismiss()
+                        toast(org.fossify.commons.R.string.unknown_error_occurred)
+                    },
+                    onNameClash = { busy?.dismiss() }
+                ) {
                     val renamedPaths = ArrayList<String>()
                     movePathsInRecycleBin(pathsToDelete, tryMove = true, movedByRename = renamedPaths) { wasSuccess ->
                         if (wasSuccess) {
@@ -1468,8 +1468,9 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                             val remainingItems = itemsToDelete.filterTo(ArrayList()) { it.path !in renamed }
                             deleteFilteredFileDirItems(
                                 remainingItems, safeFolders, spaceMedia, originatingSpaceId, true,
-                                removeFolders = canRemoveFolders, keptPaths = keptPaths,
-                                sourcePaths = itemsToDelete.map { it.path }
+                                removeFolders = canRemoveFolders,
+                                sourcePaths = itemsToDelete.map { it.path },
+                                busy = busy
                             )
                         } else {
                             // nothing is deleted after a failed transfer. Rolled back copies and untouched files keep
@@ -1484,6 +1485,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                                 }
 
                                 runOnUiThread {
+                                    busy?.dismiss()
                                     toast(org.fossify.commons.R.string.unknown_error_occurred)
                                     if (movedSpacePaths.isNotEmpty()) {
                                         onSpaceFoldersChanged()
@@ -1499,100 +1501,33 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         } else if (isRPlus() && !isExternalStorageManager()) {
             ensureBackgroundThread {
                 val itemsToDelete = collectFolderMediaItems(
-                    fileDirItems, spaceMedia, includeAllMedia = true, keptPaths = keptPaths, showHidden = showHidden
+                    fileDirItems, spaceMedia, includeAllMedia = true, showHidden = showHidden
                 )
                 runOnUiThread {
                     deleteFilteredFileDirItems(
                         itemsToDelete, safeFolders, spaceMedia, originatingSpaceId, false,
-                        removeFolders = false, keptPaths = keptPaths
+                        removeFolders = false,
+                        busy = busy
                     )
                 }
             }
         } else {
             val folderPaths = safeFolders.map { file -> file.absolutePath }
             val externalSpaceMedia = spaceMedia
-                .filter { medium -> !medium.path.isPathInSpace(folderPaths) && !medium.path.isPathInSpace(keptPaths) }
+                .filter { medium -> !medium.path.isPathInSpace(folderPaths) }
                 .mapTo(ArrayList()) { medium -> medium.toFileDirItem() }
             deleteFilteredFileDirItems(
                 externalSpaceMedia, safeFolders, spaceMedia, originatingSpaceId, false,
-                removeFolders = true, keptPaths = keptPaths
+                removeFolders = true,
+                busy = busy
             )
         }
-    }
-
-    // Locked subfolders can't be covered by the lock of the selected parent, so each one is resolved here
-    // before its contents are moved or deleted. Those that stay locked are returned and left intact.
-    private fun resolveLockedSubfolders(roots: List<File>, onResolved: (Set<String>) -> Unit) {
-        if (roots.isEmpty()) {
-            onResolved(emptySet())
-            return
-        }
-
-        ensureBackgroundThread {
-            val queued = roots.mapTo(HashSet()) { it.absolutePath }
-            val pending = ArrayDeque<File>()
-            roots.forEach { root ->
-                findLockedSubfolders(root, queued).forEach { pending.addLast(it) }
-            }
-            runOnUiThread { unlockNextSubfolder(pending, queued, HashSet(), onResolved) }
-        }
-    }
-
-    private fun unlockNextSubfolder(
-        pending: ArrayDeque<File>,
-        queued: MutableSet<String>,
-        keptPaths: MutableSet<String>,
-        onResolved: (Set<String>) -> Unit
-    ) {
-        // parents go first, so nothing is asked about a folder inside a subtree that stays locked
-        val folder = pending.minByOrNull { it.absolutePath.length }
-        if (folder == null) {
-            onResolved(keptPaths)
-            return
-        }
-        pending.remove(folder)
-
-        handleLockedFolderOpening(folder.absolutePath) { unlocked ->
-            if (unlocked) {
-                // the locked folders inside it can only be reached once it is open
-                ensureBackgroundThread {
-                    findLockedSubfolders(folder, queued).forEach { pending.addLast(it) }
-                    runOnUiThread { unlockNextSubfolder(pending, queued, keptPaths, onResolved) }
-                }
-            } else {
-                keptPaths.add(folder.absolutePath)
-                pending.removeAll { it.absolutePath.isPathInSpace(keptPaths) }
-                unlockNextSubfolder(pending, queued, keptPaths, onResolved)
-            }
-        }
-    }
-
-    private fun findLockedSubfolders(root: File, queued: MutableSet<String>): List<File> {
-        val lockedFolders = ArrayList<File>()
-        val queue = ArrayDeque<File>()
-        queue.addLast(root)
-        while (queue.isNotEmpty()) {
-            val dir = queue.removeFirst()
-            dir.listFiles()?.forEach { child ->
-                if (child.isDirectory && !Files.isSymbolicLink(child.toPath())) {
-                    if (config.isFolderProtected(child.absolutePath)) {
-                        if (queued.add(child.absolutePath)) {
-                            lockedFolders.add(child)
-                        }
-                    } else {
-                        queue.addLast(child)
-                    }
-                }
-            }
-        }
-        return lockedFolders
     }
 
     private fun collectFolderMediaItems(
         fileDirItems: List<FileDirItem>,
         spaceMedia: List<Medium>,
         includeAllMedia: Boolean,
-        keptPaths: Set<String>,
         showHidden: Boolean,
         portraitCoverPaths: MutableSet<String> = HashSet()
     ): ArrayList<FileDirItem> {
@@ -1638,7 +1573,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             // MediaFetcher shows a portrait folder through its cover, whatever the type filter says. A visible portrait
             // is binned as a whole, and when its cover can't be binned it is treated like any other folder.
             val portraitCover = if (
-                showPortraits && dir.name.startsWith("img_", true) && !config.isFolderProtected(dir.absolutePath)
+                showPortraits && dir.name.startsWith("img_", true)
             ) {
                 files.firstOrNull { it.name.contains("cover", true) } ?: files.firstOrNull()
             } else {
@@ -1657,7 +1592,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 }
 
                 if (file.isDirectory) {
-                    if (!Files.isSymbolicLink(file.toPath()) && !keptPaths.contains(file.absolutePath)) {
+                    if (!Files.isSymbolicLink(file.toPath())) {
                         queue.addLast(file)
                     }
                 } else if (file.absolutePath.isMediaFile()) {
@@ -1679,8 +1614,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
 
         spaceMedia.forEach { medium ->
-            // media inside a subtree that stayed locked is left intact like the rest of that subtree
-            if (!medium.path.isPathInSpace(keptPaths) && seenPaths.add(medium.path)) {
+            if (seenPaths.add(medium.path)) {
                 itemsToDelete.add(medium.toFileDirItem())
             }
         }
@@ -1758,9 +1692,9 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         originatingSpaceId: String? = config.getActiveSpace()?.id,
         useRecycleBin: Boolean = config.useRecycleBin && !config.tempSkipRecycleBin,
         removeFolders: Boolean,
-        keptPaths: Set<String>,
         // every path that was emptied by this deletion, including the ones moved away by a rename
-        sourcePaths: Collection<String> = fileDirItems.map { it.path }
+        sourcePaths: Collection<String> = fileDirItems.map { it.path },
+        busy: BusyOverlay? = null
     ) {
         val otgPath = config.OTGPath
         var hadDeleteFailure = false
@@ -1821,6 +1755,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 }
 
                 runOnUiThread {
+                    busy?.dismiss()
                     if (hadDeleteFailure) {
                         toast(org.fossify.commons.R.string.unknown_error_occurred)
                     }
@@ -1847,10 +1782,11 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 ensureBackgroundThread {
                     // a file that is at one of the emptied paths now is a replacement, not what was deleted, so the
                     // recursive stage keeps it. Folders that end up without any file are still removed.
-                    val protectedPaths = keptPaths + sourcePaths.filter { getDoesFilePathExist(it, otgPath) }
+                    val protectedPaths = sourcePaths.filterTo(HashSet()) { getDoesFilePathExist(it, otgPath) }
                     runOnUiThread {
                         deleteFoldersSequentially(
-                            foldersToDelete, protectedPaths, removedSubfolders, emptiedPaths = sourcePaths.toSet()
+                            foldersToDelete, protectedPaths, removedSubfolders,
+                            emptiedPaths = sourcePaths.toSet(), busy = busy
                         ) { wasSuccess ->
                             if (!wasSuccess) {
                                 hadDeleteFailure = true
@@ -1865,7 +1801,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
 
         if (fileDirItems.isNotEmpty()) {
-            deleteFiles(fileDirItems) { wasSuccess ->
+            deleteFilesBehindOverlay(fileDirItems, busy) { wasSuccess ->
                 ensureBackgroundThread {
                     // success can be reported when only some files were deleted, so each path is verified
                     if (wasSuccess && fileDirItems.none { getDoesFilePathExist(it.path, otgPath) }) {
@@ -1881,7 +1817,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                                 .forEach { mediaDB.deleteMediumPath(it.path) }
                         }
                         if (removeFolders) {
-                            folders.forEach { deleteEmptyFolderTree(it, keptPaths, removedSubfolders) }
+                            folders.forEach { deleteEmptyFolderTree(it, removedSubfolders) }
                         }
                         runOnUiThread { finishDeleteFolders() }
                     }
@@ -1889,6 +1825,34 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             }
         } else {
             deleteTargetFolders()
+        }
+    }
+
+    // Commons' deleteFiles never calls back when a permission prompt is declined, so the prompts are gone through here
+    // with the overlay out of the way, and it only comes back once they were granted
+    private fun deleteFilesBehindOverlay(
+        files: List<FileDirItem>,
+        busy: BusyOverlay?,
+        callback: (wasSuccess: Boolean) -> Unit
+    ) {
+        val path = files.first().path
+        val asksForSaf = handleSAFDialog(path) { safGranted ->
+            if (!safGranted) {
+                return@handleSAFDialog
+            }
+
+            val asksForSdk30 = checkManageMediaOrHandleSAFDialogSdk30(path) { granted ->
+                if (granted) {
+                    busy?.show()
+                    deleteFiles(files, callback = callback)
+                }
+            }
+            if (asksForSdk30) {
+                busy?.pause()
+            }
+        }
+        if (asksForSaf) {
+            busy?.pause()
         }
     }
 
@@ -1900,6 +1864,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         anyFailed: Boolean = false,
         // paths that this deletion emptied, a file found at one of them is a replacement and is never deleted
         emptiedPaths: Set<String> = emptySet(),
+        busy: BusyOverlay? = null,
         callback: (allOk: Boolean) -> Unit
     ) {
         if (index >= folders.size) {
@@ -1910,10 +1875,10 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         val folder = folders[index]
         val onFolderDone = { ok: Boolean ->
             deleteFoldersSequentially(
-                folders, keptPaths, removedSubfolders, index + 1, anyFailed || !ok, emptiedPaths, callback
+                folders, keptPaths, removedSubfolders, index + 1, anyFailed || !ok, emptiedPaths, busy, callback
             )
         }
-        val keepsLockedSubtree = keptPaths.any { it.startsWith(folder.path.trimEnd('/') + "/") }
+        val keepsReplacement = keptPaths.any { it.startsWith(folder.path.trimEnd('/') + "/") }
 
         ensureBackgroundThread {
             // Commons' deleteFileBg never calls back when it removes a non-empty folder through its
@@ -1935,15 +1900,15 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 if (!deleted && !keptReplacement && !Files.isSymbolicLink(dir.toPath())) {
                     keptReplacement = holdsEmptiedFile(dir, emptiedPaths)
                 }
-                onlyKeptSubtreesLeft = !deleted && (keepsLockedSubtree || keptReplacement) &&
+                onlyKeptSubtreesLeft = !deleted && (keepsReplacement || keptReplacement) &&
                     holdsOnlyKeptSubtrees(dir, keptPaths + emptiedPaths)
             }
 
             runOnUiThread {
                 if (deleted) {
                     onFolderDone(true)
-                } else if (keepsLockedSubtree || keptReplacement) {
-                    // the locked subtree or a replacement stays on purpose, but anything else that could not be
+                } else if (keepsReplacement || keptReplacement) {
+                    // a replacement stays on purpose, but anything else that could not be
                     // deleted is a failure. The recursive fallback below must be skipped, it would delete them too
                     onFolderDone(onlyKeptSubtreesLeft)
                 } else {
@@ -1956,7 +1921,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                         fileDirItem = folder,
                         allowDeleteFolder = true,
                         deleteFromDatabase = false,
-                        isProtected = isProtected
+                        isProtected = isProtected,
+                        busy = busy
                     ) { ok ->
                         if (ok) {
                             onFolderDone(true)
@@ -1988,18 +1954,17 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     }
 
     // only removes directories that end up without any file, anything else is left untouched
-    private fun deleteEmptyFolderTree(dir: File, keptPaths: Set<String>, removedSubfolders: MutableList<String>) {
+    private fun deleteEmptyFolderTree(dir: File, removedSubfolders: MutableList<String>) {
         if (isPathOnOTG(dir.path) ||
             isRestrictedSAFOnlyRoot(dir.path) ||
-            Files.isSymbolicLink(dir.toPath()) ||
-            keptPaths.contains(dir.absolutePath)
+            Files.isSymbolicLink(dir.toPath())
         ) {
             return
         }
 
         dir.listFiles()?.forEach { child ->
             if (child.isDirectory) {
-                deleteEmptyFolderTree(child, keptPaths, removedSubfolders)
+                deleteEmptyFolderTree(child, removedSubfolders)
             }
         }
         if (dir.delete()) {
@@ -2314,14 +2279,9 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
     private fun itemClicked(path: String) {
         saveMainActivityScrollState()
-        handleLockedFolderOpening(path) { success ->
-            if (success) {
-                Intent(this, MediaActivity::class.java).apply {
-                    putExtra(SKIP_AUTHENTICATION, true)
-                    putExtra(DIRECTORY, path)
-                    handleMediaIntent(this)
-                }
-            }
+        Intent(this, MediaActivity::class.java).apply {
+            putExtra(DIRECTORY, path)
+            handleMediaIntent(this)
         }
     }
 
@@ -3070,14 +3030,12 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         pathPrefix: String = mCurrentPathPrefix,
         activeSpace: Space? = config.getActiveSpace()
     ): Boolean {
-        // a locked album keeps its tile, so its media are still only reachable after unlocking it;
-        // multi-pick requests also keep the tile to open MediaActivity, since DirectoryAdapter lacks selection confirmation
+        // multi-pick requests keep the tile to open MediaActivity, since DirectoryAdapter lacks selection confirmation
         return !mIsInPickMode &&
             !mAllowPickingMultiple &&
             pathPrefix.isNotEmpty() &&
             config.getSpaceGroupDirectSubfolders(activeSpace) &&
-            !config.getFolderIncludeSubfolders(pathPrefix) &&
-            !config.isFolderProtected(pathPrefix)
+            !config.getFolderIncludeSubfolders(pathPrefix)
     }
 
     private fun getFolderMediaKey(path: String, activeSpace: Space?) =
@@ -3162,9 +3120,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     ): ArrayList<Medium> {
         return if (activeSpace != null && currentPathPrefix.isEmpty()) {
             synchronized(mDirsFetchLock) {
-                mSpaceMedia.filterNotTo(ArrayList()) {
-                    config.isFolderProtected(it.path.getParentPath())
-                }
+                ArrayList(mSpaceMedia)
             }
         } else {
             ArrayList()
@@ -3855,11 +3811,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             toast(org.fossify.commons.R.string.system_folder_copy_restriction, Toast.LENGTH_LONG)
             return
         }
-        handleLockedFolderOpening(path) { success ->
-            if (success) {
-                finishWithDestination(path)
-            }
-        }
+        finishWithDestination(path)
     }
 
     private fun togglePickedSourcePath(path: String) {

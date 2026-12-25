@@ -7,6 +7,7 @@ ksp = "2.3.16"
 detekt = "2.0.0-alpha.8"
 detektCompose = "0.7.0"
 #AndroidX
+androidx-biometric = "1.4.0-alpha02"
 androidx-activity-compose = "1.12.4"
 androidx-compose = "1.7.6"
 androidx-compose-material3 = "1.4.0"
@@ -19,6 +20,8 @@ androidx-documentfile = "1.1.0"
 exif = "1.0.1"
 #Room
 room = "2.8.5"
+#Tink
+tink = "1.23.0"
 #Fossify
 commons = "7.1.3"
 #Gradle4
@@ -50,6 +53,7 @@ app-build-kotlinJVMTarget = "17"
 #jetbrains
 kotlin-gradle-plugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
 #AndroidX
+androidx-biometric = { module = "androidx.biometric:biometric", version.ref = "androidx-biometric" }
 androidx-lifecycle-runtime = { module = "androidx.lifecycle:lifecycle-runtime", version.ref = "androidx-lifecycle" }
 androidx-media3-exoplayer = { module = "androidx.media3:media3-exoplayer", version.ref = "media3Exoplayer" }
 androidx-swiperefreshlayout = { module = "androidx.swiperefreshlayout:swiperefreshlayout", version.ref = "androidx-swiperefreshlayout" }
@@ -72,6 +76,8 @@ compose-detekt = { module = "io.nlopez.compose.rules:detekt", version.ref = "det
 fossify-commons = { module = "org.fossify:commons", version.ref = "commons" }
 #Android Tools
 desugar-jdk-libs = { module = "com.android.tools:desugar_jdk_libs", version.ref = "desugarJdkLibs" }
+#Tink
+tink-android = { module = "com.google.crypto.tink:tink-android", version.ref = "tink" }
 #Other
 android-gif-drawable = { module = "pl.droidsonroids.gif:android-gif-drawable", version.ref = "androidGifDrawable" }
 android-image-cropper = { module = "com.vanniktech:android-image-cropper", version.ref = "androidImageCropper" }

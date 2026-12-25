@@ -1,0 +1,124 @@
+package org.fossify.gallery.vault
+
+import java.io.File
+import java.io.IOException
+
+internal data class VaultRecoveryResult(
+    val duplicates: List<String>,
+    val contents: VaultContents
+)
+
+/**
+ * Finishes or undoes whatever was interrupted. Every step only goes ahead after checking what is on disk, so it can
+ * itself be interrupted and run again.
+ */
+internal class VaultRecovery(private val operation: VaultOperation) {
+
+    /** Returns the paths of the files that are in the vault but also still outside of it. */
+    fun recover(): List<String> = recoverWithContents().duplicates
+
+    /**
+     * Runs recovery and returns the resulting stored catalog contents without decrypting the index again when
+     * nothing needed recovery or pruning.
+     */
+    fun recoverWithContents(): VaultRecoveryResult {
+        val albums = operation.catalog.albums()
+        val albumsById = albums.associateBy { it.id }
+        val items = operation.catalog.items()
+        var itemsChanged = false
+        val duplicated = ArrayList<String>()
+
+        for (item in items) {
+            if (item.state != VaultItemState.STORED) {
+                itemsChanged = true
+            }
+            recover(item, albumsById)?.let(duplicated::add)
+        }
+
+        val needsPrune = itemsChanged || hasEmptyAlbums(albums, items)
+        if (needsPrune) {
+            operation.catalog.pruneEmptyAlbums()
+        }
+        if (items.any { it.state == VaultItemState.PENDING || it.state == VaultItemState.VERIFIED }) {
+            operation.platform.onImportFinished()
+        }
+
+        val contents = if (needsPrune) {
+            val storedItems = operation.catalog.items().filter { it.state == VaultItemState.STORED }
+            VaultContents(operation.catalog.albums(), storedItems)
+        } else {
+            VaultContents(albums, items)
+        }
+        return VaultRecoveryResult(duplicated, contents)
+    }
+
+    private fun hasEmptyAlbums(albums: List<VaultAlbum>, items: List<VaultItem>): Boolean {
+        if (albums.isEmpty()) {
+            return false
+        }
+        val used = items.mapNotNullTo(HashSet()) { it.albumId }
+        albums.mapNotNullTo(used) { it.parentId }
+        return albums.any { it.id !in used }
+    }
+
+    private fun recover(item: VaultItem, albums: Map<String, VaultAlbum>): String? {
+        when (item.state) {
+            VaultItemState.PENDING -> operation.discard(item)
+            VaultItemState.VERIFIED -> return finishImport(item, albums)
+            VaultItemState.RESTORING -> finishRestore(item)
+            VaultItemState.REMOVING -> operation.remove(item)
+            VaultItemState.STORED -> Unit
+        }
+
+        return null
+    }
+
+    private fun finishImport(item: VaultItem, albums: Map<String, VaultAlbum>): String? {
+        if (!operation.platform.canModifyStorage()) {
+            return null
+        }
+
+        val source = File(item.sourcePath)
+        val isSound = operation.blobs.matches(operation.blobs.blob(item.id), item.id, item.sha256)
+        when {
+            !source.exists() -> if (isSound) operation.completeImport(item, albums)
+            !isSound -> operation.discard(item)
+            // something else is at that path by now, and it may be the only copy of it
+            !source.holds(item.sha256) -> {
+                operation.catalog.save(item.copy(state = VaultItemState.STORED))
+                return source.path
+            }
+
+            source.delete() -> operation.completeImport(item, albums)
+        }
+
+        return null
+    }
+
+    private fun finishRestore(item: VaultItem) {
+        if (!operation.platform.canModifyStorage()) {
+            return
+        }
+
+        val temporary = File(item.restoreTemporaryPath)
+        val target = File(item.restoreTargetPath)
+        val stored = item.copy(state = VaultItemState.STORED, restoreTemporaryPath = "", restoreTargetPath = "")
+        when {
+            temporary.exists() -> if (temporary.delete()) operation.catalog.save(stored)
+            target.holds(item.sha256) -> {
+                operation.platform.onRestored(target.path)
+                operation.remove(item)
+            }
+
+            else -> operation.catalog.save(stored)
+        }
+    }
+
+    private fun File.holds(sha256: String): Boolean {
+        return try {
+            isFile && sha256() == sha256
+        } catch (ignored: IOException) {
+            false
+        }
+    }
+}

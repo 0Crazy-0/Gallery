@@ -3,7 +3,6 @@ package org.fossify.gallery.adapters
 import android.content.Intent
 import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
-import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Icon
 import android.text.TextUtils
 import android.util.Log
@@ -24,10 +23,8 @@ import com.qtalk.recyclerviewfastscroller.RecyclerViewFastScroller
 import org.fossify.commons.activities.BaseSimpleActivity
 import org.fossify.commons.adapters.MyRecyclerViewAdapter
 import org.fossify.commons.dialogs.ConfirmationDialog
-import org.fossify.commons.dialogs.FolderLockingNoticeDialog
 import org.fossify.commons.dialogs.PropertiesDialog
 import org.fossify.commons.dialogs.RenameItemDialog
-import org.fossify.commons.dialogs.SecurityDialog
 import org.fossify.commons.extensions.applyColorFilter
 import org.fossify.commons.extensions.beGone
 import org.fossify.commons.extensions.beVisible
@@ -35,15 +32,12 @@ import org.fossify.commons.extensions.beVisibleIf
 import org.fossify.commons.extensions.containsNoMedia
 import org.fossify.commons.extensions.convertToBitmap
 import org.fossify.commons.extensions.doesThisOrParentHaveNoMedia
-import org.fossify.commons.extensions.getContrastColor
 import org.fossify.commons.extensions.getDoesFilePathExist
 import org.fossify.commons.extensions.getFilenameFromPath
 import org.fossify.commons.extensions.getFormattedDuration
 import org.fossify.commons.extensions.getOTGPublicPath
-import org.fossify.commons.extensions.getProperBackgroundColor
 import org.fossify.commons.extensions.getTimeFormat
 import org.fossify.commons.extensions.handleDeletePasswordProtection
-import org.fossify.commons.extensions.handleLockedFolderOpening
 import org.fossify.commons.extensions.hasOTGConnected
 import org.fossify.commons.extensions.isAStorageRootFolder
 import org.fossify.commons.extensions.isAccessibleWithSAFSdk30
@@ -62,7 +56,6 @@ import org.fossify.commons.extensions.rescanPaths
 import org.fossify.commons.extensions.showErrorToast
 import org.fossify.commons.extensions.toast
 import org.fossify.commons.helpers.FAVORITES
-import org.fossify.commons.helpers.SHOW_ALL_TABS
 import org.fossify.commons.helpers.SORT_BY_CUSTOM
 import org.fossify.commons.helpers.VIEW_TYPE_LIST
 import org.fossify.commons.helpers.ensureBackgroundThread
@@ -132,6 +125,9 @@ import org.fossify.gallery.interfaces.DirectoryOperationsListener
 import org.fossify.gallery.models.AlbumCover
 import org.fossify.gallery.models.Directory
 import org.fossify.gallery.models.Medium
+import org.fossify.gallery.vault.VaultImageRef
+import org.fossify.gallery.vault.VaultThumbnailLoader
+import org.fossify.gallery.vault.VaultTransferHelper
 import java.io.File
 import java.util.Collections
 
@@ -144,6 +140,11 @@ class DirectoryAdapter(
     val swipeRefreshLayout: SwipeRefreshLayout? = null,
     var spaceMedia: ArrayList<Medium> = ArrayList(),
     private var groupDirectSubfolders: Boolean = activity.config.getSpaceGroupDirectSubfolders(),
+    val isVaultMode: Boolean = false,
+    var vaultThumbnails: Map<String, VaultImageRef> = emptyMap(),
+    var vaultActionCallback: ((Int, List<String>, List<String>) -> Unit)? = null,
+    var vaultReorderCallback: ((List<String>) -> Unit)? = null,
+    private val vaultPinnedPaths: Set<String> = emptySet(),
     itemClick: (Any) -> Unit
 ) :
     MyRecyclerViewAdapter(activity, recyclerView, itemClick), ItemTouchHelperContract,
@@ -158,14 +159,13 @@ class DirectoryAdapter(
 
     private val config = activity.config
     private val isListViewType = config.viewTypeFolders == VIEW_TYPE_LIST
-    private var pinnedFolders = config.pinnedFolders
+    private var pinnedFolders = if (isVaultMode) vaultPinnedPaths else config.pinnedFolders
     private var scrollHorizontally = config.scrollHorizontally
     private var animateGifs = config.animateGifs
     private var cropThumbnails = config.cropThumbnails
     private var currentDirectoriesHash = dirs.hashCode()
     private var currentSpaceMediaHash = spaceMedia.hashCode()
     private val hasOTGConnected = activity.hasOTGConnected()
-    private var lockedFolderPaths = ArrayList<String>()
     private var isDragAndDropping = false
     private var startReorderDragListener: StartReorderDragListener? = null
     var isPickSourceMode = false
@@ -183,10 +183,9 @@ class DirectoryAdapter(
 
     init {
         setupDragListener(true)
-        fillLockedFolders()
     }
 
-    override fun getActionMenuId() = R.menu.cab_directories
+    override fun getActionMenuId() = if (isVaultMode) R.menu.cab_vault else R.menu.cab_directories
 
     private fun getSpaceMediaIndex(position: Int): Int = position - dirs.size
 
@@ -244,6 +243,30 @@ class DirectoryAdapter(
     override fun getItemCount(): Int = dirs.size + spaceMedia.size
 
     override fun prepareActionMode(menu: Menu) {
+        if (isVaultMode) {
+            val selectedDirs = getSelectedItems()
+            val hasDirs = selectedDirs.isNotEmpty()
+            val selectedMedia = getSelectedMediaItems()
+            val hasMedia = selectedMedia.isNotEmpty()
+            val isOneMediaSelected = !hasDirs && selectedMedia.size == 1
+            val isOneDirSelected = !hasMedia && selectedDirs.size == 1
+            val firstMedia = selectedMedia.firstOrNull()
+            menu.findItem(R.id.cab_move_to_top)?.isVisible = hasDirs && !hasMedia && isDragAndDropping
+            menu.findItem(R.id.cab_move_to_bottom)?.isVisible = hasDirs && !hasMedia && isDragAndDropping
+            menu.findItem(R.id.cab_change_order)?.isVisible = hasDirs && !hasMedia && dirs.size > 1
+            menu.findItem(R.id.cab_share)?.isVisible = !hasDirs && hasMedia
+            menu.findItem(R.id.cab_rename)?.isVisible = isOneMediaSelected || isOneDirSelected
+            menu.findItem(R.id.cab_edit)?.isVisible = isOneMediaSelected && firstMedia != null && firstMedia.type != TYPE_SVGS && firstMedia.type != TYPE_VIDEOS
+            menu.findItem(R.id.cab_open_with)?.isVisible = isOneMediaSelected
+            menu.findItem(R.id.cab_set_as)?.isVisible = isOneMediaSelected && firstMedia != null && firstMedia.type != TYPE_VIDEOS
+            if (hasDirs && !hasMedia) {
+                checkPinBtnVisibility(menu, selectedDirs.mapTo(ArrayList()) { it.path })
+            } else {
+                menu.findItem(R.id.cab_pin)?.isVisible = false
+                menu.findItem(R.id.cab_unpin)?.isVisible = false
+            }
+            return
+        }
         val selectedDirs = getSelectedItems()
         val selectedMedia = getSelectedMediaItems()
         val selectedPaths = selectedDirs.map { it.path } as ArrayList<String>
@@ -261,9 +284,6 @@ class DirectoryAdapter(
             findItem(R.id.cab_rename).isVisible = !hasMedia && isOneItemSelected && !selectedPaths.contains(FAVORITES) && !selectedPaths.contains(RECYCLE_BIN)
             findItem(R.id.cab_change_cover_image).isVisible = !hasMedia && isOneItemSelected
 
-            findItem(R.id.cab_lock).isVisible = !hasMedia && selectedPaths.any { !config.isFolderProtected(it) }
-            findItem(R.id.cab_unlock).isVisible = !hasMedia && selectedPaths.any { config.isFolderProtected(it) }
-
             findItem(R.id.cab_empty_recycle_bin).isVisible = !hasMedia && isOneItemSelected && selectedPaths.first() == RECYCLE_BIN
             findItem(R.id.cab_empty_disable_recycle_bin).isVisible = !hasMedia && isOneItemSelected && selectedPaths.first() == RECYCLE_BIN
 
@@ -271,6 +291,7 @@ class DirectoryAdapter(
             findItem(R.id.cab_create_shortcut).isVisible = !hasMedia && isOneItemSelected
             findItem(R.id.cab_copy_to).isVisible = true
             findItem(R.id.cab_move_to).isVisible = !allMediaInRecycleBin
+            findItem(R.id.cab_move_to_vault)?.isVisible = !isPickIntent && !allMediaInRecycleBin
             findItem(R.id.cab_exclude).isVisible = !hasMedia
             findItem(R.id.cab_change_order).isVisible = !hasMedia
 
@@ -321,6 +342,21 @@ class DirectoryAdapter(
             return
         }
 
+        if (isVaultMode) {
+            when (id) {
+                R.id.cab_select_all -> selectAll()
+                R.id.cab_change_order -> changeOrder()
+                R.id.cab_move_to_top -> moveSelectedItemsToTop()
+                R.id.cab_move_to_bottom -> moveSelectedItemsToBottom()
+                else -> {
+                    val dirPaths = getSelectedItems().map { it.path }
+                    val mediaPaths = getSelectedMediaItems().map { it.path }
+                    vaultActionCallback?.invoke(id, dirPaths, mediaPaths)
+                }
+            }
+            return
+        }
+
         when (id) {
             R.id.cab_move_to_top -> moveSelectedItemsToTop()
             R.id.cab_move_to_bottom -> moveSelectedItemsToBottom()
@@ -336,15 +372,25 @@ class DirectoryAdapter(
             R.id.cab_add_to_space -> addSelectedFoldersToSpace()
             R.id.cab_remove_from_space -> removeSelectedFoldersFromSpace()
             R.id.cab_exclude -> tryExcludeFolder()
-            R.id.cab_lock -> tryLockFolder()
-            R.id.cab_unlock -> unlockFolder()
             R.id.cab_copy_to -> copyFilesTo()
             R.id.cab_move_to -> moveFilesTo()
+            R.id.cab_move_to_vault -> moveSelectedToVault()
             R.id.cab_select_all -> selectAll()
-            R.id.cab_create_shortcut -> tryCreateShortcut()
+            R.id.cab_create_shortcut -> createShortcut()
             R.id.cab_delete -> askConfirmDelete()
-            R.id.cab_select_photo -> tryChangeAlbumCover(false)
-            R.id.cab_use_default -> tryChangeAlbumCover(true)
+            R.id.cab_select_photo -> changeAlbumCover(false)
+            R.id.cab_use_default -> changeAlbumCover(true)
+        }
+    }
+
+    private fun moveSelectedToVault() {
+        val dirPaths = getSelectedItems().map { it.path }.filter { it != FAVORITES && it != RECYCLE_BIN }
+        val mediaPaths = getSelectedMediaItems().map { it.path }
+        finishActMode()
+        if (dirPaths.isNotEmpty() || mediaPaths.isNotEmpty()) {
+            VaultTransferHelper.moveToVault(activity, dirPaths, mediaPaths) {
+                listener?.refreshItems()
+            }
         }
     }
 
@@ -381,8 +427,12 @@ class DirectoryAdapter(
             notifyDataSetChanged()
 
             val reorderedFoldersList = dirs.map { it.path }
-            config.customFoldersOrder = TextUtils.join("|||", reorderedFoldersList)
-            config.directorySorting = SORT_BY_CUSTOM
+            if (isVaultMode) {
+                vaultReorderCallback?.invoke(reorderedFoldersList)
+            } else {
+                config.customFoldersOrder = TextUtils.join("|||", reorderedFoldersList)
+                config.directorySorting = SORT_BY_CUSTOM
+            }
         }
 
         isDragAndDropping = false
@@ -413,7 +463,7 @@ class DirectoryAdapter(
     }
 
     private fun checkPinBtnVisibility(menu: Menu, selectedPaths: ArrayList<String>) {
-        val pinnedFolders = config.pinnedFolders
+        val pinnedFolders = if (isVaultMode) vaultPinnedPaths else config.pinnedFolders
         menu.findItem(R.id.cab_pin).isVisible = selectedPaths.any { !pinnedFolders.contains(it) }
         menu.findItem(R.id.cab_unpin).isVisible = selectedPaths.any { pinnedFolders.contains(it) }
     }
@@ -445,15 +495,11 @@ class DirectoryAdapter(
         if (allSelectedPaths.size <= 1) {
             val path = allSelectedPaths.firstOrNull() ?: return
             if (path != FAVORITES && path != RECYCLE_BIN) {
-                activity.handleLockedFolderOpening(path) { success ->
-                    if (success) {
-                        PropertiesDialog(activity, path, config.shouldShowHidden)
-                    }
-                }
+                PropertiesDialog(activity, path, config.shouldShowHidden)
             }
         } else {
             PropertiesDialog(activity, allSelectedPaths.filter {
-                it != FAVORITES && it != RECYCLE_BIN && !config.isFolderProtected(it)
+                it != FAVORITES && it != RECYCLE_BIN
             }.toMutableList(), config.shouldShowHidden)
         }
     }
@@ -471,50 +517,46 @@ class DirectoryAdapter(
             return
         }
 
-        activity.handleLockedFolderOpening(sourcePath) { success ->
-            if (success) {
-                RenameItemDialog(activity, dir.absolutePath) {
-                    activity.runOnUiThread {
-                        config.renamePathInSpaces(sourcePath, it)
+        RenameItemDialog(activity, dir.absolutePath) {
+            activity.runOnUiThread {
+                config.renamePathInSpaces(sourcePath, it)
 
-                        // keep tracking the folders created from the app after renaming them
-                        val oldNormalized = sourcePath.normalizeSpacePath()
-                        val newNormalized = it.normalizeSpacePath()
-                        if (oldNormalized.isNotEmpty() && newNormalized.isNotEmpty() && oldNormalized != newNormalized) {
-                            val renamedCreatedFolders = mutableListOf<String>()
-                            val updatedCreatedFolders = mutableListOf<String>()
-                            config.appCreatedFolders.forEach { path ->
-                                val normalized = path.normalizeSpacePath()
-                                val rewritten = when {
-                                    normalized.equals(oldNormalized, true) -> newNormalized
-                                    normalized.startsWith("$oldNormalized/", true) -> newNormalized + normalized.substring(oldNormalized.length)
-                                    else -> null
-                                }
-                                if (rewritten != null) {
-                                    renamedCreatedFolders.add(path)
-                                    updatedCreatedFolders.add(rewritten)
-                                }
-                            }
-                            if (renamedCreatedFolders.isNotEmpty()) {
-                                config.removeAppCreatedFolders(renamedCreatedFolders)
-                                updatedCreatedFolders.forEach(config::addAppCreatedFolder)
-                            }
+                // keep tracking the folders created from the app after renaming them
+                val oldNormalized = sourcePath.normalizeSpacePath()
+                val newNormalized = it.normalizeSpacePath()
+                if (oldNormalized.isNotEmpty() && newNormalized.isNotEmpty() && oldNormalized != newNormalized) {
+                    val renamedCreatedFolders = mutableListOf<String>()
+                    val updatedCreatedFolders = mutableListOf<String>()
+                    config.appCreatedFolders.forEach { path ->
+                        val normalized = path.normalizeSpacePath()
+                        val rewritten = when {
+                            normalized.equals(oldNormalized, true) -> newNormalized
+                            normalized.startsWith("$oldNormalized/", true) -> newNormalized + normalized.substring(oldNormalized.length)
+                            else -> null
                         }
+                        if (rewritten != null) {
+                            renamedCreatedFolders.add(path)
+                            updatedCreatedFolders.add(rewritten)
+                        }
+                    }
+                    if (renamedCreatedFolders.isNotEmpty()) {
+                        config.removeAppCreatedFolders(renamedCreatedFolders)
+                        updatedCreatedFolders.forEach(config::addAppCreatedFolder)
+                    }
+                }
 
-                        firstDir.apply {
-                            path = it
-                            name = it.getFilenameFromPath()
-                            tmb = File(it, tmb.getFilenameFromPath()).absolutePath
-                        }
-                        updateDirs(dirs)
-                        ensureBackgroundThread {
-                            try {
-                                activity.directoryDB.updateDirectoryAfterRename(firstDir.tmb, firstDir.name, firstDir.path, sourcePath)
-                                listener?.refreshItems()
-                            } catch (e: Exception) {
-                                activity.showErrorToast(e)
-                            }
-                        }
+                firstDir.apply {
+                    path = it
+                    name = it.getFilenameFromPath()
+                    tmb = File(it, tmb.getFilenameFromPath()).absolutePath
+                }
+                updateDirs(dirs)
+                ensureBackgroundThread {
+                    try {
+                        activity.directoryDB.updateDirectoryAfterRename(firstDir.tmb, firstDir.name, firstDir.path, sourcePath)
+                        listener?.refreshItems()
+                    } catch (e: Exception) {
+                        activity.showErrorToast(e)
                     }
                 }
             }
@@ -546,19 +588,15 @@ class DirectoryAdapter(
                 return
             }
 
-            selectedPaths.filter { it != FAVORITES && it != RECYCLE_BIN && (selectedPaths.size == 1 || !config.isFolderProtected(it)) }.forEach { path ->
-                activity.handleLockedFolderOpening(path) { success ->
-                    if (success) {
-                        if (path.containsNoMedia()) {
-                            activity.removeNoMedia(path) {
-                                if (config.shouldShowHidden) {
-                                    updateFolderNames()
-                                } else {
-                                    activity.runOnUiThread {
-                                        listener?.refreshItems()
-                                        finishActMode()
-                                    }
-                                }
+            selectedPaths.filter { it != FAVORITES && it != RECYCLE_BIN }.forEach { path ->
+                if (path.containsNoMedia()) {
+                    activity.removeNoMedia(path) {
+                        if (config.shouldShowHidden) {
+                            updateFolderNames()
+                        } else {
+                            activity.runOnUiThread {
+                                listener?.refreshItems()
+                                finishActMode()
                             }
                         }
                     }
@@ -569,11 +607,7 @@ class DirectoryAdapter(
 
     private fun hideFolders(paths: ArrayList<String>) {
         for (path in paths) {
-            activity.handleLockedFolderOpening(path) { success ->
-                if (success) {
-                    hideFolder(path)
-                }
-            }
+            hideFolder(path)
         }
     }
 
@@ -588,16 +622,9 @@ class DirectoryAdapter(
     }
 
     private fun emptyRecycleBin(onDone: ((success: Boolean) -> Unit)? = null) {
-        activity.handleLockedFolderOpening(RECYCLE_BIN) { success ->
-            if (success) {
-                activity.emptyTheRecycleBin { emptied ->
-                    listener?.refreshItems()
-                    activity.runOnUiThread { onDone?.invoke(emptied) }
-                }
-            } else {
-                // the unlock was declined, so the bin stays as it is, but whoever waits for this has to go on
-                onDone?.invoke(false)
-            }
+        activity.emptyTheRecycleBin { emptied ->
+            listener?.refreshItems()
+            activity.runOnUiThread { onDone?.invoke(emptied) }
         }
     }
 
@@ -612,13 +639,9 @@ class DirectoryAdapter(
     }
 
     private fun emptyAndDisableRecycleBin() {
-        activity.handleLockedFolderOpening(RECYCLE_BIN) { success ->
-            if (success) {
-                activity.showRecycleBinEmptyingDialog {
-                    activity.emptyAndDisableTheRecycleBin {
-                        listener?.refreshItems()
-                    }
-                }
+        activity.showRecycleBinEmptyingDialog {
+            activity.emptyAndDisableTheRecycleBin {
+                listener?.refreshItems()
             }
         }
     }
@@ -765,49 +788,6 @@ class DirectoryAdapter(
         listener?.onSpaceFoldersChanged()
     }
 
-    private fun tryLockFolder() {
-        if (config.wasFolderLockingNoticeShown) {
-            lockFolder()
-        } else {
-            FolderLockingNoticeDialog(activity) {
-                lockFolder()
-            }
-        }
-    }
-
-    private fun lockFolder() {
-        SecurityDialog(activity, "", SHOW_ALL_TABS) { hash, type, success ->
-            if (success) {
-                getSelectedPaths().filter { !config.isFolderProtected(it) }.forEach {
-                    config.addFolderProtection(it, hash, type)
-                    lockedFolderPaths.add(it)
-                }
-
-                listener?.refreshItems()
-                finishActMode()
-            }
-        }
-    }
-
-    private fun unlockFolder() {
-        val paths = getSelectedPaths()
-        val firstPath = paths.first()
-        val tabToShow = config.getFolderProtectionType(firstPath)
-        val hashToCheck = config.getFolderProtectionHash(firstPath)
-        SecurityDialog(activity, hashToCheck, tabToShow) { hash, type, success ->
-            if (success) {
-                paths.filter { config.isFolderProtected(it) && config.getFolderProtectionType(it) == tabToShow && config.getFolderProtectionHash(it) == hashToCheck }
-                    .forEach {
-                        config.removeFolderProtection(it)
-                        lockedFolderPaths.remove(it)
-                    }
-
-                listener?.refreshItems()
-                finishActMode()
-            }
-        }
-    }
-
     private fun pinFolders(pin: Boolean) {
         if (pin) {
             config.addPinnedFolders(getSelectedPaths().toHashSet())
@@ -861,9 +841,7 @@ class DirectoryAdapter(
         val selectedMedia = getSelectedMediaItems()
         val selectedFolders = getSelectedPaths()
         val proceed = {
-            handleLockedFolderOpeningForFolders(selectedFolders) { unlockedFolders ->
-                copyMoveTo(unlockedFolders, selectedMedia, isCopyOperation)
-            }
+            copyMoveTo(selectedFolders, selectedMedia, isCopyOperation)
         }
         if (selectedMedia.isNotEmpty()) {
             activity.handleMediaManagementPrompt(proceed)
@@ -912,7 +890,8 @@ class DirectoryAdapter(
             fileDirItems,
             isCopyOperation,
             originatingSpaceId = activeSpaceId,
-            originatingSpaceMediaPaths = selectedMedia.map { it.path }
+            originatingSpaceMediaPaths = selectedMedia.map { it.path },
+            includesAlbums = selectedFolders.isNotEmpty()
         ) { destinationPath ->
             config.tempFolderPath = ""
             activity.applicationContext.rescanFolderMedia(destinationPath)
@@ -937,14 +916,6 @@ class DirectoryAdapter(
 
             listener?.refreshItems()
             finishActMode()
-        }
-    }
-
-    private fun tryCreateShortcut() {
-        activity.handleLockedFolderOpening(getFirstSelectedItemPath() ?: "") { success ->
-            if (success) {
-                createShortcut()
-            }
         }
     }
 
@@ -1149,81 +1120,58 @@ class DirectoryAdapter(
                     return@handleSAFDialogSdk30
                 }
 
-                handleLockedFolderOpeningForFolders(foldersToDelete.map { it.absolutePath }) { unlockedFolders ->
-                    val folderFiles = unlockedFolders.map { File(it) }.toMutableList() as ArrayList<File>
-                    // read once, so the confirmation and the deletion agree even if the temporary setting expires
-                    // in between. The adapter's config keeps the value from when it was created, so read a new one
-                    val showHidden = activity.config.shouldShowHidden
-                    if (folderFiles.isEmpty()) {
-                        finishActMode()
-                        runSpecialActions {
-                            if (selectedMedia.isNotEmpty()) {
+                val folderFiles = ArrayList(foldersToDelete)
+                // read once, so the confirmation and the deletion agree even if the temporary setting expires
+                // in between. The adapter's config keeps the value from when it was created, so read a new one
+                val showHidden = activity.config.shouldShowHidden
+                if (folderFiles.isEmpty()) {
+                    finishActMode()
+                    runSpecialActions {
+                        if (selectedMedia.isNotEmpty()) {
+                            listener?.deleteFolders(folderFiles, selectedMedia, originatingSpaceId, showHidden)
+                        }
+                    }
+                    return@handleSAFDialogSdk30
+                }
+
+                ensureBackgroundThread {
+                    val inspection = inspectFoldersForDeletion(activity, folderFiles, storageRoots)
+                    // with the recycle bin on, a flat ordinary folder needs the second confirmation only
+                    // when some of its files would be deleted for good instead of being moved there
+                    val useRecycleBin = config.useRecycleBin && !config.tempSkipRecycleBin
+                    val binnedPaths =
+                        if (useRecycleBin) listener?.scanRecycleBinMove(folderFiles, showHidden) else null
+                    val needsConfirmation = inspection.requiresSecondConfirmation ||
+                        (useRecycleBin && (binnedPaths == null || leavesFilesOutOfBin(folderFiles, binnedPaths)))
+                    // only the confirmation dialog lists them, so they are null and not searched for without it
+                    val nonMediaFiles = if (needsConfirmation) {
+                        findNonMediaFiles(folderFiles)
+                    } else {
+                        null
+                    }
+                    activity.runOnUiThread {
+                        if (activity.isFinishing || activity.isDestroyed) {
+                            return@runOnUiThread
+                        }
+                        if (nonMediaFiles != null) {
+                            ConfirmFolderDeletionDetailsDialog(
+                                activity, inspection, nonMediaFiles, useRecycleBin, showHidden
+                            ) {
+                                finishActMode()
+                                runSpecialActions {
+                                    listener?.deleteFolders(
+                                        folderFiles, selectedMedia, originatingSpaceId, showHidden
+                                    )
+                                }
+                            }
+                        } else {
+                            finishActMode()
+                            runSpecialActions {
                                 listener?.deleteFolders(folderFiles, selectedMedia, originatingSpaceId, showHidden)
                             }
                         }
-                        return@handleLockedFolderOpeningForFolders
-                    }
-
-                    ensureBackgroundThread {
-                        val inspection = inspectFoldersForDeletion(activity, folderFiles, storageRoots)
-                        // with the recycle bin on, a flat ordinary folder needs the second confirmation only
-                        // when some of its files would be deleted for good instead of being moved there
-                        val useRecycleBin = config.useRecycleBin && !config.tempSkipRecycleBin
-                        val binnedPaths =
-                            if (useRecycleBin) listener?.scanRecycleBinMove(folderFiles, showHidden) else null
-                        val needsConfirmation = inspection.requiresSecondConfirmation ||
-                            (useRecycleBin && (binnedPaths == null || leavesFilesOutOfBin(folderFiles, binnedPaths)))
-                        // only the confirmation dialog lists them, so they are null and not searched for without it
-                        val nonMediaFiles = if (needsConfirmation) {
-                            findNonMediaFiles(activity, folderFiles)
-                        } else {
-                            null
-                        }
-                        activity.runOnUiThread {
-                            if (activity.isFinishing || activity.isDestroyed) {
-                                return@runOnUiThread
-                            }
-                            if (nonMediaFiles != null) {
-                                ConfirmFolderDeletionDetailsDialog(
-                                    activity, inspection, nonMediaFiles, useRecycleBin, showHidden
-                                ) {
-                                    finishActMode()
-                                    runSpecialActions {
-                                        listener?.deleteFolders(
-                                            folderFiles, selectedMedia, originatingSpaceId, showHidden
-                                        )
-                                    }
-                                }
-                            } else {
-                                finishActMode()
-                                runSpecialActions {
-                                    listener?.deleteFolders(folderFiles, selectedMedia, originatingSpaceId, showHidden)
-                                }
-                            }
-                        }
                     }
                 }
-            }
-        }
-    }
-
-    private fun handleLockedFolderOpeningForFolders(folders: Collection<String>, callback: (Collection<String>) -> Unit) {
-        if (folders.size == 1) {
-            activity.handleLockedFolderOpening(folders.first()) { success ->
-                if (success) {
-                    callback(folders)
-                }
-            }
-        } else {
-            val filtered = folders.filter { !config.isFolderProtected(it) }
-            callback(filtered)
-        }
-    }
-
-    private fun tryChangeAlbumCover(useDefault: Boolean) {
-        activity.handleLockedFolderOpening(getFirstSelectedItemPath() ?: "") { success ->
-            if (success) {
-                changeAlbumCover(useDefault)
             }
         }
     }
@@ -1286,13 +1234,6 @@ class DirectoryAdapter(
 
     private fun getItemWithKey(key: Int): Directory? = dirs.firstOrNull { it.path.hashCode() == key }
 
-    private fun fillLockedFolders() {
-        lockedFolderPaths.clear()
-        dirs.map { it.path }.filter { config.isFolderProtected(it) }.forEach {
-            lockedFolderPaths.add(it)
-        }
-    }
-
     fun updateDirs(newDirs: ArrayList<Directory>) {
         updateData(newDirs, spaceMedia)
     }
@@ -1320,7 +1261,6 @@ class DirectoryAdapter(
             this.groupDirectSubfolders = groupDirectSubfolders
             dirs = directories
             spaceMedia = media
-            fillLockedFolders()
             notifyDataSetChanged()
             finishActMode()
         }
@@ -1376,47 +1316,61 @@ class DirectoryAdapter(
                 }
             }
 
-            if (lockedFolderPaths.contains(directory.path)) {
-                dirLock.beVisible()
-                dirLock.background = ColorDrawable(root.context.getProperBackgroundColor())
-                dirLock.applyColorFilter(root.context.getProperBackgroundColor().getContrastColor())
-            } else {
-                dirLock.beGone()
-                val roundedCorners = when {
-                    isListViewType -> ROUNDED_CORNERS_SMALL
-                    folderStyle == FOLDER_STYLE_SQUARE -> ROUNDED_CORNERS_NONE
-                    else -> ROUNDED_CORNERS_BIG
+            val roundedCorners = when {
+                isListViewType -> ROUNDED_CORNERS_SMALL
+                folderStyle == FOLDER_STYLE_SQUARE -> ROUNDED_CORNERS_NONE
+                else -> ROUNDED_CORNERS_BIG
+            }
+
+            dirThumbnail.setBackgroundResource(
+                when (roundedCorners) {
+                    ROUNDED_CORNERS_SMALL -> R.drawable.placeholder_rounded_small
+                    ROUNDED_CORNERS_BIG -> R.drawable.placeholder_rounded_big
+                    else -> R.drawable.placeholder_square
                 }
+            )
 
-                dirThumbnail.setBackgroundResource(
-                    when (roundedCorners) {
-                        ROUNDED_CORNERS_SMALL -> R.drawable.placeholder_rounded_small
-                        ROUNDED_CORNERS_BIG -> R.drawable.placeholder_rounded_big
-                        else -> R.drawable.placeholder_square
-                    }
-                )
-
-                if (directory.tmb.isEmpty()) {
-                    Glide.with(activity).clear(dirThumbnail)
-                    dirThumbnail.scaleType = ImageView.ScaleType.CENTER
-                    dirThumbnail.setImageDrawable(AppCompatResources.getDrawable(activity, R.drawable.ic_empty_folder_vector))
-                } else {
+            if (directory.tmb.isEmpty()) {
+                Glide.with(activity).clear(dirThumbnail)
+                dirThumbnail.scaleType = ImageView.ScaleType.CENTER
+                dirThumbnail.setImageDrawable(AppCompatResources.getDrawable(activity, R.drawable.ic_empty_folder_vector))
+            } else if (isVaultMode) {
+                val ref = vaultThumbnails[directory.tmb]
+                if (ref != null) {
                     dirThumbnail.scaleType = ImageView.ScaleType.FIT_CENTER
-                    activity.loadImage(
-                        type = thumbnailType,
-                        path = directory.tmb,
+                    VaultThumbnailLoader.load(
+                        context = activity,
+                        ref = ref,
                         target = dirThumbnail,
-                        horizontalScroll = scrollHorizontally,
-                        animateGifs = animateGifs,
                         cropThumbnails = cropThumbnails,
                         roundCorners = roundedCorners,
-                        signature = directory.getKey(),
+                        animateGifs = animateGifs,
                         onError = {
                             dirThumbnail.scaleType = ImageView.ScaleType.CENTER
                             dirThumbnail.setImageDrawable(AppCompatResources.getDrawable(activity, R.drawable.ic_vector_warning_colored))
                         }
                     )
+                } else {
+                    Glide.with(activity).clear(dirThumbnail)
+                    dirThumbnail.scaleType = ImageView.ScaleType.CENTER
+                    dirThumbnail.setImageDrawable(AppCompatResources.getDrawable(activity, R.drawable.ic_empty_folder_vector))
                 }
+            } else {
+                dirThumbnail.scaleType = ImageView.ScaleType.FIT_CENTER
+                activity.loadImage(
+                    type = thumbnailType,
+                    path = directory.tmb,
+                    target = dirThumbnail,
+                    horizontalScroll = scrollHorizontally,
+                    animateGifs = animateGifs,
+                    cropThumbnails = cropThumbnails,
+                    roundCorners = roundedCorners,
+                    signature = directory.getKey(),
+                    onError = {
+                        dirThumbnail.scaleType = ImageView.ScaleType.CENTER
+                        dirThumbnail.setImageDrawable(AppCompatResources.getDrawable(activity, R.drawable.ic_vector_warning_colored))
+                    }
+                )
             }
 
             dirPin.beVisibleIf(pinnedFolders.contains(directory.path))
@@ -1591,20 +1545,38 @@ class DirectoryAdapter(
                 }
             )
 
-            activity.loadImage(
-                type = medium.type,
-                path = path,
-                target = mediumThumbnail,
-                horizontalScroll = scrollHorizontally,
-                animateGifs = animateGifs,
-                cropThumbnails = cropThumbnails,
-                roundCorners = roundedCorners,
-                signature = medium.getKey(),
-                onError = {
-                    mediumThumbnail.scaleType = ImageView.ScaleType.CENTER
-                    mediumThumbnail.setImageDrawable(AppCompatResources.getDrawable(activity, R.drawable.ic_vector_warning_colored))
+            if (isVaultMode) {
+                val ref = vaultThumbnails[path]
+                if (ref != null) {
+                    VaultThumbnailLoader.load(
+                        context = activity,
+                        ref = ref,
+                        target = mediumThumbnail,
+                        cropThumbnails = cropThumbnails,
+                        roundCorners = roundedCorners,
+                        animateGifs = animateGifs,
+                        onError = {
+                            mediumThumbnail.scaleType = ImageView.ScaleType.CENTER
+                            mediumThumbnail.setImageDrawable(AppCompatResources.getDrawable(activity, R.drawable.ic_vector_warning_colored))
+                        }
+                    )
                 }
-            )
+            } else {
+                activity.loadImage(
+                    type = medium.type,
+                    path = path,
+                    target = mediumThumbnail,
+                    horizontalScroll = scrollHorizontally,
+                    animateGifs = animateGifs,
+                    cropThumbnails = cropThumbnails,
+                    roundCorners = roundedCorners,
+                    signature = medium.getKey(),
+                    onError = {
+                        mediumThumbnail.scaleType = ImageView.ScaleType.CENTER
+                        mediumThumbnail.setImageDrawable(AppCompatResources.getDrawable(activity, R.drawable.ic_vector_warning_colored))
+                    }
+                )
+            }
 
             if (isListViewType) {
                 mediumName.setTextColor(textColor)

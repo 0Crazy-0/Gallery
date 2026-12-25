@@ -75,7 +75,7 @@ class GetMediaAsynctask(
 
         val media = if (showAll) {
             val foldersToScan = mediaFetcher.getFoldersToScan(respectActiveSpace = respectActiveSpace)
-                .filter { it != RECYCLE_BIN && it != FAVORITES && !context.config.isFolderProtected(it) }
+                .filter { it != RECYCLE_BIN && it != FAVORITES }
             val discoveredMedia = filterMediaBySpace(
                 mediaFetcher.getFilesFromFolders(
                     foldersToScan, isPickImage, isPickVideo, getProperDateTaken, getProperLastModified, getProperFileSize,

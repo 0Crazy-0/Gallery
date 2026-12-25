@@ -1,0 +1,79 @@
+package org.fossify.gallery.vault
+
+import java.util.UUID
+import javax.crypto.Cipher
+
+/** Creates the vault and changes how it is opened. Its functions must be called off the main thread. */
+internal class VaultEnrollment(private val environment: VaultEnvironment) {
+    private var pending: PendingVaultKeys? = null
+
+    @Synchronized
+    fun create(pin: CharArray): PendingVaultKeys {
+        require(VaultPin.isValid(pin))
+        check(!environment.store.exists()) { "There is a vault already" }
+        pending?.discard()
+        // without a vault, any key still around was left behind by a setup that never finished
+        environment.hardware.deleteAll(VAULT_KEY_ALIAS_PREFIX)
+        return prepare(VaultCrypto.randomBytes(VAULT_KEY_SIZE_BYTES), pin, replaced = null)
+    }
+
+    /**
+     * For a forgotten PIN. Returns null if the code is not the right one. Committing the result sets the new PIN and
+     * a new recovery code, and removes the fingerprint access unless it is added again.
+     */
+    @Synchronized
+    fun recover(recoveryCode: String, newPin: CharArray): PendingVaultKeys? {
+        require(VaultPin.isValid(newPin))
+        val code = VaultRecoveryCode.normalize(recoveryCode) ?: return null
+        val keys = environment.store.loadOrNull() ?: return null
+        val masterKey = environment.wrapper.unwrapWithRecoveryCode(keys, code) ?: return null
+        pending?.discard()
+        return prepare(masterKey, newPin, replaced = keys)
+    }
+
+    /** Changes the PIN of an open vault. Returns false if it is locked. */
+    @Synchronized
+    fun changePin(newPin: CharArray): Boolean {
+        require(VaultPin.isValid(newPin))
+        val keys = environment.store.loadOrNull() ?: return false
+        return environment.session.withMasterKey { masterKey ->
+            val slot = environment.wrapper.wrapWithPin(keys.pinKeyAlias, keys.id, newPin, masterKey)
+            environment.store.save(keys.withPin(slot))
+            environment.limiter.reset()
+        } != null
+    }
+
+    /**
+     * The cipher to hand to BiometricPrompt to add the fingerprint access to an open vault. Any previous fingerprint
+     * access is removed first, because its key gets replaced.
+     */
+    @Synchronized
+    fun biometricCipher(): Cipher? {
+        val keys = environment.store.loadOrNull()?.takeIf { environment.session.isUnlocked } ?: return null
+        environment.store.save(keys.withBiometric(null))
+        return environment.createBiometricCipher(keys.biometricKeyAlias)
+    }
+
+    @Synchronized
+    fun addBiometric(cipher: Cipher): Boolean {
+        val keys = environment.store.loadOrNull() ?: return false
+        return environment.session.withMasterKey { masterKey ->
+            environment.wrapWithBiometric(cipher, keys.id, masterKey)?.let {
+                environment.store.save(keys.withBiometric(it))
+            }
+        } != null
+    }
+
+    private fun prepare(masterKey: ByteArray, pin: CharArray, replaced: VaultKeys?): PendingVaultKeys {
+        // a new id means new hardware keys, which leaves the ones in use untouched until the change is committed
+        val id = UUID.randomUUID().toString()
+        val code = VaultRecoveryCode.generate()
+        val recovery = environment.wrapper.wrapWithRecoveryCode(code, id, masterKey)
+        val pinKeyAlias = "${VAULT_KEY_ALIAS_PREFIX}pin_$id"
+        environment.hardware.createPinKey(pinKeyAlias)
+        val pinSlot = environment.wrapper.wrapWithPin(pinKeyAlias, id, pin, masterKey)
+        val keys = VaultKeys(id, pinSlot, recovery, biometric = null)
+
+        return PendingVaultKeys(environment, keys, replaced, masterKey, code).also { pending = it }
+    }
+}

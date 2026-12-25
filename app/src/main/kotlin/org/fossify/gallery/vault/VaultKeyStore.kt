@@ -1,0 +1,99 @@
+package org.fossify.gallery.vault
+
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.File
+import java.io.IOException
+
+private const val KEY_FILE_NAME = "keys"
+private const val KEY_FILE_VERSION = 1
+private const val MAX_FIELD_SIZE_BYTES = 1024
+
+internal class VaultPinSlot(val salt: ByteArray, val iterations: Int, val box: VaultSealedBox)
+
+internal class VaultRecoverySlot(val salt: ByteArray, val box: VaultSealedBox)
+
+/** The master key, wrapped once for every way of opening the vault. Nothing here is usable on its own. */
+internal class VaultKeys(
+    val id: String,
+    val pin: VaultPinSlot,
+    val recovery: VaultRecoverySlot,
+    val biometric: VaultSealedBox?
+) {
+    val pinKeyAlias get() = "${VAULT_KEY_ALIAS_PREFIX}pin_$id"
+    val biometricKeyAlias get() = "${VAULT_KEY_ALIAS_PREFIX}bio_$id"
+
+    fun withPin(slot: VaultPinSlot) = VaultKeys(id, slot, recovery, biometric)
+
+    fun withBiometric(box: VaultSealedBox?) = VaultKeys(id, pin, recovery, box)
+}
+
+internal class VaultKeyStore(directory: File) {
+    private val file = File(directory, KEY_FILE_NAME)
+
+    fun exists(): Boolean = file.exists()
+
+    /** Returns null when there is no vault, and throws [IOException] when there is one that cannot be read. */
+    fun load(): VaultKeys? {
+        if (!exists()) {
+            return null
+        }
+
+        return file.readData { input ->
+            if (input.readInt() != KEY_FILE_VERSION) {
+                throw IOException("Unsupported vault key file")
+            }
+
+            VaultKeys(
+                id = input.readUTF(),
+                pin = VaultPinSlot(input.readField(), input.readInt(), input.readBox()),
+                recovery = VaultRecoverySlot(input.readField(), input.readBox()),
+                biometric = if (input.readBoolean()) input.readBox() else null
+            )
+        }
+    }
+
+    /** As [load], but a vault that cannot be read counts as not being there. */
+    fun loadOrNull(): VaultKeys? {
+        return try {
+            load()
+        } catch (ignored: IOException) {
+            null
+        }
+    }
+
+    fun save(keys: VaultKeys) {
+        file.writeAtomically { output ->
+            output.writeInt(KEY_FILE_VERSION)
+            output.writeUTF(keys.id)
+            output.writeField(keys.pin.salt)
+            output.writeInt(keys.pin.iterations)
+            output.writeBox(keys.pin.box)
+            output.writeField(keys.recovery.salt)
+            output.writeBox(keys.recovery.box)
+            output.writeBoolean(keys.biometric != null)
+            keys.biometric?.let { output.writeBox(it) }
+        }
+    }
+
+    private fun DataInputStream.readField(): ByteArray {
+        val size = readInt()
+        if (size !in 1..MAX_FIELD_SIZE_BYTES) {
+            throw IOException("Corrupted vault key file")
+        }
+
+        return ByteArray(size).also { readFully(it) }
+    }
+
+    private fun DataInputStream.readBox() = VaultSealedBox(readField(), readField())
+
+    private fun DataOutputStream.writeField(value: ByteArray) {
+        writeInt(value.size)
+        write(value)
+    }
+
+    private fun DataOutputStream.writeBox(box: VaultSealedBox) {
+        writeField(box.iv)
+        writeField(box.data)
+    }
+}

@@ -15,7 +15,6 @@ import org.fossify.commons.extensions.getAlertDialogBuilder
 import org.fossify.commons.extensions.getDefaultCopyDestinationPath
 import org.fossify.commons.extensions.getProperPrimaryColor
 import org.fossify.commons.extensions.handleHiddenFolderPasswordProtection
-import org.fossify.commons.extensions.handleLockedFolderOpening
 import org.fossify.commons.extensions.hideKeyboard
 import org.fossify.commons.extensions.isGone
 import org.fossify.commons.extensions.isInDownloadDir
@@ -206,11 +205,7 @@ class PickDirectoryDialog(
             true
         ) {
             config.lastCopyPath = it
-            activity.handleLockedFolderOpening(it) { success ->
-                if (success) {
-                    callback(it)
-                }
-            }
+            callback(it)
         }
     }
 
@@ -247,11 +242,7 @@ class PickDirectoryDialog(
                     activity.toast(org.fossify.commons.R.string.system_folder_copy_restriction, Toast.LENGTH_LONG)
                     return@DirectoryAdapter
                 } else {
-                    activity.handleLockedFolderOpening(path) { success ->
-                        if (success) {
-                            callback(path)
-                        }
-                    }
+                    callback(path)
                     dialog?.dismiss()
                 }
             } else {

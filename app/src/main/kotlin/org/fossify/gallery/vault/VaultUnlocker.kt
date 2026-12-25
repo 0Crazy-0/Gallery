@@ -1,0 +1,86 @@
+package org.fossify.gallery.vault
+
+import java.security.GeneralSecurityException
+import java.security.ProviderException
+import javax.crypto.Cipher
+
+internal sealed interface VaultUnlockResult {
+    data object Success : VaultUnlockResult
+    data object WrongPin : VaultUnlockResult
+    class Throttled(val waitMillis: Long) : VaultUnlockResult
+
+    /** There is no vault, or its keys cannot be used. For the latter the recovery code is the way back. */
+    data object Unavailable : VaultUnlockResult
+}
+
+/** Opens the vault. All of its functions do slow work and must be called off the main thread. */
+internal class VaultUnlocker(private val environment: VaultEnvironment) {
+
+    @Synchronized
+    fun unlockWithPin(pin: CharArray): VaultUnlockResult {
+        val keys = environment.store.loadOrNull() ?: return VaultUnlockResult.Unavailable
+        val wait = environment.limiter.remainingWaitMillis()
+        if (wait > 0) {
+            return VaultUnlockResult.Throttled(wait)
+        }
+
+        environment.limiter.registerAttempt()
+        return when (val opening = tryPin(keys, pin)) {
+            is VaultPinOpening.Opened -> open(opening.masterKey)
+            VaultPinOpening.WrongPin -> VaultUnlockResult.WrongPin
+            VaultPinOpening.KeyMissing -> VaultUnlockResult.Unavailable
+        }
+    }
+
+    /**
+     * The cipher to hand to BiometricPrompt, or null if the fingerprint cannot open the vault. When the fingerprints
+     * of the device have changed, the fingerprint access is removed here and has to be enabled again with the PIN.
+     */
+    @Synchronized
+    fun biometricCipher(): Cipher? {
+        val keys = environment.store.loadOrNull() ?: return null
+        val box = keys.biometric ?: return null
+        return try {
+            environment.hardware.biometricDecryptCipher(keys.biometricKeyAlias, box.iv).also { cipher ->
+                if (cipher == null) {
+                    environment.store.save(keys.withBiometric(null))
+                    environment.hardware.delete(keys.biometricKeyAlias)
+                }
+            }
+        } catch (ignored: GeneralSecurityException) {
+            null
+        } catch (ignored: ProviderException) {
+            null
+        }
+    }
+
+    @Synchronized
+    fun unlockWithBiometric(cipher: Cipher): VaultUnlockResult {
+        val keys = environment.store.loadOrNull() ?: return VaultUnlockResult.Unavailable
+        val box = keys.biometric ?: return VaultUnlockResult.Unavailable
+        return try {
+            open(environment.wrapper.unwrapWithBiometric(cipher, keys.id, box))
+        } catch (ignored: GeneralSecurityException) {
+            VaultUnlockResult.Unavailable
+        } catch (ignored: ProviderException) {
+            VaultUnlockResult.Unavailable
+        }
+    }
+
+    private fun tryPin(keys: VaultKeys, pin: CharArray): VaultPinOpening {
+        return try {
+            environment.wrapper.unwrapWithPin(keys, pin)
+        } catch (ignored: GeneralSecurityException) {
+            VaultPinOpening.KeyMissing
+        } catch (ignored: ProviderException) {
+            VaultPinOpening.KeyMissing
+        }
+    }
+
+    private fun open(masterKey: ByteArray): VaultUnlockResult {
+        environment.session.open(masterKey)
+        masterKey.fill(0)
+        environment.limiter.reset()
+        return VaultUnlockResult.Success
+    }
+}

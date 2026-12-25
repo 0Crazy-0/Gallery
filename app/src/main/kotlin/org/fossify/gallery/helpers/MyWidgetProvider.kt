@@ -25,6 +25,17 @@ import org.fossify.gallery.models.Widget
 import kotlin.math.max
 
 class MyWidgetProvider : AppWidgetProvider() {
+    companion object {
+        /** Clears the picture and the name of a widget, which from then on only opens [target]. */
+        fun blank(context: Context, views: RemoteViews, widgetId: Int, target: Class<*>) {
+            views.setImageViewResource(R.id.widget_imageview, 0)
+            views.setTextViewText(R.id.widget_folder_name, "")
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            val pendingIntent = PendingIntent.getActivity(context, widgetId, Intent(context, target), flags)
+            views.setOnClickPendingIntent(R.id.widget_holder, pendingIntent)
+        }
+    }
+
     private fun setupAppOpenIntent(context: Context, views: RemoteViews, id: Int, widget: Widget) {
         val intent = Intent(context, MediaActivity::class.java).apply {
             putExtra(DIRECTORY, widget.folderPath)
@@ -46,32 +57,37 @@ class MyWidgetProvider : AppWidgetProvider() {
                     setText(R.id.widget_folder_name, context.getFolderNameFromPath(it.folderPath))
                 }
 
-                val path = context.directoryDB.getDirectoryThumbnail(it.folderPath) ?: return@forEach
-                val options = RequestOptions()
-                    .signature(path.getFileSignature())
-                    .diskCacheStrategy(DiskCacheStrategy.RESOURCE)
+                // updating a widget keeps what it showed, which can be a picture that is no longer there
+                views.setImageViewResource(R.id.widget_imageview, 0)
 
-                if (context.config.cropThumbnails) {
-                    options.centerCrop()
-                } else {
-                    options.fitCenter()
-                }
+                val path = context.directoryDB.getDirectoryThumbnail(it.folderPath)
+                if (path != null) {
+                    val options = RequestOptions()
+                        .signature(path.getFileSignature())
+                        .diskCacheStrategy(DiskCacheStrategy.RESOURCE)
 
-                val density = context.resources.displayMetrics.density
-                val appWidgetOptions = appWidgetManager.getAppWidgetOptions(appWidgetIds.first())
-                val width = appWidgetOptions.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
-                val height = appWidgetOptions.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)
+                    if (context.config.cropThumbnails) {
+                        options.centerCrop()
+                    } else {
+                        options.fitCenter()
+                    }
 
-                val widgetSize = (max(width, height) * density).toInt()
-                try {
-                    val image = Glide.with(context)
-                        .asBitmap()
-                        .load(path)
-                        .apply(options)
-                        .submit(widgetSize, widgetSize)
-                        .get()
-                    views.setImageViewBitmap(R.id.widget_imageview, image)
-                } catch (e: Exception) {
+                    val density = context.resources.displayMetrics.density
+                    val appWidgetOptions = appWidgetManager.getAppWidgetOptions(appWidgetIds.first())
+                    val width = appWidgetOptions.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
+                    val height = appWidgetOptions.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)
+
+                    val widgetSize = (max(width, height) * density).toInt()
+                    try {
+                        val image = Glide.with(context)
+                            .asBitmap()
+                            .load(path)
+                            .apply(options)
+                            .submit(widgetSize, widgetSize)
+                            .get()
+                        views.setImageViewBitmap(R.id.widget_imageview, image)
+                    } catch (e: Exception) {
+                    }
                 }
 
                 setupAppOpenIntent(context, views, R.id.widget_holder, it)

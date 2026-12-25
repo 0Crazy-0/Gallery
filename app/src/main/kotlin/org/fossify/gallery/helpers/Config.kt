@@ -8,9 +8,13 @@ import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import org.fossify.commons.helpers.BaseConfig
 import org.fossify.commons.helpers.FAVORITES
+import org.fossify.commons.helpers.PROTECTED_FOLDER_HASH
+import org.fossify.commons.helpers.PROTECTED_FOLDER_TYPE
+import org.fossify.commons.helpers.PROTECTION_NONE
 import org.fossify.commons.helpers.PROTECTION_PATTERN
 import org.fossify.commons.helpers.SORT_BY_DATE_MODIFIED
 import org.fossify.commons.helpers.SORT_DESCENDING
+import org.fossify.commons.helpers.SORT_FOLDER_PREFIX
 import org.fossify.commons.helpers.VIEW_TYPE_GRID
 import org.fossify.gallery.R
 import org.fossify.gallery.extensions.compactSpaceFolders
@@ -159,6 +163,98 @@ class Config(context: Context) : BaseConfig(context) {
                 saveSpaces(spaces)
             }
         }
+    }
+
+    // the old folder lock is gone, this is only read to tell the user once which folders had it
+    fun getLegacyLockedFolders(): List<String> = prefs.all
+        .filter { it.key.startsWith(PROTECTED_FOLDER_TYPE) && it.value != PROTECTION_NONE }
+        .map { it.key.removePrefix(PROTECTED_FOLDER_TYPE) }
+        .sorted()
+
+    fun removeLegacyFolderLocks() {
+        val keys = prefs.all.keys.filter {
+            it.startsWith(PROTECTED_FOLDER_HASH) || it.startsWith(PROTECTED_FOLDER_TYPE)
+        }
+        prefs.edit { keys.forEach { remove(it) } }
+    }
+
+    fun removeAlbumCoversShowing(path: String) {
+        val covers = parseAlbumCovers()
+        if (covers.removeAll { it.tmb.equals(path, ignoreCase = true) }) {
+            albumCovers = Gson().toJson(covers)
+        }
+    }
+
+    /** Forgets every setting that names a path for which [matches] is true. */
+    fun removePathTraces(matches: (String) -> Boolean) {
+        removePerPathSettings(matches)
+        removePathLists(matches)
+        removeRememberedPaths(matches)
+        removeBrowsingStatesIn(matches)
+    }
+
+    // these keys end with the path, lowercased, which [matches] does not care about
+    private fun removePerPathSettings(matches: (String) -> Boolean) {
+        val prefixes = listOf(
+            SORT_FOLDER_PREFIX,
+            GROUP_FOLDER_PREFIX,
+            VIEW_TYPE_PREFIX,
+            INCLUDE_SUBFOLDERS_PREFIX,
+            LAST_VIDEO_POSITION_PREFIX
+        )
+        val keys = prefs.all.keys.filter { key ->
+            prefixes.any { key.startsWith(it) && matches(key.removePrefix(it)) }
+        }
+        prefs.edit { keys.forEach { remove(it) } }
+    }
+
+    private fun removePathLists(matches: (String) -> Boolean) {
+        removePinnedFolders(pinnedFolders.filter(matches).toSet())
+        includedFolders = includedFolders.filterNot(matches).toHashSet()
+        excludedFolders = excludedFolders.filterNot(matches).toHashSet()
+        removeAppCreatedFolders(appCreatedFolders.filter(matches))
+        everShownFolders = everShownFolders.filterNot(matches).toHashSet()
+
+        val order = customFoldersOrder
+        if (order.isNotEmpty()) {
+            customFoldersOrder = order.split("|||").filterNot(matches).joinToString("|||")
+        }
+
+        val covers = parseAlbumCovers()
+        if (covers.removeAll { matches(it.path) || matches(it.tmb) }) {
+            albumCovers = Gson().toJson(covers)
+        }
+    }
+
+    private fun removeRememberedPaths(matches: (String) -> Boolean) {
+        if (matches(defaultFolder)) {
+            defaultFolder = ""
+        }
+        if (matches(tempFolderPath)) {
+            tempFolderPath = ""
+        }
+        if (matches(lastFilepickerPath)) {
+            lastFilepickerPath = ""
+        }
+        if (matches(lastCopyPath)) {
+            lastCopyPath = ""
+        }
+        if (matches(lastExportedFavoritesFolder)) {
+            lastExportedFavoritesFolder = ""
+        }
+        if (matches(lastExportedSettingsFolder)) {
+            lastExportedSettingsFolder = ""
+        }
+    }
+
+    private fun removeBrowsingStatesIn(matches: (String) -> Boolean) {
+        if (matches(lastOpenedDirectory) || getLastOpenedSubfolders().any(matches)) {
+            clearLastDirectoryState()
+        }
+        getSpaceBrowsingStates()
+            .filterValues { matches(it.openedDirectory) || it.openedSubfolders.any(matches) }
+            .keys
+            .forEach(::removeSpaceBrowsingState)
     }
 
     fun addPinnedFolders(paths: Set<String>) {

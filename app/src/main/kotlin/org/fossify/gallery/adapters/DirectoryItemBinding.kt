@@ -16,7 +16,6 @@ interface DirectoryItemBinding {
     val dirHolder: ViewGroup
     val photoCnt: TextView
     val dirName: TextView
-    val dirLock: ImageView
     val dirPin: ImageView
     val dirLocation: ImageView
     val dirDragHandle: ImageView
@@ -31,7 +30,6 @@ class ListDirectoryItemBinding(val binding: DirectoryItemListBinding) : Director
     override val dirHolder: ViewGroup = binding.dirHolder
     override val photoCnt: TextView = binding.photoCnt
     override val dirName: TextView = binding.dirName
-    override val dirLock: ImageView = binding.dirLock
     override val dirPin: ImageView = binding.dirPin
     override val dirLocation: ImageView = binding.dirLocation
     override val dirDragHandle: ImageView = binding.dirDragHandle
@@ -48,7 +46,6 @@ class GridDirectoryItemSquareBinding(val binding: DirectoryItemGridSquareBinding
     override val dirHolder: ViewGroup = binding.dirHolder
     override val photoCnt: TextView = binding.photoCnt
     override val dirName: TextView = binding.dirName
-    override val dirLock: ImageView = binding.dirLock
     override val dirPin: ImageView = binding.dirPin
     override val dirLocation: ImageView = binding.dirLocation
     override val dirDragHandle: ImageView = binding.dirDragHandle
@@ -65,7 +62,6 @@ class GridDirectoryItemRoundedCornersBinding(val binding: DirectoryItemGridRound
     override val dirHolder: ViewGroup = binding.dirHolder
     override val photoCnt: TextView = binding.photoCnt
     override val dirName: TextView = binding.dirName
-    override val dirLock: ImageView = binding.dirLock
     override val dirPin: ImageView = binding.dirPin
     override val dirLocation: ImageView = binding.dirLocation
     override val dirDragHandle: ImageView = binding.dirDragHandle
