@@ -111,10 +111,12 @@ internal class VaultTraceCleaner(private val context: Context) {
 
         val manager = AppWidgetManager.getInstance(context)
         widgets.forEach { widget ->
-            context.widgetsDB.deleteWidgetId(widget.widgetId)
             val views = RemoteViews(context.packageName, R.layout.widget)
             MyWidgetProvider.blank(context, views, widget.widgetId, SplashActivity::class.java)
-            manager.updateAppWidget(widget.widgetId, views)
+            synchronized(MyWidgetProvider.widgetUpdateLock) {
+                context.widgetsDB.deleteWidgetId(widget.widgetId)
+                manager.updateAppWidget(widget.widgetId, views)
+            }
         }
     }
 }

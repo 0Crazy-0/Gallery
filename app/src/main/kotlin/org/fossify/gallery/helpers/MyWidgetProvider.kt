@@ -26,6 +26,8 @@ import kotlin.math.max
 
 class MyWidgetProvider : AppWidgetProvider() {
     companion object {
+        internal val widgetUpdateLock = Any()
+
         /** Clears the picture and the name of a widget, which from then on only opens [target]. */
         fun blank(context: Context, views: RemoteViews, widgetId: Int, target: Class<*>) {
             views.setImageViewResource(R.id.widget_imageview, 0)
@@ -92,9 +94,13 @@ class MyWidgetProvider : AppWidgetProvider() {
 
                 setupAppOpenIntent(context, views, R.id.widget_holder, it)
 
-                try {
-                    appWidgetManager.updateAppWidget(it.widgetId, views)
-                } catch (ignored: Exception) {
+                synchronized(widgetUpdateLock) {
+                    if (context.widgetsDB.getWidgets().any { widget -> widget.widgetId == it.widgetId && widget.folderPath == it.folderPath }) {
+                        try {
+                            appWidgetManager.updateAppWidget(it.widgetId, views)
+                        } catch (ignored: Exception) {
+                        }
+                    }
                 }
             }
         }
