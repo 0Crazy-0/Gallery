@@ -142,6 +142,8 @@ private fun BaseSimpleActivity.startCopyMoveTask(
 // Commons 7.1.3 CopyMoveTask is final and its progress timer can call cancel(true) before doInBackground
 // returns; AsyncTask then skips onPostExecute and never notifies the listener. Poll until FINISHED so
 // the overlay is dismissed and the pending callback is cleared once without advancing multi-batch work.
+// If the activity is destroyed while the task is still running, stop polling but leave the listener
+// active so a late result from already-moved files still runs persistent bookkeeping.
 @Suppress("DEPRECATION")
 private class CopyMoveTaskWatcher(
     private val activity: BaseSimpleActivity,
@@ -158,10 +160,8 @@ private class CopyMoveTaskWatcher(
                     return
                 }
                 if (activity.isDestroyed) {
-                    if (completed.compareAndSet(false, true)) {
-                        overlay.dismiss()
-                        activity.copyMoveCallback = null
-                    }
+                    pollRunnable = null
+                    overlay.dismiss()
                     return
                 }
                 if (task.status == AsyncTask.Status.FINISHED) {
