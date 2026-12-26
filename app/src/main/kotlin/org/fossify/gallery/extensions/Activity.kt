@@ -319,6 +319,7 @@ fun BaseSimpleActivity.performCopyMoveTo(
     destination: String,
     isCopyOperation: Boolean,
     includesAlbums: Boolean = false,
+    keepDeferredSpaceCleanup: Boolean = false,
     callback: (destinationPath: String, movedPaths: Map<String, String>?) -> Unit
 ) {
     if (fileDirItems.isEmpty()) {
@@ -335,7 +336,7 @@ fun BaseSimpleActivity.performCopyMoveTo(
         return
     }
 
-    if (this is SimpleActivity) {
+    if (this is SimpleActivity && !keepDeferredSpaceCleanup) {
         clearDeferredMovedFilesSpaceCleanup()
     }
 
