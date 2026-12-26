@@ -369,17 +369,18 @@ fun BaseSimpleActivity.removeMovedFilesFromSpace(
     }
 
     val normalizedDestination = destinationPath?.trimEnd('/')?.takeIf { it.isNotEmpty() }
+    fun expectedPathOf(sourcePath: String) = normalizedDestination?.let { "$it/${sourcePath.getFilenameFromPath()}" }
+
     val (movedSpaceMediaPaths, remainingSpaceMediaPaths) = spaceMediaPaths.partition { sourcePath ->
         val sourceMissing = !getDoesFilePathExist(sourcePath, config.OTGPath)
-        val destinationExists = normalizedDestination == null ||
-            getDoesFilePathExist("$normalizedDestination/${sourcePath.getFilenameFromPath()}", config.OTGPath)
+        val destinationExists = expectedPathOf(sourcePath)?.let { getDoesFilePathExist(it, config.OTGPath) } ?: true
         sourceMissing && destinationExists
     }
     if (movedSpaceMediaPaths.isNotEmpty()) {
         config.removeFilesFromSpace(spaceId, movedSpaceMediaPaths)
     }
     if (this is SimpleActivity && remainingSpaceMediaPaths.isNotEmpty() && isRPlus()) {
-        deferMovedFilesSpaceCleanup(spaceId, remainingSpaceMediaPaths)
+        deferMovedFilesSpaceCleanup(spaceId, remainingSpaceMediaPaths.associateWith(::expectedPathOf))
     }
 }
 

@@ -49,7 +49,8 @@ open class SimpleActivity : BaseSimpleActivity() {
     private var pendingCopyMoveIsCopy = false
     private var pendingCopyMoveOriginatingSpaceId: String? = null
     private var pendingCopyMoveOriginatingSpaceMediaPaths: ArrayList<String>? = null
-    private val pendingSpaceMoveCleanupBySpace = LinkedHashMap<String, LinkedHashSet<String>>()
+    // space id to (source path to expected destination path, null if the destination is unknown)
+    private val pendingSpaceMoveCleanupBySpace = LinkedHashMap<String, LinkedHashMap<String, String?>>()
     private val copyMoveDestinationLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -91,10 +92,9 @@ open class SimpleActivity : BaseSimpleActivity() {
             savedInstanceState?.getStringArrayList(SAVED_PENDING_COPY_MOVE_ORIGINATING_SPACE_MEDIA_PATHS)
         savedInstanceState?.getBundle(SAVED_PENDING_SPACE_MOVE_CLEANUP_BY_SPACE)?.let { cleanupBundle ->
             for (spaceId in cleanupBundle.keySet()) {
-                val paths = cleanupBundle.getStringArrayList(spaceId)
-                if (!paths.isNullOrEmpty()) {
-                    pendingSpaceMoveCleanupBySpace[spaceId] = LinkedHashSet(paths)
-                }
+                val pathsBundle = cleanupBundle.getBundle(spaceId) ?: continue
+                pendingSpaceMoveCleanupBySpace[spaceId] =
+                    pathsBundle.keySet().associateWithTo(LinkedHashMap()) { pathsBundle.getString(it) }
             }
         }
     }
@@ -113,8 +113,12 @@ open class SimpleActivity : BaseSimpleActivity() {
         }
         if (pendingSpaceMoveCleanupBySpace.isNotEmpty()) {
             val cleanupBundle = Bundle()
-            pendingSpaceMoveCleanupBySpace.forEach { (spaceId, paths) ->
-                cleanupBundle.putStringArrayList(spaceId, ArrayList(paths))
+            pendingSpaceMoveCleanupBySpace.forEach { (spaceId, expectedPaths) ->
+                val pathsBundle = Bundle()
+                expectedPaths.forEach { (sourcePath, expectedPath) ->
+                    pathsBundle.putString(sourcePath, expectedPath)
+                }
+                cleanupBundle.putBundle(spaceId, pathsBundle)
             }
             outState.putBundle(SAVED_PENDING_SPACE_MOVE_CLEANUP_BY_SPACE, cleanupBundle)
         }
@@ -123,30 +127,31 @@ open class SimpleActivity : BaseSimpleActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, resultData: Intent?) {
         super.onActivityResult(requestCode, resultCode, resultData)
         if (requestCode == DELETE_FILE_SDK_30_REQUEST_CODE) {
-            val pendingBySpace = pendingSpaceMoveCleanupBySpace.mapValues { ArrayList(it.value) }
+            val pendingBySpace = pendingSpaceMoveCleanupBySpace.mapValues { LinkedHashMap(it.value) }
             clearDeferredMovedFilesSpaceCleanup()
             if (resultCode == RESULT_OK && pendingBySpace.isNotEmpty()) {
-                val deletedCache = HashMap<String, Boolean>()
-                pendingBySpace.forEach { (spaceId, pendingPaths) ->
-                    val deletedPaths = pendingPaths.filter { path ->
-                        deletedCache.getOrPut(path) {
-                            !getDoesFilePathExist(path, config.OTGPath)
-                        }
-                    }
-                    if (deletedPaths.isNotEmpty()) {
-                        config.removeFilesFromSpace(spaceId, deletedPaths)
+                val existsCache = HashMap<String, Boolean>()
+                val exists = { path: String ->
+                    existsCache.getOrPut(path) { getDoesFilePathExist(path, config.OTGPath) }
+                }
+                pendingBySpace.forEach { (spaceId, expectedPaths) ->
+                    val movedPaths = expectedPaths.filter { (sourcePath, expectedPath) ->
+                        !exists(sourcePath) && (expectedPath == null || exists(expectedPath))
+                    }.keys
+                    if (movedPaths.isNotEmpty()) {
+                        config.removeFilesFromSpace(spaceId, movedPaths)
                     }
                 }
             }
         }
     }
 
-    fun deferMovedFilesSpaceCleanup(spaceId: String, spaceMediaPaths: Collection<String>) {
-        if (spaceId.isEmpty() || spaceMediaPaths.isEmpty()) {
+    fun deferMovedFilesSpaceCleanup(spaceId: String, expectedPathsBySource: Map<String, String?>) {
+        if (spaceId.isEmpty() || expectedPathsBySource.isEmpty()) {
             return
         }
-        val paths = pendingSpaceMoveCleanupBySpace.getOrPut(spaceId) { LinkedHashSet() }
-        paths.addAll(spaceMediaPaths)
+        val expectedPaths = pendingSpaceMoveCleanupBySpace.getOrPut(spaceId) { LinkedHashMap() }
+        expectedPaths.putAll(expectedPathsBySource)
     }
 
     fun clearDeferredMovedFilesSpaceCleanup() {
