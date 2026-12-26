@@ -12,15 +12,23 @@ import java.io.File
 /** Moves selected folders or media into the vault, confirming counts and non-media skips before importing. */
 internal object VaultTransferHelper {
 
+    /**
+     * Moves selected folders or media into the vault, confirming counts and non-media skips before importing.
+     * [onComplete] runs only after an import finishes, while [onFinished] runs when every outcome of the request is
+     * settled, including failures, cancelled confirmations and empty plans. Returns true when the request was handed
+     * off to [VaultActivity] and will finish there instead.
+     */
     fun moveToVault(
         activity: Activity,
         folderPaths: List<String>,
         filePaths: List<String>,
         clearLegacyLocks: Boolean = false,
+        onFinished: () -> Unit = {},
         onComplete: () -> Unit = {}
-    ) {
+    ): Boolean {
         if (folderPaths.isEmpty() && filePaths.isEmpty()) {
-            return
+            onFinished()
+            return false
         }
         val vault = Vault.getInstance(activity)
         val depositMode = !vault.session.isUnlocked
@@ -38,7 +46,7 @@ internal object VaultTransferHelper {
                     }
                 }
             )
-            return
+            return true
         }
 
         ensureBackgroundThread {
@@ -49,6 +57,7 @@ internal object VaultTransferHelper {
             activity.runOnUiThread {
                 if (plans.isEmpty()) {
                     activity.toast(R.string.vault_unsupported_location)
+                    onFinished()
                     return@runOnUiThread
                 }
                 val totalFiles = plans.sumOf { it.files.size }
@@ -56,6 +65,7 @@ internal object VaultTransferHelper {
                 val totalSkipped = plans.sumOf { it.skippedFiles }
                 if (totalFiles == 0) {
                     activity.toast(if (hadUnsupported) R.string.vault_unsupported_location else R.string.vault_nothing_to_move)
+                    onFinished()
                     return@runOnUiThread
                 }
                 if (hadUnsupported) {
@@ -79,30 +89,35 @@ internal object VaultTransferHelper {
                     activity = activity,
                     title = activity.getString(R.string.move_to_vault),
                     message = message,
-                    onConfirm = { runImports(activity, plans, depositMode, onComplete) }
+                    onConfirm = { runImports(activity, plans, depositMode, onComplete, onFinished) },
+                    onCancel = onFinished
                 )
             }
         }
+        return false
     }
 
     fun moveFoldersToVault(
         activity: Activity,
         folderPaths: List<String>,
         clearLegacyLocks: Boolean = false,
+        onFinished: () -> Unit = {},
         onComplete: () -> Unit = {}
-    ) = moveToVault(activity, folderPaths, emptyList(), clearLegacyLocks, onComplete)
+    ): Boolean = moveToVault(activity, folderPaths, emptyList(), clearLegacyLocks, onFinished, onComplete)
 
     fun moveFilesToVault(
         activity: Activity,
         filePaths: List<String>,
+        onFinished: () -> Unit = {},
         onComplete: () -> Unit = {}
-    ) = moveToVault(activity, emptyList(), filePaths, onComplete = onComplete)
+    ): Boolean = moveToVault(activity, emptyList(), filePaths, onFinished = onFinished, onComplete = onComplete)
 
     private fun runImports(
         activity: Activity,
         plans: List<VaultImportPlan>,
         depositMode: Boolean,
-        onComplete: () -> Unit
+        onComplete: () -> Unit,
+        onFinished: () -> Unit
     ) {
         val vault = Vault.getInstance(activity)
         val busy = BusyOverlay(activity, R.string.vault_moving)
@@ -120,6 +135,7 @@ internal object VaultTransferHelper {
                     activity.runOnUiThread {
                         busy.dismiss()
                         activity.toast(R.string.vault_locked_toast)
+                        onFinished()
                     }
                     return@ensureBackgroundThread
                 }
@@ -134,7 +150,11 @@ internal object VaultTransferHelper {
                 } else {
                     activity.toast(activity.resources.getQuantityString(R.plurals.vault_moved_count, moved, moved))
                 }
-                onComplete()
+                try {
+                    onComplete()
+                } finally {
+                    onFinished()
+                }
             }
         }
     }

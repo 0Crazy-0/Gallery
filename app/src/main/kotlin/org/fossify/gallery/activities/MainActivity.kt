@@ -622,11 +622,19 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             mIsRemovedLockNoticeShowing = showRemovedLockNotice(
                 onMoved = {
                     refreshItems()
-                    resumeAfterRemovedLockNotice()
                 },
                 onDismiss = {
                     mIsRemovedLockNoticeShowing = false
                     resumeAfterRemovedLockNotice()
+                },
+                onMoveFinished = {
+                    mIsRemovedLockNoticeShowing = false
+                    resumeAfterRemovedLockNotice()
+                },
+                onMoveHandedOff = {
+                    // VaultActivity now owns the request. Loading resumes here when it returns.
+                    mIsRemovedLockNoticeShowing = false
+                    mResumeGalleryAfterRemovedLockNotice = false
                 }
             )
         }
