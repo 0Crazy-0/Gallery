@@ -388,8 +388,10 @@ class DirectoryAdapter(
         val mediaPaths = getSelectedMediaItems().map { it.path }
         finishActMode()
         if (dirPaths.isNotEmpty() || mediaPaths.isNotEmpty()) {
-            VaultTransferHelper.moveToVault(activity, dirPaths, mediaPaths) {
-                listener?.refreshItems()
+            activity.handleDeletePasswordProtection {
+                VaultTransferHelper.moveToVault(activity, dirPaths, mediaPaths) {
+                    listener?.refreshItems()
+                }
             }
         }
     }

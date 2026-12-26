@@ -313,8 +313,10 @@ class MediaAdapter(
         val selectedPaths = getSelectedItems().map { it.path }
         finishActMode()
         if (selectedPaths.isNotEmpty()) {
-            VaultTransferHelper.moveFilesToVault(activity, selectedPaths) {
-                listener?.refreshItems()
+            activity.handleDeletePasswordProtection {
+                VaultTransferHelper.moveFilesToVault(activity, selectedPaths) {
+                    listener?.refreshItems()
+                }
             }
         }
     }
