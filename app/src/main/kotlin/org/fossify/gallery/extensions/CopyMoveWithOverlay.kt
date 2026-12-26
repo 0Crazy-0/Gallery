@@ -36,6 +36,13 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 private const val TASK_STATUS_POLL_INTERVAL_MS = 200L
 
+// Moved files by old and new path. Commons doesn't say which name a Keep Both move ended up with, so those
+// sources are listed apart: they were moved, but their new path is unknown.
+class MovedPaths(
+    knownPaths: Map<String, String>,
+    val unnamedSources: Set<String>
+) : Map<String, String> by knownPaths
+
 // Commons' copyMoveFilesTo says nothing when a conflict, permission or space prompt ends the transfer, so a blocking
 // overlay around it could stay up forever. This takes the same steps and shows it only once files are being written.
 // It also moves the Favorites of the files it really moved, so every move has to come through here.
@@ -138,8 +145,10 @@ private fun BaseSimpleActivity.startCopyMoveTask(
                 val watcher = CopyMoveTaskWatcher(this, overlay) {
                     if (!isCopyOperation) {
                         val moved = task.transferredPaths()?.let { transferred ->
-                            files.filter { it.path in transferred && it.path !in keptBoth }
-                                .associate { it.path to "$destination/${it.name}" }
+                            val (unnamed, named) = files.filter { it.path in transferred }
+                                .partition { it.path in keptBoth }
+                            val knownPaths = named.associate { it.path to "$destination/${it.name}" }
+                            MovedPaths(knownPaths, unnamed.mapTo(HashSet()) { it.path })
                         }
                         // every activity that moves files is a SimpleActivity
                         moved?.let { (this as? SimpleActivity)?.updateMovedMediaPaths(it) }

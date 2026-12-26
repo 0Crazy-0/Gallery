@@ -17,6 +17,7 @@ import org.fossify.commons.helpers.isPiePlus
 import org.fossify.commons.models.FileDirItem
 import org.fossify.gallery.R
 import org.fossify.gallery.dialogs.StoragePermissionRequiredDialog
+import org.fossify.gallery.extensions.MovedPaths
 import org.fossify.gallery.extensions.addPathToDB
 import org.fossify.gallery.extensions.config
 import org.fossify.gallery.extensions.fixDateTaken
@@ -79,7 +80,13 @@ open class SimpleActivity : BaseSimpleActivity() {
                         FileDirItem(it, it.getFilenameFromPath())
                     }
                     performCopyMoveTo(fileDirItems, destination, isCopyOperation) { destinationPath, movedPaths ->
-                        removeMovedFilesFromSpace(originatingSpaceId, originatingSpaceMediaPaths.orEmpty(), isCopyOperation, destinationPath)
+                        removeMovedFilesFromSpace(
+                            originatingSpaceId,
+                            originatingSpaceMediaPaths.orEmpty(),
+                            isCopyOperation,
+                            destinationPath,
+                            movedPaths
+                        )
                         onCopyMoveCompleted(fileDirItems, destinationPath, isCopyOperation, movedPaths)
                     }
                 }
@@ -131,11 +138,8 @@ open class SimpleActivity : BaseSimpleActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, resultData: Intent?) {
         super.onActivityResult(requestCode, resultCode, resultData)
         if (requestCode == DELETE_FILE_SDK_30_REQUEST_CODE) {
-            if (resultCode == RESULT_OK) {
-                applyFinishedPathUpdates()
-            } else {
-                clearDeferredMovedPathUpdates()
-            }
+            // a result can't be matched to a move, so nothing is dropped: only originals that are gone apply
+            applyFinishedPathUpdates()
 
             val pendingBySpace = pendingSpaceMoveCleanupBySpace.mapValues { LinkedHashMap(it.value) }
             clearDeferredMovedFilesSpaceCleanup()
@@ -169,13 +173,12 @@ open class SimpleActivity : BaseSimpleActivity() {
     }
 
     // Favorites and cached rows only follow a file once its original is gone, Android may still be asking to delete it
-    fun updateMovedMediaPaths(movedPaths: Map<String, String>) {
+    fun updateMovedMediaPaths(movedPaths: MovedPaths) {
+        // a newer move supersedes what was pending for the same original or for a copy it has now replaced
+        movedPaths.unnamedSources.forEach { pendingMovedPathUpdates.remove(it) }
+        pendingMovedPathUpdates.values.removeAll(movedPaths.values.toSet())
         pendingMovedPathUpdates.putAll(movedPaths)
         applyFinishedPathUpdates()
-    }
-
-    fun clearDeferredMovedPathUpdates() {
-        pendingMovedPathUpdates.clear()
     }
 
     fun pickCopyMoveDestination(

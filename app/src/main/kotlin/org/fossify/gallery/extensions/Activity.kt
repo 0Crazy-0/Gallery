@@ -319,7 +319,7 @@ fun BaseSimpleActivity.performCopyMoveTo(
     destination: String,
     isCopyOperation: Boolean,
     includesAlbums: Boolean = false,
-    keepDeferredCleanup: Boolean = false,
+    keepDeferredSpaceCleanup: Boolean = false,
     callback: (destinationPath: String, movedPaths: Map<String, String>?) -> Unit
 ) {
     if (fileDirItems.isEmpty()) {
@@ -336,9 +336,8 @@ fun BaseSimpleActivity.performCopyMoveTo(
         return
     }
 
-    if (this is SimpleActivity && !keepDeferredCleanup) {
+    if (this is SimpleActivity && !keepDeferredSpaceCleanup) {
         clearDeferredMovedFilesSpaceCleanup()
-        clearDeferredMovedPathUpdates()
     }
 
     val source = itemsToTransfer[0].getParentPath()
@@ -364,14 +363,15 @@ fun BaseSimpleActivity.removeMovedFilesFromSpace(
     spaceId: String?,
     spaceMediaPaths: Collection<String>,
     isCopyOperation: Boolean,
-    destinationPath: String? = null
+    destinationPath: String? = null,
+    movedPaths: Map<String, String>? = null
 ) {
     if (isCopyOperation || spaceId.isNullOrEmpty() || spaceMediaPaths.isEmpty()) {
         return
     }
 
     val normalizedDestination = destinationPath?.trimEnd('/')?.takeIf { it.isNotEmpty() }
-    fun expectedPathOf(sourcePath: String) = normalizedDestination?.let { "$it/${sourcePath.getFilenameFromPath()}" }
+    fun expectedPathOf(sourcePath: String) = expectedPathAfterMove(sourcePath, normalizedDestination, movedPaths)
 
     val (movedSpaceMediaPaths, remainingSpaceMediaPaths) = spaceMediaPaths.partition { sourcePath ->
         val sourceMissing = !getDoesFilePathExist(sourcePath, config.OTGPath)
@@ -402,7 +402,9 @@ fun BaseSimpleActivity.tryCopyMoveFilesTo(
     val source = fileDirItems[0].getParentPath()
     val handleDestination: (String) -> Unit = { destination ->
         performCopyMoveTo(fileDirItems, destination, isCopyOperation, includesAlbums) { destinationPath, movedPaths ->
-            removeMovedFilesFromSpace(originatingSpaceId, originatingSpaceMediaPaths, isCopyOperation, destinationPath)
+            removeMovedFilesFromSpace(
+                originatingSpaceId, originatingSpaceMediaPaths, isCopyOperation, destinationPath, movedPaths
+            )
             callback(destinationPath, movedPaths)
         }
     }
@@ -1654,4 +1656,12 @@ fun Activity.suppressNextTransition(isClose: Boolean = false) {
 
 fun Activity.noAnimationBundle(): android.os.Bundle {
     return android.app.ActivityOptions.makeCustomAnimation(this, 0, 0).toBundle()
+}
+
+// null skips the destination check: Commons already verified the copy it saved under an unknown name
+private fun expectedPathAfterMove(sourcePath: String, destination: String?, movedPaths: Map<String, String>?): String? {
+    if (movedPaths is MovedPaths && sourcePath in movedPaths.unnamedSources) {
+        return null
+    }
+    return movedPaths?.get(sourcePath) ?: destination?.let { "$it/${sourcePath.getFilenameFromPath()}" }
 }
