@@ -122,7 +122,7 @@ private fun BaseSimpleActivity.startCopyMoveTask(
         handleNotificationPermission { granted ->
             if (granted) {
                 val overlay = BusyOverlay(this, if (isCopyOperation) R.string.busy_copying else R.string.busy_moving)
-                val watcher = CopyMoveTaskWatcher(this, overlay, destination)
+                val watcher = CopyMoveTaskWatcher(this, overlay)
                 val listener = dismissingListener(watcher)
                 // the task only holds its listener weakly
                 overlay.keepAlive = listener
@@ -141,12 +141,11 @@ private fun BaseSimpleActivity.startCopyMoveTask(
 
 // Commons 7.1.3 CopyMoveTask is final and its progress timer can call cancel(true) before doInBackground
 // returns; AsyncTask then skips onPostExecute and never notifies the listener. Poll until FINISHED so
-// the overlay is dismissed and completion bookkeeping runs exactly once after the transfer settles.
+// the overlay is dismissed and the pending callback is cleared once without advancing multi-batch work.
 @Suppress("DEPRECATION")
 private class CopyMoveTaskWatcher(
     private val activity: BaseSimpleActivity,
-    private val overlay: BusyOverlay,
-    private val destination: String
+    private val overlay: BusyOverlay
 ) {
     private val handler = Handler(Looper.getMainLooper())
     private val completed = AtomicBoolean(false)
@@ -167,12 +166,9 @@ private class CopyMoveTaskWatcher(
                 }
                 if (task.status == AsyncTask.Status.FINISHED) {
                     complete {
+                        activity.copyMoveCallback = null
                         if (!activity.isFinishing && !activity.isDestroyed) {
-                            val callback = activity.copyMoveCallback
-                            activity.copyMoveCallback = null
-                            callback?.invoke(destination)
-                        } else {
-                            activity.copyMoveCallback = null
+                            activity.copyMoveListener.copyFailed()
                         }
                     }
                 } else {
@@ -211,6 +207,7 @@ private fun BaseSimpleActivity.dismissingListener(
 
     override fun copyFailed() {
         watcher.complete {
+            copyMoveCallback = null
             copyMoveListener.copyFailed()
         }
     }
