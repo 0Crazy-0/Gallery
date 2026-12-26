@@ -1,5 +1,8 @@
 package org.fossify.gallery.extensions
 
+import android.os.AsyncTask
+import android.os.Handler
+import android.os.Looper
 import android.widget.Toast
 import androidx.core.util.Pair
 import org.fossify.commons.activities.BaseSimpleActivity
@@ -28,6 +31,9 @@ import org.fossify.commons.models.FileDirItem
 import org.fossify.gallery.R
 import org.fossify.gallery.dialogs.BusyOverlay
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
+
+private const val TASK_STATUS_POLL_INTERVAL_MS = 200L
 
 // Commons' copyMoveFilesTo says nothing when a conflict, permission or space prompt ends the transfer, so a blocking
 // overlay around it could stay up forever. This takes the same steps and shows it only once files are being written.
@@ -116,12 +122,14 @@ private fun BaseSimpleActivity.startCopyMoveTask(
         handleNotificationPermission { granted ->
             if (granted) {
                 val overlay = BusyOverlay(this, if (isCopyOperation) R.string.busy_copying else R.string.busy_moving)
-                val listener = dismissingListener(overlay)
+                val watcher = CopyMoveTaskWatcher(this, overlay, destination)
+                val listener = dismissingListener(watcher)
                 // the task only holds its listener weakly
                 overlay.keepAlive = listener
                 overlay.show()
-                CopyMoveTask(this, isCopyOperation, true, resolutions, listener, config.shouldShowHidden)
-                    .execute(Pair(files, destination))
+                val task = CopyMoveTask(this, isCopyOperation, true, resolutions, listener, config.shouldShowHidden)
+                task.execute(Pair(files, destination))
+                watcher.watch(task)
             } else {
                 PermissionRequiredDialog(this, org.fossify.commons.R.string.allow_notifications_files, {
                     openNotificationSettings()
@@ -131,20 +139,80 @@ private fun BaseSimpleActivity.startCopyMoveTask(
     }
 }
 
-private fun BaseSimpleActivity.dismissingListener(overlay: BusyOverlay) = object : CopyMoveListener {
+// Commons 7.1.3 CopyMoveTask is final and its progress timer can call cancel(true) before doInBackground
+// returns; AsyncTask then skips onPostExecute and never notifies the listener. Poll until FINISHED so
+// the overlay is dismissed and completion bookkeeping runs exactly once after the transfer settles.
+@Suppress("DEPRECATION")
+private class CopyMoveTaskWatcher(
+    private val activity: BaseSimpleActivity,
+    private val overlay: BusyOverlay,
+    private val destination: String
+) {
+    private val handler = Handler(Looper.getMainLooper())
+    private val completed = AtomicBoolean(false)
+    private var pollRunnable: Runnable? = null
+
+    fun watch(task: CopyMoveTask) {
+        val runnable = object : Runnable {
+            override fun run() {
+                if (completed.get()) {
+                    return
+                }
+                if (activity.isDestroyed) {
+                    if (completed.compareAndSet(false, true)) {
+                        overlay.dismiss()
+                        activity.copyMoveCallback = null
+                    }
+                    return
+                }
+                if (task.status == AsyncTask.Status.FINISHED) {
+                    complete {
+                        if (!activity.isFinishing && !activity.isDestroyed) {
+                            val callback = activity.copyMoveCallback
+                            activity.copyMoveCallback = null
+                            callback?.invoke(destination)
+                        } else {
+                            activity.copyMoveCallback = null
+                        }
+                    }
+                } else {
+                    handler.postDelayed(this, TASK_STATUS_POLL_INTERVAL_MS)
+                }
+            }
+        }
+        pollRunnable = runnable
+        handler.postDelayed(runnable, TASK_STATUS_POLL_INTERVAL_MS)
+    }
+
+    fun complete(action: () -> Unit) {
+        if (!completed.compareAndSet(false, true)) {
+            return
+        }
+        pollRunnable?.let(handler::removeCallbacks)
+        pollRunnable = null
+        overlay.dismiss()
+        action()
+    }
+}
+
+private fun BaseSimpleActivity.dismissingListener(
+    watcher: CopyMoveTaskWatcher
+) = object : CopyMoveListener {
     override fun copySucceeded(
         copyOnly: Boolean,
         copiedAll: Boolean,
         destinationPath: String,
         wasCopyingOneFileOnly: Boolean
     ) {
-        overlay.dismiss()
-        copyMoveListener.copySucceeded(copyOnly, copiedAll, destinationPath, wasCopyingOneFileOnly)
+        watcher.complete {
+            copyMoveListener.copySucceeded(copyOnly, copiedAll, destinationPath, wasCopyingOneFileOnly)
+        }
     }
 
     override fun copyFailed() {
-        overlay.dismiss()
-        copyMoveListener.copyFailed()
+        watcher.complete {
+            copyMoveListener.copyFailed()
+        }
     }
 }
 

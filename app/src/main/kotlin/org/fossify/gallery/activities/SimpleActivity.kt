@@ -75,7 +75,7 @@ open class SimpleActivity : BaseSimpleActivity() {
                         FileDirItem(it, it.getFilenameFromPath())
                     }
                     performCopyMoveTo(fileDirItems, destination, isCopyOperation) { destinationPath ->
-                        removeMovedFilesFromSpace(originatingSpaceId, originatingSpaceMediaPaths.orEmpty(), isCopyOperation)
+                        removeMovedFilesFromSpace(originatingSpaceId, originatingSpaceMediaPaths.orEmpty(), isCopyOperation, destinationPath)
                         onCopyMoveCompleted(fileDirItems, destinationPath, isCopyOperation)
                     }
                 }

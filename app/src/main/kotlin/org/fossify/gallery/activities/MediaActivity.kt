@@ -883,7 +883,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
                 sourceSpaceMemberships.forEach { (spaceId, memberPaths) ->
                     val batchMemberPaths = batchPaths.filter { it in memberPaths }
                     if (batchMemberPaths.isNotEmpty()) {
-                        removeMovedFilesFromSpace(spaceId, batchMemberPaths, isCopyOperation)
+                        removeMovedFilesFromSpace(spaceId, batchMemberPaths, isCopyOperation, destinationPath)
                     }
                 }
             }

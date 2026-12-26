@@ -358,14 +358,19 @@ fun BaseSimpleActivity.performCopyMoveTo(
 fun BaseSimpleActivity.removeMovedFilesFromSpace(
     spaceId: String?,
     spaceMediaPaths: Collection<String>,
-    isCopyOperation: Boolean
+    isCopyOperation: Boolean,
+    destinationPath: String? = null
 ) {
     if (isCopyOperation || spaceId.isNullOrEmpty() || spaceMediaPaths.isEmpty()) {
         return
     }
 
-    val (movedSpaceMediaPaths, remainingSpaceMediaPaths) = spaceMediaPaths.partition {
-        !getDoesFilePathExist(it, config.OTGPath)
+    val normalizedDestination = destinationPath?.trimEnd('/')?.takeIf { it.isNotEmpty() }
+    val (movedSpaceMediaPaths, remainingSpaceMediaPaths) = spaceMediaPaths.partition { sourcePath ->
+        val sourceMissing = !getDoesFilePathExist(sourcePath, config.OTGPath)
+        val destinationExists = normalizedDestination == null ||
+            getDoesFilePathExist("$normalizedDestination/${sourcePath.getFilenameFromPath()}", config.OTGPath)
+        sourceMissing && destinationExists
     }
     if (movedSpaceMediaPaths.isNotEmpty()) {
         config.removeFilesFromSpace(spaceId, movedSpaceMediaPaths)
@@ -391,7 +396,7 @@ fun BaseSimpleActivity.tryCopyMoveFilesTo(
     val source = fileDirItems[0].getParentPath()
     val handleDestination: (String) -> Unit = { destination ->
         performCopyMoveTo(fileDirItems, destination, isCopyOperation, includesAlbums) { destinationPath ->
-            removeMovedFilesFromSpace(originatingSpaceId, originatingSpaceMediaPaths, isCopyOperation)
+            removeMovedFilesFromSpace(originatingSpaceId, originatingSpaceMediaPaths, isCopyOperation, destinationPath)
             callback(destinationPath)
         }
     }
