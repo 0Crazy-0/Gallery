@@ -45,8 +45,11 @@ open class SimpleActivity : BaseSimpleActivity() {
         private const val DELETE_FILE_SDK_30_REQUEST_CODE = 300
         // Old path to new path of moved files whose original isn't confirmed as gone, main thread only. Kept here to
         // survive recreation: a big move would be too large for the saved instance state.
-        private val pendingMovedPathUpdates = LinkedHashMap<String, String>()
+        private val pendingMovedPathUpdates = LinkedHashMap<String, PendingPathUpdate>()
     }
+
+    // deliberately not a data class: a later move between the same two paths must not equal this one
+    private class PendingPathUpdate(val newPath: String)
 
     private var dialog: AlertDialog? = null
     private var pendingCopyMoveDestinationCallback: ((String) -> Unit)? = null
@@ -174,11 +177,16 @@ open class SimpleActivity : BaseSimpleActivity() {
 
     // Favorites and cached rows only follow a file once its original is gone, Android may still be asking to delete it
     fun updateMovedMediaPaths(movedPaths: MovedPaths) {
-        // a newer move supersedes what was pending for the same original or for a copy it has now replaced
-        movedPaths.unnamedSources.forEach { pendingMovedPathUpdates.remove(it) }
-        pendingMovedPathUpdates.values.removeAll(movedPaths.values.toSet())
-        pendingMovedPathUpdates.putAll(movedPaths)
+        dropSupersededPathUpdates(movedPaths.keys + movedPaths.unnamedSources, movedPaths.values)
+        movedPaths.forEach { (oldPath, newPath) -> pendingMovedPathUpdates[oldPath] = PendingPathUpdate(newPath) }
         applyFinishedPathUpdates()
+    }
+
+    // a newer move supersedes what was pending for the same original, or for a file it has now replaced
+    fun dropSupersededPathUpdates(sources: Collection<String>, destinations: Collection<String>) {
+        val written = destinations.toHashSet()
+        pendingMovedPathUpdates.keys.removeAll(sources.toHashSet() + written)
+        pendingMovedPathUpdates.values.removeAll { it.newPath in written }
     }
 
     fun pickCopyMoveDestination(
@@ -352,14 +360,15 @@ open class SimpleActivity : BaseSimpleActivity() {
 
         val candidates = LinkedHashMap(pendingMovedPathUpdates)
         ensureBackgroundThread {
-            val finished = candidates.filter { (oldPath, newPath) ->
-                !getDoesFilePathExist(oldPath, config.OTGPath) && getDoesFilePathExist(newPath, config.OTGPath)
+            val finished = candidates.filter { (oldPath, update) ->
+                !getDoesFilePathExist(oldPath, config.OTGPath) && getDoesFilePathExist(update.newPath, config.OTGPath)
             }
-            finished.forEach { (oldPath, newPath) ->
-                applicationContext.updateDBMediaPath(oldPath, newPath)
+            finished.forEach { (oldPath, update) ->
+                applicationContext.updateDBMediaPath(oldPath, update.newPath)
             }
             runOnUiThread {
-                pendingMovedPathUpdates.keys.removeAll(finished.keys)
+                // only the exact updates applied here, a newer move of the same file may have queued meanwhile
+                finished.forEach { (oldPath, update) -> pendingMovedPathUpdates.remove(oldPath, update) }
             }
         }
     }

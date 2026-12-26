@@ -22,6 +22,7 @@ import org.fossify.commons.extensions.isRestrictedSAFOnlyRoot
 import org.fossify.commons.extensions.openNotificationSettings
 import org.fossify.commons.extensions.toast
 import org.fossify.commons.helpers.CONFLICT_KEEP_BOTH
+import org.fossify.commons.helpers.CONFLICT_OVERWRITE
 import org.fossify.commons.helpers.CONFLICT_SKIP
 import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.commons.helpers.getConflictResolution
@@ -139,13 +140,18 @@ private fun BaseSimpleActivity.startCopyMoveTask(
         handleNotificationPermission { granted ->
             if (granted) {
                 val overlay = BusyOverlay(this, if (isCopyOperation) R.string.busy_copying else R.string.busy_moving)
+                val toTransfer = if (isCopyOperation) files else withoutSelfOverwrites(files, destination, resolutions)
                 // has to be read before the transfer creates anything in the destination
-                val keptBoth = if (isCopyOperation) emptySet() else keepBothSources(files, destination, resolutions)
+                val keptBoth = if (isCopyOperation) {
+                    emptySet()
+                } else {
+                    keepBothSources(toTransfer, destination, resolutions)
+                }
                 lateinit var task: CopyMoveTask
                 val watcher = CopyMoveTaskWatcher(this, overlay) {
                     if (!isCopyOperation) {
                         val moved = task.transferredPaths()?.let { transferred ->
-                            val (unnamed, named) = files.filter { it.path in transferred }
+                            val (unnamed, named) = toTransfer.filter { it.path in transferred }
                                 .partition { it.path in keptBoth }
                             val knownPaths = named.associate { it.path to "$destination/${it.name}" }
                             MovedPaths(knownPaths, unnamed.mapTo(HashSet()) { it.path })
@@ -155,12 +161,12 @@ private fun BaseSimpleActivity.startCopyMoveTask(
                         onMovedPaths(moved)
                     }
                 }
-                val listener = dismissingListener(watcher)
+                val listener = dismissingListener(watcher, heldBack = toTransfer.size < files.size)
                 // the task only holds its listener weakly
                 overlay.keepAlive = listener
                 overlay.show()
                 task = CopyMoveTask(this, isCopyOperation, true, resolutions, listener, config.shouldShowHidden)
-                task.execute(Pair(files, destination))
+                task.execute(Pair(toTransfer, destination))
                 watcher.watch(task)
             } else {
                 PermissionRequiredDialog(this, org.fossify.commons.R.string.allow_notifications_files, {
@@ -168,6 +174,20 @@ private fun BaseSimpleActivity.startCopyMoveTask(
                 })
             }
         }
+    }
+}
+
+// Overwrite is answered for what is already in the destination. Two selected files sharing a name would also overwrite
+// each other there and a move leaves no original behind, so only the first one goes and the rest stay where they are.
+private fun withoutSelfOverwrites(
+    files: List<FileDirItem>,
+    destination: String,
+    resolutions: LinkedHashMap<String, Int>
+): ArrayList<FileDirItem> {
+    val targets = HashSet<String>()
+    return files.filterTo(ArrayList()) {
+        val target = "$destination/${it.name}"
+        getConflictResolution(resolutions, target) != CONFLICT_OVERWRITE || targets.add(target.lowercase())
     }
 }
 
@@ -251,7 +271,8 @@ private class CopyMoveTaskWatcher(
 }
 
 private fun BaseSimpleActivity.dismissingListener(
-    watcher: CopyMoveTaskWatcher
+    watcher: CopyMoveTaskWatcher,
+    heldBack: Boolean
 ) = object : CopyMoveListener {
     override fun copySucceeded(
         copyOnly: Boolean,
@@ -260,7 +281,8 @@ private fun BaseSimpleActivity.dismissingListener(
         wasCopyingOneFileOnly: Boolean
     ) {
         watcher.complete {
-            copyMoveListener.copySucceeded(copyOnly, copiedAll, destinationPath, wasCopyingOneFileOnly)
+            // Commons only counts what it was given, the files held back weren't moved
+            copyMoveListener.copySucceeded(copyOnly, copiedAll && !heldBack, destinationPath, wasCopyingOneFileOnly)
         }
     }
 
@@ -284,7 +306,7 @@ private fun BaseSimpleActivity.renameWithOverlay(
             var expected = files.size
             var moved = 0
             val movedPaths = LinkedHashMap<String, String>()
-            for (file in files) {
+            for (file in withoutSelfOverwrites(files, destination, resolutions)) {
                 var newFile = File(destination, file.name)
                 if (newFile.exists()) {
                     when (getConflictResolution(resolutions, newFile.absolutePath)) {
@@ -307,6 +329,8 @@ private fun BaseSimpleActivity.renameWithOverlay(
 
             runOnUiThread {
                 overlay.dismiss()
+                // these are already in the database, only older updates that are still pending have to go
+                (this as? SimpleActivity)?.dropSupersededPathUpdates(movedPaths.keys, movedPaths.values)
                 onMovedPaths(movedPaths)
                 copyMoveListener.copySucceeded(false, expected <= moved, destination, moved == 1)
             }
