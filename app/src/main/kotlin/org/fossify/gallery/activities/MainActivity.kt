@@ -3670,6 +3670,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             return
         }
 
+        mSpacesDrawerHelper?.refresh()
         getDirectories()
     }
 

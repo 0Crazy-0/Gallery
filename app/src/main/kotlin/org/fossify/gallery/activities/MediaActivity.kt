@@ -332,6 +332,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     override fun onResume() {
         super.onResume()
         updateMenuColors()
+        mSpacesDrawerHelper?.refresh()
         if (mStoredAnimateGifs != config.animateGifs) {
             getMediaAdapter()?.updateAnimateGifs(config.animateGifs)
         }
@@ -2133,6 +2134,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             return
         }
 
+        mSpacesDrawerHelper?.refresh()
         cancelActiveMediaFetch()
         getMedia()
     }
