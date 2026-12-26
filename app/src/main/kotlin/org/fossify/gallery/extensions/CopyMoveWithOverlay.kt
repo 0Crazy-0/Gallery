@@ -76,7 +76,9 @@ fun BaseSimpleActivity.copyMoveFilesWithOverlay(
                 isCopyOperation -> requestWriteAccess(files) { startCopyMoveTask(files, destination, true) }
                 needsFileByFileMove(files, source, destination) -> handleSAFDialog(source) { sourceGranted ->
                     if (sourceGranted) {
-                        requestWriteAccess(files) { startCopyMoveTask(files, destination, false) }
+                        requestWriteAccess(files) {
+                            startCopyMoveTask(files, destination, false) { movedPaths = it }
+                        }
                     }
                 }
 
@@ -113,7 +115,8 @@ private fun BaseSimpleActivity.requestWriteAccess(files: List<FileDirItem>, onGr
 private fun BaseSimpleActivity.startCopyMoveTask(
     files: ArrayList<FileDirItem>,
     destination: String,
-    isCopyOperation: Boolean
+    isCopyOperation: Boolean,
+    onMovedPaths: (Map<String, String>?) -> Unit = {}
 ) {
     val availableSpace = destination.getAvailableStorageB()
     val sumToCopy = files.sumByLong { it.getProperSize(applicationContext, config.shouldShowHidden) }
@@ -128,11 +131,22 @@ private fun BaseSimpleActivity.startCopyMoveTask(
             if (granted) {
                 val overlay = BusyOverlay(this, if (isCopyOperation) R.string.busy_copying else R.string.busy_moving)
                 val watcher = CopyMoveTaskWatcher(this, overlay)
-                val listener = dismissingListener(watcher)
+                // has to be read before the transfer creates anything in the destination
+                val keptBoth = if (isCopyOperation) emptySet() else keepBothSources(files, destination, resolutions)
+                lateinit var task: CopyMoveTask
+                val listener = dismissingListener(watcher) {
+                    if (!isCopyOperation) {
+                        val moved = task.transferredPaths()?.let { transferred ->
+                            files.filter { it.path in transferred && it.path !in keptBoth }
+                                .associate { it.path to "$destination/${it.name}" }
+                        }
+                        onMovedPaths(moved)
+                    }
+                }
                 // the task only holds its listener weakly
                 overlay.keepAlive = listener
                 overlay.show()
-                val task = CopyMoveTask(this, isCopyOperation, true, resolutions, listener, config.shouldShowHidden)
+                task = CopyMoveTask(this, isCopyOperation, true, resolutions, listener, config.shouldShowHidden)
                 task.execute(Pair(files, destination))
                 watcher.watch(task)
             } else {
@@ -142,6 +156,36 @@ private fun BaseSimpleActivity.startCopyMoveTask(
             }
         }
     }
+}
+
+// Commons doesn't report the new name of a file saved with Keep Both, so its destination path stays unknown
+private fun BaseSimpleActivity.keepBothSources(
+    files: List<FileDirItem>,
+    destination: String,
+    resolutions: LinkedHashMap<String, Int>
+): Set<String> {
+    if (CONFLICT_KEEP_BOTH !in resolutions.values) {
+        return emptySet()
+    }
+
+    val targets = HashSet<String>()
+    return files.filter {
+        val target = "$destination/${it.name}"
+        // two selected files can share a name, then the second one conflicts with the first
+        val isRepeated = !targets.add(target.lowercase())
+        getConflictResolution(resolutions, target) == CONFLICT_KEEP_BOTH && (isRepeated || getDoesFilePathExist(target))
+    }.mapTo(HashSet()) { it.path }
+}
+
+// CopyMoveTask only reports counts, the files it really transferred are in a private field. The ProGuard rules
+// keep every org.fossify member, so the name also holds in release builds. Null means the result is unknown.
+@Suppress("DEPRECATION")
+private fun CopyMoveTask.transferredPaths(): Set<String>? = try {
+    val field = CopyMoveTask::class.java.getDeclaredField("mTransferredFiles")
+    field.isAccessible = true
+    (field.get(this) as? List<*>)?.filterIsInstance<FileDirItem>()?.mapTo(HashSet()) { it.path }
+} catch (ignored: ReflectiveOperationException) {
+    null
 }
 
 // Commons 7.1.3 CopyMoveTask is final and its progress timer can call cancel(true) before doInBackground
@@ -197,7 +241,8 @@ private class CopyMoveTaskWatcher(
 }
 
 private fun BaseSimpleActivity.dismissingListener(
-    watcher: CopyMoveTaskWatcher
+    watcher: CopyMoveTaskWatcher,
+    beforeSuccess: () -> Unit
 ) = object : CopyMoveListener {
     override fun copySucceeded(
         copyOnly: Boolean,
@@ -206,6 +251,7 @@ private fun BaseSimpleActivity.dismissingListener(
         wasCopyingOneFileOnly: Boolean
     ) {
         watcher.complete {
+            beforeSuccess()
             copyMoveListener.copySucceeded(copyOnly, copiedAll, destinationPath, wasCopyingOneFileOnly)
         }
     }

@@ -318,7 +318,7 @@ fun BaseSimpleActivity.performCopyMoveTo(
     fileDirItems: ArrayList<FileDirItem>,
     destination: String,
     isCopyOperation: Boolean,
-    includesAlbums: Boolean = false,
+    forceOverlay: Boolean = false,
     callback: (destinationPath: String, movedPaths: Map<String, String>?) -> Unit
 ) {
     if (fileDirItems.isEmpty()) {
@@ -346,7 +346,7 @@ fun BaseSimpleActivity.performCopyMoveTo(
         }
 
         val sourcePath = source.trimEnd('/')
-        if (includesAlbums || isBulkOperation(itemsToTransfer.map { it.path })) {
+        if (forceOverlay || isBulkOperation(itemsToTransfer.map { it.path })) {
             copyMoveFilesWithOverlay(itemsToTransfer, sourcePath, destination, isCopyOperation, callback)
         } else {
             val showHidden = config.shouldShowHidden
@@ -387,7 +387,7 @@ fun BaseSimpleActivity.tryCopyMoveFilesTo(
     isCopyOperation: Boolean,
     originatingSpaceId: String? = null,
     originatingSpaceMediaPaths: Collection<String> = emptyList(),
-    includesAlbums: Boolean = false,
+    forceOverlay: Boolean = false,
     callback: (destinationPath: String, movedPaths: Map<String, String>?) -> Unit
 ) {
     if (fileDirItems.isEmpty()) {
@@ -397,7 +397,7 @@ fun BaseSimpleActivity.tryCopyMoveFilesTo(
 
     val source = fileDirItems[0].getParentPath()
     val handleDestination: (String) -> Unit = { destination ->
-        performCopyMoveTo(fileDirItems, destination, isCopyOperation, includesAlbums) { destinationPath, movedPaths ->
+        performCopyMoveTo(fileDirItems, destination, isCopyOperation, forceOverlay) { destinationPath, movedPaths ->
             removeMovedFilesFromSpace(originatingSpaceId, originatingSpaceMediaPaths, isCopyOperation, destinationPath)
             callback(destinationPath, movedPaths)
         }
@@ -1088,30 +1088,13 @@ fun BaseSimpleActivity.showRestoreConfirmationDialog(count: Int, callback: () ->
 fun BaseSimpleActivity.updateFavoritePaths(
     fileDirItems: ArrayList<FileDirItem>,
     destination: String,
-    onlyIfSourceMissing: Boolean = false,
     movedPaths: Map<String, String>? = null
 ) {
-    if (movedPaths != null) {
-        if (movedPaths.isEmpty()) {
-            return
-        }
-        val exactMoves = movedPaths.entries.map { it.key to it.value }
-        ensureBackgroundThread {
-            exactMoves.forEach { (oldPath, newPath) ->
-                updateDBMediaPath(oldPath, newPath)
-            }
-        }
-        return
-    }
-
-    val items = ArrayList(fileDirItems)
-    val otgPath = config.OTGPath
+    // without a move result every item is assumed to be at the destination under its old name
+    val moves = movedPaths?.toList() ?: fileDirItems.map { it.path to "$destination/${it.name}" }
     ensureBackgroundThread {
-        items.forEach {
-            if (!onlyIfSourceMissing || !getDoesFilePathExist(it.path, otgPath)) {
-                val newPath = "$destination/${it.name}"
-                updateDBMediaPath(it.path, newPath)
-            }
+        moves.forEach { (oldPath, newPath) ->
+            updateDBMediaPath(oldPath, newPath)
         }
     }
 }

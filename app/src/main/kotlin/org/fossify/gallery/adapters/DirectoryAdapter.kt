@@ -893,7 +893,8 @@ class DirectoryAdapter(
             isCopyOperation,
             originatingSpaceId = activeSpaceId,
             originatingSpaceMediaPaths = selectedMedia.map { it.path },
-            includesAlbums = selectedFolders.isNotEmpty()
+            // a move needs the overlay, only that one reports which files were moved
+            forceOverlay = !isCopyOperation || selectedFolders.isNotEmpty()
         ) { destinationPath, movedPaths ->
             config.tempFolderPath = ""
             activity.applicationContext.rescanFolderMedia(destinationPath)
@@ -912,14 +913,9 @@ class DirectoryAdapter(
                 }
             }
 
-            if (!isCopyOperation) {
-                // When movedPaths is null (delegated to org.fossify:commons), Keep Both renamed destination paths cannot be resolved.
-                activity.updateFavoritePaths(
-                    fileDirItems,
-                    destinationPath,
-                    onlyIfSourceMissing = true,
-                    movedPaths = movedPaths
-                )
+            // never guessed from a missing source: a skipped file could disappear later and take over another path
+            if (!isCopyOperation && movedPaths != null) {
+                activity.updateFavoritePaths(fileDirItems, destinationPath, movedPaths = movedPaths)
             }
 
             listener?.refreshItems()
