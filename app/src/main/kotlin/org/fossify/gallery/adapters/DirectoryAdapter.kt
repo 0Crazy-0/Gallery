@@ -907,13 +907,8 @@ class DirectoryAdapter(
             }
 
             if (!isCopyOperation) {
-                val movedItems = fileDirItems.filterTo(ArrayList()) {
-                    !activity.getDoesFilePathExist(it.path, config.OTGPath)
-                }
-                if (movedItems.isNotEmpty()) {
-                    // Keep Both renamed destination paths cannot be resolved without changes in org.fossify:commons.
-                    activity.updateFavoritePaths(movedItems, destinationPath)
-                }
+                // Keep Both renamed destination paths cannot be resolved without changes in org.fossify:commons.
+                activity.updateFavoritePaths(fileDirItems, destinationPath)
             }
 
             listener?.refreshItems()

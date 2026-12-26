@@ -1084,10 +1084,14 @@ fun BaseSimpleActivity.showRestoreConfirmationDialog(count: Int, callback: () ->
 }
 
 fun BaseSimpleActivity.updateFavoritePaths(fileDirItems: ArrayList<FileDirItem>, destination: String) {
+    val items = ArrayList(fileDirItems)
+    val otgPath = config.OTGPath
     ensureBackgroundThread {
-        fileDirItems.forEach {
-            val newPath = "$destination/${it.name}"
-            updateDBMediaPath(it.path, newPath)
+        items.forEach {
+            if (!getDoesFilePathExist(it.path, otgPath)) {
+                val newPath = "$destination/${it.name}"
+                updateDBMediaPath(it.path, newPath)
+            }
         }
     }
 }
