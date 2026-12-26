@@ -158,6 +158,7 @@ private fun BaseSimpleActivity.startCopyMoveTask(
                         }
                         // every activity that moves files is a SimpleActivity
                         moved?.let { (this as? SimpleActivity)?.updateMovedMediaPaths(it) }
+                        (this as? SimpleActivity)?.trackDeletionDialog(task.originalsAwaitingDeletion())
                         onMovedPaths(moved)
                     }
                 }
@@ -211,10 +212,15 @@ private fun BaseSimpleActivity.keepBothSources(
 }
 
 // CopyMoveTask only reports counts, the files it really transferred are in a private field. The ProGuard rules
-// keep every org.fossify member, so the name also holds in release builds. Null means the result is unknown.
+// keep every org.fossify member, so the field names also hold in release builds. Null means the result is unknown.
+private fun CopyMoveTask.transferredPaths(): Set<String>? = privatePaths("mTransferredFiles")
+
+// originals the task couldn't delete itself and asked Android's dialog about
+private fun CopyMoveTask.originalsAwaitingDeletion(): Set<String> = privatePaths("mFileDirItemsToDelete").orEmpty()
+
 @Suppress("DEPRECATION")
-private fun CopyMoveTask.transferredPaths(): Set<String>? = try {
-    val field = CopyMoveTask::class.java.getDeclaredField("mTransferredFiles")
+private fun CopyMoveTask.privatePaths(fieldName: String): Set<String>? = try {
+    val field = CopyMoveTask::class.java.getDeclaredField(fieldName)
     field.isAccessible = true
     (field.get(this) as? List<*>)?.filterIsInstance<FileDirItem>()?.mapTo(HashSet()) { it.path }
 } catch (ignored: ReflectiveOperationException) {

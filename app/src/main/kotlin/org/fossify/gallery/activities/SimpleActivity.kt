@@ -1,6 +1,7 @@
 package org.fossify.gallery.activities
 
 import android.content.Intent
+import android.content.IntentSender
 import android.database.ContentObserver
 import android.net.Uri
 import android.os.Bundle
@@ -46,6 +47,12 @@ open class SimpleActivity : BaseSimpleActivity() {
         // Old path to new path of moved files whose original isn't confirmed as gone, main thread only. Kept here to
         // survive recreation: a big move would be too large for the saved instance state.
         private val pendingMovedPathUpdates = LinkedHashMap<String, PendingPathUpdate>()
+
+        // Android's delete dialog: whether one is open, which originals a move left waiting on it and what has to wait
+        // until it's answered. Commons holds a single callback for it, so batches never open a second one on top.
+        private var isDeletionDialogOpen = false
+        private var originalsInDeletionDialog = emptySet<String>()
+        private var afterDeletionDialog: ((SimpleActivity) -> Unit)? = null
     }
 
     // deliberately not a data class: a later move between the same two paths must not equal this one
@@ -138,10 +145,32 @@ open class SimpleActivity : BaseSimpleActivity() {
         }
     }
 
+    // Commons opens the delete dialog through here, super throws if it can't so nothing waits for a missing dialog
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+    override fun startIntentSenderForResult(
+        intent: IntentSender,
+        requestCode: Int,
+        fillInIntent: Intent?,
+        flagsMask: Int,
+        flagsValues: Int,
+        extraFlags: Int
+    ) {
+        super.startIntentSenderForResult(intent, requestCode, fillInIntent, flagsMask, flagsValues, extraFlags)
+        if (requestCode == DELETE_FILE_SDK_30_REQUEST_CODE) {
+            forgetDeletionDialog()
+            isDeletionDialogOpen = true
+        }
+    }
+
     override fun onActivityResult(requestCode: Int, resultCode: Int, resultData: Intent?) {
         super.onActivityResult(requestCode, resultCode, resultData)
         if (requestCode == DELETE_FILE_SDK_30_REQUEST_CODE) {
-            // a result can't be matched to a move, so nothing is dropped: only originals that are gone apply
+            // the originals of a denied move stay, so deleting them some other day must not apply its updates
+            if (resultCode != RESULT_OK) {
+                pendingMovedPathUpdates.keys.removeAll(originalsInDeletionDialog)
+            }
+            val next = afterDeletionDialog
+            forgetDeletionDialog()
             applyFinishedPathUpdates()
 
             val pendingBySpace = pendingSpaceMoveCleanupBySpace.mapValues { LinkedHashMap(it.value) }
@@ -160,7 +189,29 @@ open class SimpleActivity : BaseSimpleActivity() {
                     }
                 }
             }
+            next?.invoke(this)
         }
+    }
+
+    fun trackDeletionDialog(originals: Set<String>) {
+        if (isDeletionDialogOpen) {
+            originalsInDeletionDialog = originals
+        }
+    }
+
+    // the action gets the activity that is alive by then, the one that asked for it may have been recreated
+    fun runAfterDeletionDialog(action: (SimpleActivity) -> Unit) {
+        if (isDeletionDialogOpen) {
+            afterDeletionDialog = action
+        } else {
+            action(this)
+        }
+    }
+
+    fun forgetDeletionDialog() {
+        isDeletionDialogOpen = false
+        originalsInDeletionDialog = emptySet()
+        afterDeletionDialog = null
     }
 
     fun deferMovedFilesSpaceCleanup(spaceId: String, expectedPathsBySource: Map<String, String?>) {

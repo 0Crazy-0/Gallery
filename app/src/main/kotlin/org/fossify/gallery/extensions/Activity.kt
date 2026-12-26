@@ -338,6 +338,8 @@ fun BaseSimpleActivity.performCopyMoveTo(
 
     if (this is SimpleActivity && !keepDeferredSpaceCleanup) {
         clearDeferredMovedFilesSpaceCleanup()
+        // a new transfer can't be started under an open dialog, whatever is left of one never got its answer
+        forgetDeletionDialog()
     }
 
     val source = itemsToTransfer[0].getParentPath()

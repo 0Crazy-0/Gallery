@@ -910,9 +910,14 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
                 }
             }
 
-            Handler(Looper.getMainLooper()).post {
-                if (!isFinishing && !isDestroyed) {
-                    transferPickedMediaBatches(batches, index + 1, isCopyOperation, sourceSpaceMemberships)
+            // the next batch could open a second delete dialog, so it waits for the answer to this one
+            runAfterDeletionDialog { activity ->
+                Handler(Looper.getMainLooper()).post {
+                    if (activity is MediaActivity && !activity.isFinishing && !activity.isDestroyed) {
+                        activity.transferPickedMediaBatches(
+                            batches, index + 1, isCopyOperation, sourceSpaceMemberships
+                        )
+                    }
                 }
             }
         }
