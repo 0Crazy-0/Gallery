@@ -476,6 +476,8 @@
     <string name="vault_lock_removed_title">Se quitó el bloqueo de álbumes</string>
     <string name="vault_lock_removed_message">El bloqueo de álbumes ya no existe, así que estos quedaron visibles:\n\n%1$s</string>
     <string name="vault_lock_removed_offer">Muévelos a la bóveda para mantenerlos privados.</string>
+    <string name="vault_lock_removed_unavailable">De ellos, estos no se encuentran ahora mismo (quizá su almacenamiento no está disponible o se borraron), así que no se pueden mover a la bóveda:\n\n%1$s</string>
+    <string name="vault_lock_removed_offer_available">Mueve los álbumes disponibles a la bóveda para mantenerlos privados.</string>
     <string name="vault_not_now">Ahora no</string>
     <string name="vault_shortcut_unavailable">No disponible</string>
     <string name="busy_copying">Copiando…</string>

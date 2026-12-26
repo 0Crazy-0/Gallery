@@ -18,20 +18,25 @@ import java.io.File
  */
 internal fun Activity.showRemovedLockNotice(onMoved: () -> Unit, onDismiss: () -> Unit = {}): Boolean {
     val virtualFolders = setOf(FAVORITES, RECYCLE_BIN)
-    val locked = config.getLegacyLockedFolders().filter { it in virtualFolders || File(it).isDirectory }
+    val locked = config.getLegacyLockedFolders()
     if (locked.isEmpty()) {
         config.removeLegacyFolderLocks()
         return false
     }
 
-    // a folder inside another one of the list goes along with it
-    val folders = locked.filterNot { it in virtualFolders }
+    // a folder inside another one of the list goes along with it; unavailable paths stay in the notice,
+    // but cannot be offered for moving until they are reachable
+    val (folders, unavailable) = locked.filterNot { it in virtualFolders }.partition { File(it).isDirectory }
     val movable = folders.filter { folder -> folders.none { folder.startsWith("$it/") } }
     val names = locked.joinToString("\n") {
         if (it in virtualFolders) getFolderNameFromPath(it) else humanizePath(it)
     }
 
     var message = getString(R.string.vault_lock_removed_message, names)
+    if (unavailable.isNotEmpty()) {
+        val unavailableNames = unavailable.joinToString("\n") { humanizePath(it) }
+        message += "\n\n" + getString(R.string.vault_lock_removed_unavailable, unavailableNames)
+    }
     val builder = getAlertDialogBuilder()
         .setOnDismissListener { onDismiss() }
     if (movable.isEmpty()) {
@@ -39,7 +44,12 @@ internal fun Activity.showRemovedLockNotice(onMoved: () -> Unit, onDismiss: () -
             config.removeLegacyFolderLocks()
         }
     } else {
-        message += "\n\n" + getString(R.string.vault_lock_removed_offer)
+        val offer = if (unavailable.isEmpty()) {
+            R.string.vault_lock_removed_offer
+        } else {
+            R.string.vault_lock_removed_offer_available
+        }
+        message += "\n\n" + getString(offer)
         builder
             .setPositiveButton(R.string.move_to_vault) { _, _ ->
                 VaultTransferHelper.moveFoldersToVault(this, movable, clearLegacyLocks = true) {

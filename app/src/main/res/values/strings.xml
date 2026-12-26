@@ -493,6 +493,8 @@
     <string name="vault_lock_removed_title">Album lock removed</string>
     <string name="vault_lock_removed_message">The album lock no longer exists, so these albums are now visible:\n\n%1$s</string>
     <string name="vault_lock_removed_offer">Move them into the vault to keep them private.</string>
+    <string name="vault_lock_removed_unavailable">Of those, these cannot be found right now (their storage may be unavailable or they may have been deleted), so they cannot be moved into the vault:\n\n%1$s</string>
+    <string name="vault_lock_removed_offer_available">Move the available albums into the vault to keep them private.</string>
     <string name="vault_not_now">Not now</string>
     <string name="vault_shortcut_unavailable">Not available</string>
     <string name="busy_copying">Copying…</string>
