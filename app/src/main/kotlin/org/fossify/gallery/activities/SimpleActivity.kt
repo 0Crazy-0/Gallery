@@ -24,7 +24,6 @@ import org.fossify.gallery.extensions.performCopyMoveTo
 import org.fossify.gallery.extensions.removeMovedFilesFromSpace
 import org.fossify.gallery.extensions.rescanFolderMedia
 import org.fossify.gallery.extensions.updateDirectoryPath
-import org.fossify.gallery.extensions.updateFavoritePaths
 import org.fossify.gallery.helpers.DESTINATION_SOURCE_PATH
 import org.fossify.gallery.helpers.IS_COPY_OPERATION
 import org.fossify.gallery.helpers.IS_PICK_DESTINATION_INTENT
@@ -196,10 +195,6 @@ open class SimpleActivity : BaseSimpleActivity() {
             rescanPaths(newPaths) {
                 fixDateTaken(newPaths, false)
             }
-        }
-
-        if (!isCopyOperation) {
-            updateFavoritePaths(fileDirItems, destinationPath, movedPaths = movedPaths)
         }
     }
 

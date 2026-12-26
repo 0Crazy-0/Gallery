@@ -318,7 +318,7 @@ fun BaseSimpleActivity.performCopyMoveTo(
     fileDirItems: ArrayList<FileDirItem>,
     destination: String,
     isCopyOperation: Boolean,
-    forceOverlay: Boolean = false,
+    includesAlbums: Boolean = false,
     callback: (destinationPath: String, movedPaths: Map<String, String>?) -> Unit
 ) {
     if (fileDirItems.isEmpty()) {
@@ -346,7 +346,8 @@ fun BaseSimpleActivity.performCopyMoveTo(
         }
 
         val sourcePath = source.trimEnd('/')
-        if (forceOverlay || isBulkOperation(itemsToTransfer.map { it.path })) {
+        // moves always take the overlay path, Commons doesn't say which files it moved
+        if (!isCopyOperation || includesAlbums || isBulkOperation(itemsToTransfer.map { it.path })) {
             copyMoveFilesWithOverlay(itemsToTransfer, sourcePath, destination, isCopyOperation, callback)
         } else {
             val showHidden = config.shouldShowHidden
@@ -387,7 +388,7 @@ fun BaseSimpleActivity.tryCopyMoveFilesTo(
     isCopyOperation: Boolean,
     originatingSpaceId: String? = null,
     originatingSpaceMediaPaths: Collection<String> = emptyList(),
-    forceOverlay: Boolean = false,
+    includesAlbums: Boolean = false,
     callback: (destinationPath: String, movedPaths: Map<String, String>?) -> Unit
 ) {
     if (fileDirItems.isEmpty()) {
@@ -397,7 +398,7 @@ fun BaseSimpleActivity.tryCopyMoveFilesTo(
 
     val source = fileDirItems[0].getParentPath()
     val handleDestination: (String) -> Unit = { destination ->
-        performCopyMoveTo(fileDirItems, destination, isCopyOperation, forceOverlay) { destinationPath, movedPaths ->
+        performCopyMoveTo(fileDirItems, destination, isCopyOperation, includesAlbums) { destinationPath, movedPaths ->
             removeMovedFilesFromSpace(originatingSpaceId, originatingSpaceMediaPaths, isCopyOperation, destinationPath)
             callback(destinationPath, movedPaths)
         }
@@ -1082,20 +1083,6 @@ fun BaseSimpleActivity.showRestoreConfirmationDialog(count: Int, callback: () ->
         negative = org.fossify.commons.R.string.no
     ) {
         callback()
-    }
-}
-
-fun BaseSimpleActivity.updateFavoritePaths(
-    fileDirItems: ArrayList<FileDirItem>,
-    destination: String,
-    movedPaths: Map<String, String>? = null
-) {
-    // without a move result every item is assumed to be at the destination under its old name
-    val moves = movedPaths?.toList() ?: fileDirItems.map { it.path to "$destination/${it.name}" }
-    ensureBackgroundThread {
-        moves.forEach { (oldPath, newPath) ->
-            updateDBMediaPath(oldPath, newPath)
-        }
     }
 }
 

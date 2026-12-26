@@ -37,6 +37,7 @@ private const val TASK_STATUS_POLL_INTERVAL_MS = 200L
 
 // Commons' copyMoveFilesTo says nothing when a conflict, permission or space prompt ends the transfer, so a blocking
 // overlay around it could stay up forever. This takes the same steps and shows it only once files are being written.
+// It also moves the Favorites of the files it really moved, so every move has to come through here.
 fun BaseSimpleActivity.copyMoveFilesWithOverlay(
     files: ArrayList<FileDirItem>,
     source: String,
@@ -130,19 +131,24 @@ private fun BaseSimpleActivity.startCopyMoveTask(
         handleNotificationPermission { granted ->
             if (granted) {
                 val overlay = BusyOverlay(this, if (isCopyOperation) R.string.busy_copying else R.string.busy_moving)
-                val watcher = CopyMoveTaskWatcher(this, overlay)
                 // has to be read before the transfer creates anything in the destination
                 val keptBoth = if (isCopyOperation) emptySet() else keepBothSources(files, destination, resolutions)
                 lateinit var task: CopyMoveTask
-                val listener = dismissingListener(watcher) {
+                val watcher = CopyMoveTaskWatcher(this, overlay) {
                     if (!isCopyOperation) {
                         val moved = task.transferredPaths()?.let { transferred ->
                             files.filter { it.path in transferred && it.path !in keptBoth }
                                 .associate { it.path to "$destination/${it.name}" }
                         }
+                        ensureBackgroundThread {
+                            moved?.forEach { (oldPath, newPath) ->
+                                applicationContext.updateDBMediaPath(oldPath, newPath)
+                            }
+                        }
                         onMovedPaths(moved)
                     }
                 }
+                val listener = dismissingListener(watcher)
                 // the task only holds its listener weakly
                 overlay.keepAlive = listener
                 overlay.show()
@@ -191,12 +197,13 @@ private fun CopyMoveTask.transferredPaths(): Set<String>? = try {
 // Commons 7.1.3 CopyMoveTask is final and its progress timer can call cancel(true) before doInBackground
 // returns; AsyncTask then skips onPostExecute and never notifies the listener. Poll until FINISHED so
 // the overlay is dismissed and the pending callback is cleared once without advancing multi-batch work.
-// If the activity is destroyed while the task is still running, stop polling but leave the listener
-// active so a late result from already-moved files still runs persistent bookkeeping.
+// onPostExecute also returns early once the activity is gone, so polling goes on after it is destroyed:
+// onTaskEnded has to run however the transfer ends, as some files may already have been moved.
 @Suppress("DEPRECATION")
 private class CopyMoveTaskWatcher(
     private val activity: BaseSimpleActivity,
-    private val overlay: BusyOverlay
+    private val overlay: BusyOverlay,
+    private val onTaskEnded: () -> Unit
 ) {
     private val handler = Handler(Looper.getMainLooper())
     private val completed = AtomicBoolean(false)
@@ -206,11 +213,6 @@ private class CopyMoveTaskWatcher(
         val runnable = object : Runnable {
             override fun run() {
                 if (completed.get()) {
-                    return
-                }
-                if (activity.isDestroyed) {
-                    pollRunnable = null
-                    overlay.dismiss()
                     return
                 }
                 if (task.status == AsyncTask.Status.FINISHED) {
@@ -236,13 +238,13 @@ private class CopyMoveTaskWatcher(
         pollRunnable?.let(handler::removeCallbacks)
         pollRunnable = null
         overlay.dismiss()
+        onTaskEnded()
         action()
     }
 }
 
 private fun BaseSimpleActivity.dismissingListener(
-    watcher: CopyMoveTaskWatcher,
-    beforeSuccess: () -> Unit
+    watcher: CopyMoveTaskWatcher
 ) = object : CopyMoveListener {
     override fun copySucceeded(
         copyOnly: Boolean,
@@ -251,7 +253,6 @@ private fun BaseSimpleActivity.dismissingListener(
         wasCopyingOneFileOnly: Boolean
     ) {
         watcher.complete {
-            beforeSuccess()
             copyMoveListener.copySucceeded(copyOnly, copiedAll, destinationPath, wasCopyingOneFileOnly)
         }
     }
@@ -292,6 +293,7 @@ private fun BaseSimpleActivity.renameWithOverlay(
                     }
                     moved++
                     movedPaths[file.path] = newFile.absolutePath
+                    applicationContext.updateDBMediaPath(file.path, newFile.absolutePath)
                     deleteFromMediaStore(file.path)
                 }
             }

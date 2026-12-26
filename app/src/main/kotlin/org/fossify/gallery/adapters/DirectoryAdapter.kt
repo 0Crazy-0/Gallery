@@ -98,7 +98,6 @@ import org.fossify.gallery.extensions.removeNoMedia
 import org.fossify.gallery.extensions.rescanFolderMedia
 import org.fossify.gallery.extensions.showRecycleBinEmptyingDialog
 import org.fossify.gallery.extensions.tryCopyMoveFilesTo
-import org.fossify.gallery.extensions.updateFavoritePaths
 import org.fossify.gallery.helpers.DIRECTORY
 import org.fossify.gallery.helpers.FOLDER_MEDIA_CNT_BRACKETS
 import org.fossify.gallery.helpers.FOLDER_MEDIA_CNT_LINE
@@ -893,8 +892,7 @@ class DirectoryAdapter(
             isCopyOperation,
             originatingSpaceId = activeSpaceId,
             originatingSpaceMediaPaths = selectedMedia.map { it.path },
-            // a move needs the overlay, only that one reports which files were moved
-            forceOverlay = !isCopyOperation || selectedFolders.isNotEmpty()
+            includesAlbums = selectedFolders.isNotEmpty()
         ) { destinationPath, movedPaths ->
             config.tempFolderPath = ""
             activity.applicationContext.rescanFolderMedia(destinationPath)
@@ -911,11 +909,6 @@ class DirectoryAdapter(
                 activity.rescanPaths(newPaths) {
                     activity.fixDateTaken(newPaths, false)
                 }
-            }
-
-            // never guessed from a missing source: a skipped file could disappear later and take over another path
-            if (!isCopyOperation && movedPaths != null) {
-                activity.updateFavoritePaths(fileDirItems, destinationPath, movedPaths = movedPaths)
             }
 
             listener?.refreshItems()
