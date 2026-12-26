@@ -877,7 +877,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         }
 
         val batch = batches[index]
-        performCopyMoveTo(batch, mPath, isCopyOperation) { destinationPath ->
+        performCopyMoveTo(batch, mPath, isCopyOperation) { destinationPath, movedPaths ->
             if (!isCopyOperation && sourceSpaceMemberships.isNotEmpty()) {
                 val batchPaths = batch.mapTo(HashSet()) { it.path }
                 sourceSpaceMemberships.forEach { (spaceId, memberPaths) ->
@@ -887,14 +887,20 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
                     }
                 }
             }
-            onCopyMoveCompleted(batch, destinationPath, isCopyOperation)
+            onCopyMoveCompleted(batch, destinationPath, isCopyOperation, movedPaths)
 
             // refresh again once the new files were scanned, so they show up in this folder for sure
-            val newPaths = batch.mapTo(ArrayList()) { "${destinationPath.trimEnd('/')}/${it.name}" }
-            rescanPaths(newPaths) {
-                runOnUiThread {
-                    if (!isFinishing && !isDestroyed) {
-                        refreshItems()
+            val newPaths = if (movedPaths != null) {
+                ArrayList(movedPaths.values)
+            } else {
+                batch.mapTo(ArrayList()) { "${destinationPath.trimEnd('/')}/${it.name}" }
+            }
+            if (newPaths.isNotEmpty()) {
+                rescanPaths(newPaths) {
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) {
+                            refreshItems()
+                        }
                     }
                 }
             }
@@ -2115,9 +2121,10 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     override fun onCopyMoveCompleted(
         fileDirItems: ArrayList<FileDirItem>,
         destinationPath: String,
-        isCopyOperation: Boolean
+        isCopyOperation: Boolean,
+        movedPaths: Map<String, String>?
     ) {
-        super.onCopyMoveCompleted(fileDirItems, destinationPath, isCopyOperation)
+        super.onCopyMoveCompleted(fileDirItems, destinationPath, isCopyOperation, movedPaths)
         // media copied into this folder, like the ones added to an empty folder, have to show up too
         if (!isCopyOperation || destinationPath.trimEnd('/') == mPath.trimEnd('/')) {
             refreshItems()

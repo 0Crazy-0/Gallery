@@ -894,21 +894,32 @@ class DirectoryAdapter(
             originatingSpaceId = activeSpaceId,
             originatingSpaceMediaPaths = selectedMedia.map { it.path },
             includesAlbums = selectedFolders.isNotEmpty()
-        ) { destinationPath ->
+        ) { destinationPath, movedPaths ->
             config.tempFolderPath = ""
             activity.applicationContext.rescanFolderMedia(destinationPath)
             fileDirItems.map { it.getParentPath() }.distinct().forEach { sourcePath ->
                 activity.applicationContext.rescanFolderMedia(sourcePath)
             }
 
-            val newPaths = fileDirItems.map { "$destinationPath/${it.name}" }.toMutableList() as ArrayList<String>
-            activity.rescanPaths(newPaths) {
-                activity.fixDateTaken(newPaths, false)
+            val newPaths = if (movedPaths != null) {
+                ArrayList(movedPaths.values)
+            } else {
+                fileDirItems.mapTo(ArrayList()) { "$destinationPath/${it.name}" }
+            }
+            if (newPaths.isNotEmpty()) {
+                activity.rescanPaths(newPaths) {
+                    activity.fixDateTaken(newPaths, false)
+                }
             }
 
             if (!isCopyOperation) {
-                // Keep Both renamed destination paths cannot be resolved without changes in org.fossify:commons.
-                activity.updateFavoritePaths(fileDirItems, destinationPath)
+                // When movedPaths is null (delegated to org.fossify:commons), Keep Both renamed destination paths cannot be resolved.
+                activity.updateFavoritePaths(
+                    fileDirItems,
+                    destinationPath,
+                    onlyIfSourceMissing = true,
+                    movedPaths = movedPaths
+                )
             }
 
             listener?.refreshItems()

@@ -319,7 +319,7 @@ fun BaseSimpleActivity.performCopyMoveTo(
     destination: String,
     isCopyOperation: Boolean,
     includesAlbums: Boolean = false,
-    callback: (destinationPath: String) -> Unit
+    callback: (destinationPath: String, movedPaths: Map<String, String>?) -> Unit
 ) {
     if (fileDirItems.isEmpty()) {
         toast(org.fossify.commons.R.string.unknown_error_occurred)
@@ -350,7 +350,9 @@ fun BaseSimpleActivity.performCopyMoveTo(
             copyMoveFilesWithOverlay(itemsToTransfer, sourcePath, destination, isCopyOperation, callback)
         } else {
             val showHidden = config.shouldShowHidden
-            copyMoveFilesTo(itemsToTransfer, sourcePath, destination, isCopyOperation, true, showHidden, callback)
+            copyMoveFilesTo(itemsToTransfer, sourcePath, destination, isCopyOperation, true, showHidden) { destinationPath ->
+                callback(destinationPath, null)
+            }
         }
     }
 }
@@ -386,7 +388,7 @@ fun BaseSimpleActivity.tryCopyMoveFilesTo(
     originatingSpaceId: String? = null,
     originatingSpaceMediaPaths: Collection<String> = emptyList(),
     includesAlbums: Boolean = false,
-    callback: (destinationPath: String) -> Unit
+    callback: (destinationPath: String, movedPaths: Map<String, String>?) -> Unit
 ) {
     if (fileDirItems.isEmpty()) {
         toast(org.fossify.commons.R.string.unknown_error_occurred)
@@ -395,9 +397,9 @@ fun BaseSimpleActivity.tryCopyMoveFilesTo(
 
     val source = fileDirItems[0].getParentPath()
     val handleDestination: (String) -> Unit = { destination ->
-        performCopyMoveTo(fileDirItems, destination, isCopyOperation, includesAlbums) { destinationPath ->
+        performCopyMoveTo(fileDirItems, destination, isCopyOperation, includesAlbums) { destinationPath, movedPaths ->
             removeMovedFilesFromSpace(originatingSpaceId, originatingSpaceMediaPaths, isCopyOperation, destinationPath)
-            callback(destinationPath)
+            callback(destinationPath, movedPaths)
         }
     }
 
@@ -1083,12 +1085,30 @@ fun BaseSimpleActivity.showRestoreConfirmationDialog(count: Int, callback: () ->
     }
 }
 
-fun BaseSimpleActivity.updateFavoritePaths(fileDirItems: ArrayList<FileDirItem>, destination: String) {
+fun BaseSimpleActivity.updateFavoritePaths(
+    fileDirItems: ArrayList<FileDirItem>,
+    destination: String,
+    onlyIfSourceMissing: Boolean = false,
+    movedPaths: Map<String, String>? = null
+) {
+    if (movedPaths != null) {
+        if (movedPaths.isEmpty()) {
+            return
+        }
+        val exactMoves = movedPaths.entries.map { it.key to it.value }
+        ensureBackgroundThread {
+            exactMoves.forEach { (oldPath, newPath) ->
+                updateDBMediaPath(oldPath, newPath)
+            }
+        }
+        return
+    }
+
     val items = ArrayList(fileDirItems)
     val otgPath = config.OTGPath
     ensureBackgroundThread {
         items.forEach {
-            if (!getDoesFilePathExist(it.path, otgPath)) {
+            if (!onlyIfSourceMissing || !getDoesFilePathExist(it.path, otgPath)) {
                 val newPath = "$destination/${it.name}"
                 updateDBMediaPath(it.path, newPath)
             }

@@ -74,9 +74,9 @@ open class SimpleActivity : BaseSimpleActivity() {
                     val fileDirItems = pendingPaths.mapTo(ArrayList()) {
                         FileDirItem(it, it.getFilenameFromPath())
                     }
-                    performCopyMoveTo(fileDirItems, destination, isCopyOperation) { destinationPath ->
+                    performCopyMoveTo(fileDirItems, destination, isCopyOperation) { destinationPath, movedPaths ->
                         removeMovedFilesFromSpace(originatingSpaceId, originatingSpaceMediaPaths.orEmpty(), isCopyOperation, destinationPath)
-                        onCopyMoveCompleted(fileDirItems, destinationPath, isCopyOperation)
+                        onCopyMoveCompleted(fileDirItems, destinationPath, isCopyOperation, movedPaths)
                     }
                 }
             }
@@ -178,7 +178,8 @@ open class SimpleActivity : BaseSimpleActivity() {
     protected open fun onCopyMoveCompleted(
         fileDirItems: ArrayList<FileDirItem>,
         destinationPath: String,
-        isCopyOperation: Boolean
+        isCopyOperation: Boolean,
+        movedPaths: Map<String, String>? = null
     ) {
         config.tempFolderPath = ""
         applicationContext.rescanFolderMedia(destinationPath)
@@ -186,13 +187,19 @@ open class SimpleActivity : BaseSimpleActivity() {
             applicationContext.rescanFolderMedia(sourcePath)
         }
 
-        val newPaths = fileDirItems.mapTo(ArrayList()) { "$destinationPath/${it.name}" }
-        rescanPaths(newPaths) {
-            fixDateTaken(newPaths, false)
+        val newPaths = if (movedPaths != null) {
+            ArrayList(movedPaths.values)
+        } else {
+            fileDirItems.mapTo(ArrayList()) { "$destinationPath/${it.name}" }
+        }
+        if (newPaths.isNotEmpty()) {
+            rescanPaths(newPaths) {
+                fixDateTaken(newPaths, false)
+            }
         }
 
         if (!isCopyOperation) {
-            updateFavoritePaths(fileDirItems, destinationPath)
+            updateFavoritePaths(fileDirItems, destinationPath, movedPaths = movedPaths)
         }
     }
 

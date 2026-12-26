@@ -42,7 +42,7 @@ fun BaseSimpleActivity.copyMoveFilesWithOverlay(
     source: String,
     destination: String,
     isCopyOperation: Boolean,
-    callback: (destinationPath: String) -> Unit
+    callback: (destinationPath: String, movedPaths: Map<String, String>?) -> Unit
 ) {
     if (source == destination) {
         toast(org.fossify.commons.R.string.source_and_destination_same)
@@ -66,7 +66,12 @@ fun BaseSimpleActivity.copyMoveFilesWithOverlay(
                 return@handleSAFDialogSdk30
             }
 
-            copyMoveCallback = callback
+            var movedPaths: Map<String, String>? = null
+            copyMoveCallback = { destinationPath ->
+                val result = movedPaths
+                movedPaths = null
+                callback(destinationPath, result)
+            }
             when {
                 isCopyOperation -> requestWriteAccess(files) { startCopyMoveTask(files, destination, true) }
                 needsFileByFileMove(files, source, destination) -> handleSAFDialog(source) { sourceGranted ->
@@ -75,7 +80,7 @@ fun BaseSimpleActivity.copyMoveFilesWithOverlay(
                     }
                 }
 
-                else -> renameWithOverlay(files, destination)
+                else -> renameWithOverlay(files, destination) { movedPaths = it }
             }
         }
     }
@@ -213,13 +218,18 @@ private fun BaseSimpleActivity.dismissingListener(
     }
 }
 
-private fun BaseSimpleActivity.renameWithOverlay(files: ArrayList<FileDirItem>, destination: String) {
+private fun BaseSimpleActivity.renameWithOverlay(
+    files: ArrayList<FileDirItem>,
+    destination: String,
+    onMovedPaths: (Map<String, String>) -> Unit
+) {
     checkConflicts(files, destination, 0, LinkedHashMap()) { resolutions ->
         val overlay = BusyOverlay(this, R.string.busy_moving)
         overlay.show()
         ensureBackgroundThread {
             var expected = files.size
             var moved = 0
+            val movedPaths = LinkedHashMap<String, String>()
             for (file in files) {
                 var newFile = File(destination, file.name)
                 if (newFile.exists()) {
@@ -235,12 +245,14 @@ private fun BaseSimpleActivity.renameWithOverlay(files: ArrayList<FileDirItem>, 
                         newFile.setLastModified(System.currentTimeMillis())
                     }
                     moved++
+                    movedPaths[file.path] = newFile.absolutePath
                     deleteFromMediaStore(file.path)
                 }
             }
 
             runOnUiThread {
                 overlay.dismiss()
+                onMovedPaths(movedPaths)
                 copyMoveListener.copySucceeded(false, expected <= moved, destination, moved == 1)
             }
         }

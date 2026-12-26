@@ -792,9 +792,10 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
     override fun onCopyMoveCompleted(
         fileDirItems: ArrayList<FileDirItem>,
         destinationPath: String,
-        isCopyOperation: Boolean
+        isCopyOperation: Boolean,
+        movedPaths: Map<String, String>?
     ) {
-        super.onCopyMoveCompleted(fileDirItems, destinationPath, isCopyOperation)
+        super.onCopyMoveCompleted(fileDirItems, destinationPath, isCopyOperation, movedPaths)
         if (!isCopyOperation) {
             refreshViewPager()
         }
@@ -808,16 +809,22 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
         }
 
         val fileDirItems = arrayListOf(FileDirItem(currPath, currPath.getFilenameFromPath()))
-        tryCopyMoveFilesTo(fileDirItems, isCopyOperation) {
-            val newPath = "$it/${currPath.getFilenameFromPath()}"
-            rescanPaths(arrayListOf(newPath)) {
-                fixDateTaken(arrayListOf(newPath), false)
+        tryCopyMoveFilesTo(fileDirItems, isCopyOperation) { destinationPath, movedPaths ->
+            val newPath = if (movedPaths != null) {
+                movedPaths[currPath]
+            } else {
+                "$destinationPath/${currPath.getFilenameFromPath()}"
+            }
+            if (newPath != null) {
+                rescanPaths(arrayListOf(newPath)) {
+                    fixDateTaken(arrayListOf(newPath), false)
+                }
             }
 
             config.tempFolderPath = ""
             if (!isCopyOperation) {
                 refreshViewPager()
-                updateFavoritePaths(fileDirItems, it)
+                updateFavoritePaths(fileDirItems, destinationPath, movedPaths = movedPaths)
             }
         }
     }

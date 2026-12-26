@@ -576,19 +576,25 @@ class MediaAdapter(
             return
         }
 
-        activity.tryCopyMoveFilesTo(fileDirItems, isCopyOperation) { destinationPath ->
+        activity.tryCopyMoveFilesTo(fileDirItems, isCopyOperation) { destinationPath, movedPaths ->
             config.tempFolderPath = ""
             activity.applicationContext.rescanFolderMedia(destinationPath)
             activity.applicationContext.rescanFolderMedia(fileDirItems.first().getParentPath())
 
-            val newPaths = fileDirItems.map { "$destinationPath/${it.name}" }.toMutableList() as ArrayList<String>
-            activity.rescanPaths(newPaths) {
-                activity.fixDateTaken(newPaths, false)
+            val newPaths = if (movedPaths != null) {
+                ArrayList(movedPaths.values)
+            } else {
+                fileDirItems.mapTo(ArrayList()) { "$destinationPath/${it.name}" }
+            }
+            if (newPaths.isNotEmpty()) {
+                activity.rescanPaths(newPaths) {
+                    activity.fixDateTaken(newPaths, false)
+                }
             }
 
             if (!isCopyOperation) {
                 listener?.refreshItems()
-                activity.updateFavoritePaths(fileDirItems, destinationPath)
+                activity.updateFavoritePaths(fileDirItems, destinationPath, movedPaths = movedPaths)
             }
             finishActMode()
         }
