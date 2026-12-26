@@ -29,6 +29,7 @@ import org.fossify.commons.helpers.sumByLong
 import org.fossify.commons.interfaces.CopyMoveListener
 import org.fossify.commons.models.FileDirItem
 import org.fossify.gallery.R
+import org.fossify.gallery.activities.SimpleActivity
 import org.fossify.gallery.dialogs.BusyOverlay
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
@@ -140,11 +141,8 @@ private fun BaseSimpleActivity.startCopyMoveTask(
                             files.filter { it.path in transferred && it.path !in keptBoth }
                                 .associate { it.path to "$destination/${it.name}" }
                         }
-                        ensureBackgroundThread {
-                            moved?.forEach { (oldPath, newPath) ->
-                                applicationContext.updateDBMediaPath(oldPath, newPath)
-                            }
-                        }
+                        // every activity that moves files is a SimpleActivity
+                        moved?.let { (this as? SimpleActivity)?.updateMovedMediaPaths(it) }
                         onMovedPaths(moved)
                     }
                 }

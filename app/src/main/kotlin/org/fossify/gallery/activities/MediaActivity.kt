@@ -879,7 +879,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         val batch = batches[index]
         // later batches must not drop the cleanup still waiting for an earlier batch's delete dialog
         performCopyMoveTo(
-            batch, mPath, isCopyOperation, keepDeferredSpaceCleanup = index > 0
+            batch, mPath, isCopyOperation, keepDeferredCleanup = index > 0
         ) { destinationPath, movedPaths ->
             if (!isCopyOperation && sourceSpaceMemberships.isNotEmpty()) {
                 val batchPaths = batch.mapTo(HashSet()) { it.path }

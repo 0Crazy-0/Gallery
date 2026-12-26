@@ -23,6 +23,7 @@ import org.fossify.gallery.extensions.fixDateTaken
 import org.fossify.gallery.extensions.performCopyMoveTo
 import org.fossify.gallery.extensions.removeMovedFilesFromSpace
 import org.fossify.gallery.extensions.rescanFolderMedia
+import org.fossify.gallery.extensions.updateDBMediaPath
 import org.fossify.gallery.extensions.updateDirectoryPath
 import org.fossify.gallery.helpers.DESTINATION_SOURCE_PATH
 import org.fossify.gallery.helpers.IS_COPY_OPERATION
@@ -41,6 +42,9 @@ open class SimpleActivity : BaseSimpleActivity() {
         private const val SAVED_PENDING_SPACE_MOVE_CLEANUP_BY_SPACE = "saved_pending_space_move_cleanup_by_space"
         // Matches BaseSimpleActivity.DELETE_FILE_SDK_30_HANDLER used by deleteSDK30Uris.
         private const val DELETE_FILE_SDK_30_REQUEST_CODE = 300
+        // Old path to new path of moved files whose original isn't confirmed as gone, main thread only. Kept here to
+        // survive recreation: a big move would be too large for the saved instance state.
+        private val pendingMovedPathUpdates = LinkedHashMap<String, String>()
     }
 
     private var dialog: AlertDialog? = null
@@ -127,6 +131,12 @@ open class SimpleActivity : BaseSimpleActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, resultData: Intent?) {
         super.onActivityResult(requestCode, resultCode, resultData)
         if (requestCode == DELETE_FILE_SDK_30_REQUEST_CODE) {
+            if (resultCode == RESULT_OK) {
+                applyFinishedPathUpdates()
+            } else {
+                clearDeferredMovedPathUpdates()
+            }
+
             val pendingBySpace = pendingSpaceMoveCleanupBySpace.mapValues { LinkedHashMap(it.value) }
             clearDeferredMovedFilesSpaceCleanup()
             if (resultCode == RESULT_OK && pendingBySpace.isNotEmpty()) {
@@ -156,6 +166,16 @@ open class SimpleActivity : BaseSimpleActivity() {
 
     fun clearDeferredMovedFilesSpaceCleanup() {
         pendingSpaceMoveCleanupBySpace.clear()
+    }
+
+    // Favorites and cached rows only follow a file once its original is gone, Android may still be asking to delete it
+    fun updateMovedMediaPaths(movedPaths: Map<String, String>) {
+        pendingMovedPathUpdates.putAll(movedPaths)
+        applyFinishedPathUpdates()
+    }
+
+    fun clearDeferredMovedPathUpdates() {
+        pendingMovedPathUpdates.clear()
     }
 
     fun pickCopyMoveDestination(
@@ -320,5 +340,24 @@ open class SimpleActivity : BaseSimpleActivity() {
     private fun onPermissionDenied() {
         toast(org.fossify.commons.R.string.no_storage_permissions)
         finish()
+    }
+
+    private fun applyFinishedPathUpdates() {
+        if (pendingMovedPathUpdates.isEmpty()) {
+            return
+        }
+
+        val candidates = LinkedHashMap(pendingMovedPathUpdates)
+        ensureBackgroundThread {
+            val finished = candidates.filter { (oldPath, newPath) ->
+                !getDoesFilePathExist(oldPath, config.OTGPath) && getDoesFilePathExist(newPath, config.OTGPath)
+            }
+            finished.forEach { (oldPath, newPath) ->
+                applicationContext.updateDBMediaPath(oldPath, newPath)
+            }
+            runOnUiThread {
+                pendingMovedPathUpdates.keys.removeAll(finished.keys)
+            }
+        }
     }
 }
