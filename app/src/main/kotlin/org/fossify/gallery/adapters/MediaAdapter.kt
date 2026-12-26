@@ -80,7 +80,6 @@ import org.fossify.gallery.extensions.toggleFileVisibility
 import org.fossify.gallery.extensions.tryCopyMoveFilesTo
 import org.fossify.gallery.extensions.updateDBMediaPath
 import org.fossify.gallery.extensions.updateFavorite
-import org.fossify.gallery.extensions.updateFavoritePaths
 import org.fossify.gallery.helpers.PATH
 import org.fossify.gallery.helpers.RECYCLE_BIN
 import org.fossify.gallery.helpers.ROUNDED_CORNERS_BIG
@@ -313,8 +312,10 @@ class MediaAdapter(
         val selectedPaths = getSelectedItems().map { it.path }
         finishActMode()
         if (selectedPaths.isNotEmpty()) {
-            VaultTransferHelper.moveFilesToVault(activity, selectedPaths) {
-                listener?.refreshItems()
+            activity.handleDeletePasswordProtection {
+                VaultTransferHelper.moveFilesToVault(activity, selectedPaths) {
+                    listener?.refreshItems()
+                }
             }
         }
     }
@@ -574,19 +575,24 @@ class MediaAdapter(
             return
         }
 
-        activity.tryCopyMoveFilesTo(fileDirItems, isCopyOperation) { destinationPath ->
+        activity.tryCopyMoveFilesTo(fileDirItems, isCopyOperation) { destinationPath, movedPaths ->
             config.tempFolderPath = ""
             activity.applicationContext.rescanFolderMedia(destinationPath)
             activity.applicationContext.rescanFolderMedia(fileDirItems.first().getParentPath())
 
-            val newPaths = fileDirItems.map { "$destinationPath/${it.name}" }.toMutableList() as ArrayList<String>
-            activity.rescanPaths(newPaths) {
-                activity.fixDateTaken(newPaths, false)
+            val newPaths = if (movedPaths != null) {
+                ArrayList(movedPaths.values)
+            } else {
+                fileDirItems.mapTo(ArrayList()) { "$destinationPath/${it.name}" }
+            }
+            if (newPaths.isNotEmpty()) {
+                activity.rescanPaths(newPaths) {
+                    activity.fixDateTaken(newPaths, false)
+                }
             }
 
             if (!isCopyOperation) {
                 listener?.refreshItems()
-                activity.updateFavoritePaths(fileDirItems, destinationPath)
             }
             finishActMode()
         }

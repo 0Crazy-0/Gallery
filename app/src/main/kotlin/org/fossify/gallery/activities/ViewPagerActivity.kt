@@ -132,7 +132,6 @@ import org.fossify.gallery.extensions.tryCopyMoveFilesTo
 import org.fossify.gallery.extensions.tryDeleteFileDirItem
 import org.fossify.gallery.extensions.updateDBMediaPath
 import org.fossify.gallery.extensions.updateFavorite
-import org.fossify.gallery.extensions.updateFavoritePaths
 import org.fossify.gallery.fragments.PhotoFragment
 import org.fossify.gallery.fragments.VideoFragment
 import org.fossify.gallery.fragments.ViewPagerFragment
@@ -792,9 +791,10 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
     override fun onCopyMoveCompleted(
         fileDirItems: ArrayList<FileDirItem>,
         destinationPath: String,
-        isCopyOperation: Boolean
+        isCopyOperation: Boolean,
+        movedPaths: Map<String, String>?
     ) {
-        super.onCopyMoveCompleted(fileDirItems, destinationPath, isCopyOperation)
+        super.onCopyMoveCompleted(fileDirItems, destinationPath, isCopyOperation, movedPaths)
         if (!isCopyOperation) {
             refreshViewPager()
         }
@@ -808,16 +808,21 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
         }
 
         val fileDirItems = arrayListOf(FileDirItem(currPath, currPath.getFilenameFromPath()))
-        tryCopyMoveFilesTo(fileDirItems, isCopyOperation) {
-            val newPath = "$it/${currPath.getFilenameFromPath()}"
-            rescanPaths(arrayListOf(newPath)) {
-                fixDateTaken(arrayListOf(newPath), false)
+        tryCopyMoveFilesTo(fileDirItems, isCopyOperation) { destinationPath, movedPaths ->
+            val newPath = if (movedPaths != null) {
+                movedPaths[currPath]
+            } else {
+                "$destinationPath/${currPath.getFilenameFromPath()}"
+            }
+            if (newPath != null) {
+                rescanPaths(arrayListOf(newPath)) {
+                    fixDateTaken(arrayListOf(newPath), false)
+                }
             }
 
             config.tempFolderPath = ""
             if (!isCopyOperation) {
                 refreshViewPager()
-                updateFavoritePaths(fileDirItems, it)
             }
         }
     }
@@ -1367,6 +1372,11 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
     }
 
     private fun refreshViewPager(refetchPosition: Boolean = false) {
+        // a transfer can report back after its activity is gone
+        if (isFinishing || isDestroyed) {
+            return
+        }
+
         val isRandomSorting = config.getFolderSorting(mDirectory) and SORT_BY_RANDOM != 0
         if (!isRandomSorting || isExternalIntent()) {
             GetMediaAsynctask(applicationContext, mDirectory, isPickImage = false, isPickVideo = false, showAll = mShowAll) {

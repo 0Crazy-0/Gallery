@@ -98,7 +98,6 @@ import org.fossify.gallery.extensions.removeNoMedia
 import org.fossify.gallery.extensions.rescanFolderMedia
 import org.fossify.gallery.extensions.showRecycleBinEmptyingDialog
 import org.fossify.gallery.extensions.tryCopyMoveFilesTo
-import org.fossify.gallery.extensions.updateFavoritePaths
 import org.fossify.gallery.helpers.DIRECTORY
 import org.fossify.gallery.helpers.FOLDER_MEDIA_CNT_BRACKETS
 import org.fossify.gallery.helpers.FOLDER_MEDIA_CNT_LINE
@@ -388,8 +387,10 @@ class DirectoryAdapter(
         val mediaPaths = getSelectedMediaItems().map { it.path }
         finishActMode()
         if (dirPaths.isNotEmpty() || mediaPaths.isNotEmpty()) {
-            VaultTransferHelper.moveToVault(activity, dirPaths, mediaPaths) {
-                listener?.refreshItems()
+            activity.handleDeletePasswordProtection {
+                VaultTransferHelper.moveToVault(activity, dirPaths, mediaPaths) {
+                    listener?.refreshItems()
+                }
             }
         }
     }
@@ -892,25 +893,21 @@ class DirectoryAdapter(
             originatingSpaceId = activeSpaceId,
             originatingSpaceMediaPaths = selectedMedia.map { it.path },
             includesAlbums = selectedFolders.isNotEmpty()
-        ) { destinationPath ->
+        ) { destinationPath, movedPaths ->
             config.tempFolderPath = ""
             activity.applicationContext.rescanFolderMedia(destinationPath)
             fileDirItems.map { it.getParentPath() }.distinct().forEach { sourcePath ->
                 activity.applicationContext.rescanFolderMedia(sourcePath)
             }
 
-            val newPaths = fileDirItems.map { "$destinationPath/${it.name}" }.toMutableList() as ArrayList<String>
-            activity.rescanPaths(newPaths) {
-                activity.fixDateTaken(newPaths, false)
+            val newPaths = if (movedPaths != null) {
+                ArrayList(movedPaths.values)
+            } else {
+                fileDirItems.mapTo(ArrayList()) { "$destinationPath/${it.name}" }
             }
-
-            if (!isCopyOperation) {
-                val movedItems = fileDirItems.filterTo(ArrayList()) {
-                    !activity.getDoesFilePathExist(it.path, config.OTGPath)
-                }
-                if (movedItems.isNotEmpty()) {
-                    // Keep Both renamed destination paths cannot be resolved without changes in org.fossify:commons.
-                    activity.updateFavoritePaths(movedItems, destinationPath)
+            if (newPaths.isNotEmpty()) {
+                activity.rescanPaths(newPaths) {
+                    activity.fixDateTaken(newPaths, false)
                 }
             }
 

@@ -16,35 +16,65 @@ import java.io.File
  * The old album lock is gone. Tells which albums had it, offering to move them into the vault, until the user
  * moves or dismisses them. Only then is what was stored for the lock erased. Nothing is moved on its own.
  */
-internal fun Activity.showRemovedLockNotice(onMoved: () -> Unit, onDismiss: () -> Unit = {}): Boolean {
+internal fun Activity.showRemovedLockNotice(
+    onMoved: () -> Unit,
+    onDismiss: () -> Unit = {},
+    onMoveFinished: () -> Unit = onDismiss,
+    onMoveHandedOff: () -> Unit = onDismiss
+): Boolean {
     val virtualFolders = setOf(FAVORITES, RECYCLE_BIN)
-    val locked = config.getLegacyLockedFolders().filter { it in virtualFolders || File(it).isDirectory }
+    val locked = config.getLegacyLockedFolders()
     if (locked.isEmpty()) {
         config.removeLegacyFolderLocks()
         return false
     }
 
-    // a folder inside another one of the list goes along with it
-    val folders = locked.filterNot { it in virtualFolders }
+    // a folder inside another one of the list goes along with it; unavailable paths stay in the notice,
+    // but cannot be offered for moving until they are reachable
+    val (folders, unavailable) = locked.filterNot { it in virtualFolders }.partition { File(it).isDirectory }
     val movable = folders.filter { folder -> folders.none { folder.startsWith("$it/") } }
     val names = locked.joinToString("\n") {
         if (it in virtualFolders) getFolderNameFromPath(it) else humanizePath(it)
     }
 
     var message = getString(R.string.vault_lock_removed_message, names)
+    if (unavailable.isNotEmpty()) {
+        val unavailableNames = unavailable.joinToString("\n") { humanizePath(it) }
+        message += "\n\n" + getString(R.string.vault_lock_removed_unavailable, unavailableNames)
+    }
+    var moveSelected = false
     val builder = getAlertDialogBuilder()
-        .setOnDismissListener { onDismiss() }
+        .setOnDismissListener {
+            if (!moveSelected) {
+                onDismiss()
+            }
+        }
     if (movable.isEmpty()) {
         builder.setPositiveButton(org.fossify.commons.R.string.ok) { _, _ ->
             config.removeLegacyFolderLocks()
         }
     } else {
-        message += "\n\n" + getString(R.string.vault_lock_removed_offer)
+        val offer = if (unavailable.isEmpty()) {
+            R.string.vault_lock_removed_offer
+        } else {
+            R.string.vault_lock_removed_offer_available
+        }
+        message += "\n\n" + getString(offer)
         builder
             .setPositiveButton(R.string.move_to_vault) { _, _ ->
-                VaultTransferHelper.moveFoldersToVault(this, movable, clearLegacyLocks = true) {
-                    config.removeLegacyFolderLocks()
-                    onMoved()
+                moveSelected = true
+                val handedOff = VaultTransferHelper.moveFoldersToVault(
+                    activity = this,
+                    folderPaths = movable,
+                    clearLegacyLocks = true,
+                    onFinished = onMoveFinished,
+                    onComplete = {
+                        config.removeLegacyFolderLocks()
+                        onMoved()
+                    }
+                )
+                if (handedOff) {
+                    onMoveHandedOff()
                 }
             }
             .setNegativeButton(R.string.vault_not_now) { _, _ ->

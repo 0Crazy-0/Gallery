@@ -332,6 +332,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     override fun onResume() {
         super.onResume()
         updateMenuColors()
+        mSpacesDrawerHelper?.refresh()
         if (mStoredAnimateGifs != config.animateGifs) {
             getMediaAdapter()?.updateAnimateGifs(config.animateGifs)
         }
@@ -877,31 +878,51 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         }
 
         val batch = batches[index]
-        performCopyMoveTo(batch, mPath, isCopyOperation) { destinationPath ->
+        // later batches must not drop the cleanup still waiting for an earlier batch's delete dialog
+        performCopyMoveTo(
+            batch, mPath, isCopyOperation, keepDeferredSpaceCleanup = index > 0
+        ) { destinationPath, movedPaths ->
             if (!isCopyOperation && sourceSpaceMemberships.isNotEmpty()) {
                 val batchPaths = batch.mapTo(HashSet()) { it.path }
                 sourceSpaceMemberships.forEach { (spaceId, memberPaths) ->
                     val batchMemberPaths = batchPaths.filter { it in memberPaths }
                     if (batchMemberPaths.isNotEmpty()) {
-                        removeMovedFilesFromSpace(spaceId, batchMemberPaths, isCopyOperation)
+                        removeMovedFilesFromSpace(
+                            spaceId, batchMemberPaths, isCopyOperation, destinationPath, movedPaths
+                        )
                     }
                 }
             }
-            onCopyMoveCompleted(batch, destinationPath, isCopyOperation)
+            onCopyMoveCompleted(batch, destinationPath, isCopyOperation, movedPaths)
 
             // refresh again once the new files were scanned, so they show up in this folder for sure
-            val newPaths = batch.mapTo(ArrayList()) { "${destinationPath.trimEnd('/')}/${it.name}" }
-            rescanPaths(newPaths) {
-                runOnUiThread {
-                    if (!isFinishing && !isDestroyed) {
-                        refreshItems()
+            val newPaths = if (movedPaths != null) {
+                ArrayList(movedPaths.values)
+            } else {
+                batch.mapTo(ArrayList()) { "${destinationPath.trimEnd('/')}/${it.name}" }
+            }
+            if (newPaths.isNotEmpty()) {
+                rescanPaths(newPaths) {
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) {
+                            refreshItems()
+                        }
                     }
                 }
             }
 
-            Handler(Looper.getMainLooper()).post {
-                if (!isFinishing && !isDestroyed) {
-                    transferPickedMediaBatches(batches, index + 1, isCopyOperation, sourceSpaceMemberships)
+            if (isTransferInterrupted) {
+                return@performCopyMoveTo
+            }
+
+            // the next batch could open a second delete dialog, so it waits for the answer to this one
+            runAfterDeletionDialog { activity ->
+                Handler(Looper.getMainLooper()).post {
+                    if (activity is MediaActivity && !activity.isFinishing && !activity.isDestroyed) {
+                        activity.transferPickedMediaBatches(
+                            batches, index + 1, isCopyOperation, sourceSpaceMemberships
+                        )
+                    }
                 }
             }
         }
@@ -2108,6 +2129,12 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     }
 
     override fun refreshItems() {
+        // a transfer can report back after its activity is gone
+        if (isFinishing || isDestroyed) {
+            return
+        }
+
+        mSpacesDrawerHelper?.refresh()
         cancelActiveMediaFetch()
         getMedia()
     }
@@ -2115,9 +2142,10 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     override fun onCopyMoveCompleted(
         fileDirItems: ArrayList<FileDirItem>,
         destinationPath: String,
-        isCopyOperation: Boolean
+        isCopyOperation: Boolean,
+        movedPaths: Map<String, String>?
     ) {
-        super.onCopyMoveCompleted(fileDirItems, destinationPath, isCopyOperation)
+        super.onCopyMoveCompleted(fileDirItems, destinationPath, isCopyOperation, movedPaths)
         // media copied into this folder, like the ones added to an empty folder, have to show up too
         if (!isCopyOperation || destinationPath.trimEnd('/') == mPath.trimEnd('/')) {
             refreshItems()
