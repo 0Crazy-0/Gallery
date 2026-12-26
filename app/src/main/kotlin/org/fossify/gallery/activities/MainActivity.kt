@@ -291,6 +291,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     private var mWasDefaultFolderChecked = false
     private var mWasMediaManagementPromptShown = false
     private var mIsRemovedLockNoticeShowing = false
+    private var mResumeGalleryAfterRemovedLockNotice = false
     private var mLatestMediaId = 0L
     private var mLatestMediaDateId = 0L
 
@@ -619,8 +620,14 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         config.isThirdPartyIntent = false
         if (!mIsInPickMode && !mIsThirdPartyIntent && !mIsRemovedLockNoticeShowing) {
             mIsRemovedLockNoticeShowing = showRemovedLockNotice(
-                onMoved = { refreshItems() },
-                onDismiss = { mIsRemovedLockNoticeShowing = false }
+                onMoved = {
+                    refreshItems()
+                    resumeAfterRemovedLockNotice()
+                },
+                onDismiss = {
+                    mIsRemovedLockNoticeShowing = false
+                    resumeAfterRemovedLockNotice()
+                }
             )
         }
         mDateFormat = config.dateFormat
@@ -675,7 +682,11 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         val wasDefaultFolderCheckedBeforeResume = mWasDefaultFolderChecked
         if (!binding.mainMenu.isSearchOpen && !spaceChanged) {
             refreshMenuItems()
-            tryLoadGallery()
+            if (mIsRemovedLockNoticeShowing) {
+                mResumeGalleryAfterRemovedLockNotice = true
+            } else {
+                tryLoadGallery()
+            }
         }
 
         if (wasDefaultFolderCheckedBeforeResume && !spaceChanged) {
@@ -1124,6 +1135,18 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             }
             config.spamFoldersChecked = true
         }
+    }
+
+    private fun resumeAfterRemovedLockNotice() {
+        if (!mResumeGalleryAfterRemovedLockNotice) {
+            return
+        }
+        mResumeGalleryAfterRemovedLockNotice = false
+        if (isFinishing || isDestroyed || binding.mainMenu.isSearchOpen) {
+            return
+        }
+        refreshMenuItems()
+        tryLoadGallery()
     }
 
     private fun tryLoadGallery() {
