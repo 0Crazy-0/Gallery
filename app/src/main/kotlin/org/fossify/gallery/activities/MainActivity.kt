@@ -3665,6 +3665,11 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     }
 
     override fun refreshItems() {
+        // a transfer can report back after its activity is gone
+        if (isFinishing || isDestroyed) {
+            return
+        }
+
         getDirectories()
     }
 

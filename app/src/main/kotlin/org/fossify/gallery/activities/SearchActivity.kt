@@ -249,6 +249,11 @@ class SearchActivity : SimpleActivity(), MediaOperationsListener {
     }
 
     override fun refreshItems() {
+        // a transfer can report back after its activity is gone
+        if (isFinishing || isDestroyed) {
+            return
+        }
+
         startAsyncTask(true)
     }
 

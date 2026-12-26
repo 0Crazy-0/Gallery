@@ -910,6 +910,10 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
                 }
             }
 
+            if (isTransferInterrupted) {
+                return@performCopyMoveTo
+            }
+
             // the next batch could open a second delete dialog, so it waits for the answer to this one
             runAfterDeletionDialog { activity ->
                 Handler(Looper.getMainLooper()).post {
@@ -2124,6 +2128,11 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     }
 
     override fun refreshItems() {
+        // a transfer can report back after its activity is gone
+        if (isFinishing || isDestroyed) {
+            return
+        }
+
         cancelActiveMediaFetch()
         getMedia()
     }

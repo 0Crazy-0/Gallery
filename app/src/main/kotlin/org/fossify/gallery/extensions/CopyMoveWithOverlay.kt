@@ -14,6 +14,7 @@ import org.fossify.commons.extensions.formatSize
 import org.fossify.commons.extensions.getAvailableStorageB
 import org.fossify.commons.extensions.getDoesFilePathExist
 import org.fossify.commons.extensions.getFileUrisFromFileDirItems
+import org.fossify.commons.extensions.getFilenameFromPath
 import org.fossify.commons.extensions.isAccessibleWithSAFSdk30
 import org.fossify.commons.extensions.isPathOnOTG
 import org.fossify.commons.extensions.isPathOnSD
@@ -148,7 +149,7 @@ private fun BaseSimpleActivity.startCopyMoveTask(
                     keepBothSources(toTransfer, destination, resolutions)
                 }
                 lateinit var task: CopyMoveTask
-                val watcher = CopyMoveTaskWatcher(this, overlay) {
+                val watcher = CopyMoveTaskWatcher(this, overlay, destination) {
                     if (!isCopyOperation) {
                         val moved = task.transferredPaths()?.let { transferred ->
                             val (unnamed, named) = toTransfer.filter { it.path in transferred }
@@ -229,13 +230,15 @@ private fun CopyMoveTask.privatePaths(fieldName: String): Set<String>? = try {
 
 // Commons 7.1.3 CopyMoveTask is final and its progress timer can call cancel(true) before doInBackground
 // returns; AsyncTask then skips onPostExecute and never notifies the listener. Poll until FINISHED so
-// the overlay is dismissed and the pending callback is cleared once without advancing multi-batch work.
+// the overlay is dismissed and the pending callback runs once, so what was transferred is still rescanned and leaves
+// its space. isTransferInterrupted is set meanwhile, which keeps that callback from starting further batches.
 // onPostExecute also returns early once the activity is gone, so polling goes on after it is destroyed:
 // onTaskEnded has to run however the transfer ends, as some files may already have been moved.
 @Suppress("DEPRECATION")
 private class CopyMoveTaskWatcher(
     private val activity: BaseSimpleActivity,
     private val overlay: BusyOverlay,
+    private val destination: String,
     private val onTaskEnded: () -> Unit
 ) {
     private val handler = Handler(Looper.getMainLooper())
@@ -249,12 +252,7 @@ private class CopyMoveTaskWatcher(
                     return
                 }
                 if (task.status == AsyncTask.Status.FINISHED) {
-                    complete {
-                        activity.copyMoveCallback = null
-                        if (!activity.isFinishing && !activity.isDestroyed) {
-                            activity.copyMoveListener.copyFailed()
-                        }
-                    }
+                    complete { finishInterrupted(task) }
                 } else {
                     handler.postDelayed(this, TASK_STATUS_POLL_INTERVAL_MS)
                 }
@@ -262,6 +260,44 @@ private class CopyMoveTaskWatcher(
         }
         pollRunnable = runnable
         handler.postDelayed(runnable, TASK_STATUS_POLL_INTERVAL_MS)
+    }
+
+    private fun finishInterrupted(task: CopyMoveTask) {
+        val callback = activity.copyMoveCallback
+        activity.copyMoveCallback = null
+        if (!activity.isFinishing && !activity.isDestroyed) {
+            activity.copyMoveListener.copyFailed()
+            askToDeleteOriginals(task)
+        }
+
+        // nothing to finish if nothing was transferred, null means that is unknown
+        if (task.transferredPaths()?.isEmpty() == true) {
+            return
+        }
+
+        val simpleActivity = activity as? SimpleActivity
+        simpleActivity?.isTransferInterrupted = true
+        try {
+            callback?.invoke(destination)
+        } finally {
+            simpleActivity?.isTransferInterrupted = false
+        }
+    }
+
+    // Does what Commons' private deleteProtectedFiles does, the skipped onPostExecute is what calls it
+    private fun askToDeleteOriginals(task: CopyMoveTask) {
+        val paths = task.originalsAwaitingDeletion()
+        if (paths.isEmpty()) {
+            return
+        }
+
+        val originals = paths.map { FileDirItem(it, it.getFilenameFromPath()) }
+        activity.deleteSDK30Uris(activity.getFileUrisFromFileDirItems(originals)) { success ->
+            if (success) {
+                paths.forEach { activity.deleteFromMediaStore(it) }
+            }
+        }
+        (activity as? SimpleActivity)?.trackDeletionDialog(paths)
     }
 
     fun complete(action: () -> Unit) {

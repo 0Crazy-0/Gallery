@@ -58,6 +58,9 @@ open class SimpleActivity : BaseSimpleActivity() {
     // deliberately not a data class: a later move between the same two paths must not equal this one
     private class PendingPathUpdate(val newPath: String)
 
+    // set while the callback of a transfer that never reported back runs
+    var isTransferInterrupted = false
+
     private var dialog: AlertDialog? = null
     private var pendingCopyMoveDestinationCallback: ((String) -> Unit)? = null
     private var pendingCopyMovePaths: ArrayList<String>? = null
