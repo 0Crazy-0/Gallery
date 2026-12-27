@@ -59,8 +59,7 @@ import org.fossify.gallery.vault.Vault
 import org.fossify.gallery.vault.VaultAlbum
 import org.fossify.gallery.vault.VaultAlbumRenameResult
 import org.fossify.gallery.vault.VaultBiometrics
-import org.fossify.gallery.vault.VaultConflictResolution
-import org.fossify.gallery.vault.VaultConflictResolver
+import org.fossify.gallery.vault.VaultConflictWaits
 import org.fossify.gallery.vault.VaultContents
 import org.fossify.gallery.vault.VaultDialogs
 import org.fossify.gallery.vault.VaultImageRef
@@ -73,11 +72,10 @@ import org.fossify.gallery.vault.VaultShares
 import org.fossify.gallery.vault.VaultTransferHelper
 import org.fossify.gallery.vault.VaultUnlockResult
 import org.fossify.gallery.vault.retrieveOverlay
+import org.fossify.gallery.vault.vaultConflictResolver
 import org.fossify.gallery.vault.subtreesOf
 import org.fossify.gallery.vault.vaultContentUri
 import java.io.File
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.ceil
 
 private const val BULK_VAULT_DELETE = 15
@@ -112,6 +110,7 @@ class VaultActivity : SimpleActivity() {
     private var pendingClearLegacyLocks = false
     private var pendingKeys: PendingVaultKeys? = null
     private val screenTransition by lazy { VaultScreenTransition(this, binding.root) }
+    private val conflictWaits = VaultConflictWaits()
 
     private fun currentPrefKey(): String {
         return when {
@@ -276,6 +275,7 @@ class VaultActivity : SimpleActivity() {
     }
 
     override fun onDestroy() {
+        conflictWaits.close()
         pendingKeys?.discard()
         pendingKeys = null
         sessionGuard.onDestroy()
@@ -392,6 +392,7 @@ class VaultActivity : SimpleActivity() {
     }
 
     private fun runBiometricUnlock(cipher: javax.crypto.Cipher) {
+        val generation = vault.session.generation
         VaultBiometrics.authenticate(
             activity = this,
             cipher = cipher,
@@ -401,7 +402,7 @@ class VaultActivity : SimpleActivity() {
             onFinished = { sessionGuard.clearSuppressLock() },
             onSuccess = { authenticated ->
                 ensureBackgroundThread {
-                    val result = vault.unlocker.unlockWithBiometric(authenticated)
+                    val result = vault.unlocker.unlockWithBiometric(authenticated, generation)
                     runOnUiThread { handleUnlockResult(result) }
                 }
             },
@@ -418,9 +419,10 @@ class VaultActivity : SimpleActivity() {
             activity = this,
             errorMessage = errorMessage,
             onPinEntered = { pin ->
+                val generation = vault.session.generation
                 ensureBackgroundThread {
                     val result = try {
-                        vault.unlocker.unlockWithPin(pin)
+                        vault.unlocker.unlockWithPin(pin, generation)
                     } finally {
                         pin.fill('\u0000')
                     }
@@ -434,6 +436,8 @@ class VaultActivity : SimpleActivity() {
     private fun handleUnlockResult(result: VaultUnlockResult) {
         when (result) {
             VaultUnlockResult.Success -> onVaultUnlocked()
+            // leaving already closed this screen, or left it showing the lock screen
+            VaultUnlockResult.Interrupted -> Unit
             VaultUnlockResult.WrongPin -> promptPinUnlock(getString(R.string.vault_pin_wrong))
             is VaultUnlockResult.Throttled -> {
                 val seconds = ceil(result.waitMillis / 1000.0).toInt().coerceAtLeast(1)
@@ -503,10 +507,17 @@ class VaultActivity : SimpleActivity() {
             activity = this,
             code = pending.recoveryCode,
             onConfirmed = {
+                val generation = vault.session.generation
+                // confirmed keys get saved even if the screen goes away, so it must not discard them anymore
+                pendingKeys = null
                 ensureBackgroundThread {
-                    pending.commit()
-                    pendingKeys = null
-                    runOnUiThread { onVaultUnlocked() }
+                    val isOpen = pending.commit(generation)
+                    runOnUiThread {
+                        when {
+                            isOpen -> onVaultUnlocked()
+                            !isFinishing && !isDestroyed -> showLockScreen(tryBiometric = false)
+                        }
+                    }
                 }
             },
             onCancel = {
@@ -1108,6 +1119,13 @@ class VaultActivity : SimpleActivity() {
             return
         }
 
+        // more than this would revoke the first ones before the other app gets to read them
+        if (selectedItems.size > VaultShares.MAX_SHARES) {
+            val limit = VaultShares.MAX_SHARES
+            toast(resources.getQuantityString(R.plurals.vault_share_limit, limit, limit))
+            return
+        }
+
         val uris = selectedItems.mapNotNull { item ->
             VaultShares.create(this, item)?.let { item to it }
         }
@@ -1288,20 +1306,7 @@ class VaultActivity : SimpleActivity() {
             val destination = File(destinationPath)
             val looseItems = contents.items.filter { it.id in selection.itemIds }
             val busy = retrieveOverlay(selection.albumIds.isNotEmpty(), looseItems)
-            val resolver = VaultConflictResolver { existing ->
-                val result = AtomicReference(VaultConflictResolution.SKIP)
-                val latch = CountDownLatch(1)
-                runOnUiThread {
-                    busy?.pause()
-                    VaultDialogs.showConflictDialog(this, existing) { chosen ->
-                        busy?.show()
-                        result.set(chosen)
-                        latch.countDown()
-                    }
-                }
-                latch.await()
-                result.get()
-            }
+            val resolver = vaultConflictResolver(conflictWaits, busy)
 
             if (busy == null) {
                 toast(R.string.vault_retrieving)

@@ -116,7 +116,11 @@ internal class VaultImporter(private val operation: VaultOperation, private val 
     private fun deleteOriginal(item: VaultItem, source: File, albums: Map<String, VaultAlbum>): VaultOutcome {
         // a file that is gone by now leaves the copy in the vault as the only one, so that one stays
         if (source.exists()) {
-            if (source.length() != item.size || source.lastModified() != item.modified) {
+            val isUnchanged = source.length() == item.size &&
+                source.lastModified() == item.modified &&
+                source.holds(item.sha256)
+            // it may have gone while being read, which again leaves the copy in the vault as the only one
+            if (!isUnchanged && source.exists()) {
                 operation.discard(item)
                 return VaultOutcome.SOURCE_CHANGED
             }

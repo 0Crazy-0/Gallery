@@ -474,6 +474,10 @@
         <item quantity="one">Moved %d file to the vault.</item>
         <item quantity="other">Moved %d files to the vault.</item>
     </plurals>
+    <plurals name="vault_share_limit">
+        <item quantity="one">You can share only %d file at a time.</item>
+        <item quantity="other">You can share up to %d files at a time.</item>
+    </plurals>
     <plurals name="vault_retrieved_count">
         <item quantity="one">Retrieved %d file from the vault.</item>
         <item quantity="other">Retrieved %d files from the vault.</item>

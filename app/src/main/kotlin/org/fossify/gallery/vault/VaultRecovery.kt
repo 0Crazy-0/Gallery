@@ -1,7 +1,6 @@
 package org.fossify.gallery.vault
 
 import java.io.File
-import java.io.IOException
 
 internal data class VaultRecoveryResult(
     val duplicates: List<String>,
@@ -106,19 +105,13 @@ internal class VaultRecovery(private val operation: VaultOperation) {
         when {
             temporary.exists() -> if (temporary.delete()) operation.catalog.save(stored)
             target.holds(item.sha256) -> {
+                val isDurable = target.parentFile?.trySyncDirectory() == true
                 operation.platform.onRestored(target.path)
-                operation.remove(item)
+                // the copy outside may not survive a power loss, so the one in the vault stays
+                if (isDurable) operation.remove(item) else operation.catalog.save(stored)
             }
 
             else -> operation.catalog.save(stored)
-        }
-    }
-
-    private fun File.holds(sha256: String): Boolean {
-        return try {
-            isFile && sha256() == sha256
-        } catch (ignored: IOException) {
-            false
         }
     }
 }

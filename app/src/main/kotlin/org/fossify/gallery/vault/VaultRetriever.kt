@@ -98,8 +98,13 @@ internal class VaultRetriever(private val operation: VaultOperation, private val
         }
 
         operation.checkpoint(VaultStep.RESTORE_RENAMED)
-        directory.syncDirectory()
+        val isDurable = directory.trySyncDirectory()
         operation.platform.onRestored(target.path)
+        if (!isDurable) {
+            // the copy outside may not survive a power loss, so the one in the vault stays
+            operation.catalog.save(item)
+            return VaultOutcome.COPY_FAILED
+        }
         operation.remove(journaled)
         return VaultOutcome.MOVED
     }

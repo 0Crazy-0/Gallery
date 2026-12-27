@@ -458,6 +458,11 @@
         <item quantity="many">Se movieron %d archivos a la bóveda.</item>
         <item quantity="other">Se movieron %d archivos a la bóveda.</item>
     </plurals>
+    <plurals name="vault_share_limit">
+        <item quantity="one">Solo puedes compartir %d archivo a la vez.</item>
+        <item quantity="many">Puedes compartir hasta %d archivos a la vez.</item>
+        <item quantity="other">Puedes compartir hasta %d archivos a la vez.</item>
+    </plurals>
     <plurals name="vault_retrieved_count">
         <item quantity="one">Se retiró %d archivo de la bóveda.</item>
         <item quantity="many">Se retiraron %d archivos de la bóveda.</item>

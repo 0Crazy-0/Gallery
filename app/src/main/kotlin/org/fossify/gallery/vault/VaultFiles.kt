@@ -1,5 +1,8 @@
 package org.fossify.gallery.vault
 
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
@@ -43,12 +46,36 @@ internal fun File.ensureDirectory() {
 /** Forces the content of [this] file to disk. */
 internal fun File.sync() = FileChannel.open(toPath(), StandardOpenOption.WRITE).use { it.force(true) }
 
-/** Makes files renamed or deleted in [this] directory stay that way after a power loss, where the system allows it. */
+// what a file system that has no way to sync a directory answers with
+private val UNSUPPORTED_SYNC_ERRORS = setOf(OsConstants.EINVAL, OsConstants.ENOSYS, OsConstants.EOPNOTSUPP)
+
+/**
+ * Makes files renamed or deleted in [this] directory stay that way after a power loss, where the system allows it.
+ * Throws if it does and syncing fails, so that nothing which depends on it gets deleted.
+ */
 internal fun File.syncDirectory() {
     try {
-        FileChannel.open(toPath(), StandardOpenOption.READ).use { it.force(true) }
+        // unlike java.nio, this tells apart through errno why it failed
+        val descriptor = Os.open(path, OsConstants.O_RDONLY, 0)
+        try {
+            Os.fsync(descriptor)
+        } finally {
+            Os.close(descriptor)
+        }
+    } catch (error: ErrnoException) {
+        if (error.errno !in UNSUPPORTED_SYNC_ERRORS) {
+            throw IOException("Could not sync a directory", error)
+        }
+    }
+}
+
+/** Like [syncDirectory], for where a failure has to be handled in place. Returns false if it failed. */
+internal fun File.trySyncDirectory(): Boolean {
+    return try {
+        syncDirectory()
+        true
     } catch (ignored: IOException) {
-        // not every file system lets a directory be synced
+        false
     }
 }
 
@@ -67,3 +94,12 @@ internal fun InputStream.copyHashing(output: OutputStream? = null): String {
 }
 
 internal fun File.sha256(): String = inputStream().use { it.copyHashing() }
+
+/** Whether [this] is a file that can be read and has exactly the content with that [sha256]. */
+internal fun File.holds(sha256: String): Boolean {
+    return try {
+        isFile && sha256() == sha256
+    } catch (ignored: IOException) {
+        false
+    }
+}

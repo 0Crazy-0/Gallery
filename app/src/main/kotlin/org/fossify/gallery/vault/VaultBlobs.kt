@@ -90,6 +90,15 @@ internal class VaultBlobs(directory: File, private val masterKey: ByteArray) {
         }
     }
 
+    /** Like [matches], with the key of [id] at hand instead of the saved one, which may not be there yet. */
+    fun matches(file: File, id: String, sha256: String, itemKey: ByteArray): Boolean {
+        return try {
+            decrypting(streamingWith(itemKey), file, id).use { it.copyHashing() } == sha256
+        } catch (ignored: IOException) {
+            false
+        }
+    }
+
     fun publish(id: String) {
         Files.move(temporaryBlob(id).toPath(), blob(id).toPath(), StandardCopyOption.ATOMIC_MOVE)
         blobDirectory.syncDirectory()
@@ -143,9 +152,13 @@ internal class VaultBlobs(directory: File, private val masterKey: ByteArray) {
     }
 
     private fun open(itemId: String, file: File, associatedData: String): InputStream {
+        return decrypting(streamingFor(itemId), file, associatedData)
+    }
+
+    private fun decrypting(cipher: AesGcmHkdfStreaming, file: File, associatedData: String): InputStream {
         val input = file.inputStream()
         return try {
-            streamingFor(itemId).newDecryptingStream(input, associatedData.toByteArray())
+            cipher.newDecryptingStream(input, associatedData.toByteArray())
         } catch (error: GeneralSecurityException) {
             input.close()
             throw IOException("Could not decrypt", error)
@@ -159,11 +172,14 @@ internal class VaultBlobs(directory: File, private val masterKey: ByteArray) {
         }
         val itemKey = loadItemKey(id, file) ?: throw IOException("Could not unwrap item key")
         return try {
-            AesGcmHkdfStreaming(itemKey, HKDF_ALGORITHM, VAULT_KEY_SIZE_BYTES, SEGMENT_SIZE_BYTES, 0)
+            streamingWith(itemKey)
         } finally {
             itemKey.fill(0)
         }
     }
+
+    private fun streamingWith(itemKey: ByteArray) =
+        AesGcmHkdfStreaming(itemKey, HKDF_ALGORITHM, VAULT_KEY_SIZE_BYTES, SEGMENT_SIZE_BYTES, 0)
 
     private fun loadItemKey(id: String, file: File): ByteArray? {
         return try {

@@ -6,6 +6,9 @@ import javax.crypto.Cipher
 
 internal sealed interface VaultUnlockResult {
     data object Success : VaultUnlockResult
+
+    /** The vault was locked while authenticating, so it stays locked. */
+    data object Interrupted : VaultUnlockResult
     data object WrongPin : VaultUnlockResult
     class Throttled(val waitMillis: Long) : VaultUnlockResult
 
@@ -17,7 +20,7 @@ internal sealed interface VaultUnlockResult {
 internal class VaultUnlocker(private val environment: VaultEnvironment) {
 
     @Synchronized
-    fun unlockWithPin(pin: CharArray): VaultUnlockResult {
+    fun unlockWithPin(pin: CharArray, generation: Long): VaultUnlockResult {
         val keys = environment.store.loadOrNull() ?: return VaultUnlockResult.Unavailable
         val wait = environment.limiter.remainingWaitMillis()
         if (wait > 0) {
@@ -26,7 +29,7 @@ internal class VaultUnlocker(private val environment: VaultEnvironment) {
 
         environment.limiter.registerAttempt()
         return when (val opening = tryPin(keys, pin)) {
-            is VaultPinOpening.Opened -> open(opening.masterKey)
+            is VaultPinOpening.Opened -> open(opening.masterKey, generation)
             VaultPinOpening.WrongPin -> VaultUnlockResult.WrongPin
             VaultPinOpening.KeyMissing -> VaultUnlockResult.Unavailable
         }
@@ -55,11 +58,11 @@ internal class VaultUnlocker(private val environment: VaultEnvironment) {
     }
 
     @Synchronized
-    fun unlockWithBiometric(cipher: Cipher): VaultUnlockResult {
+    fun unlockWithBiometric(cipher: Cipher, generation: Long): VaultUnlockResult {
         val keys = environment.store.loadOrNull() ?: return VaultUnlockResult.Unavailable
         val box = keys.biometric ?: return VaultUnlockResult.Unavailable
         return try {
-            open(environment.wrapper.unwrapWithBiometric(cipher, keys.id, box))
+            open(environment.wrapper.unwrapWithBiometric(cipher, keys.id, box), generation)
         } catch (ignored: GeneralSecurityException) {
             VaultUnlockResult.Unavailable
         } catch (ignored: ProviderException) {
@@ -77,10 +80,11 @@ internal class VaultUnlocker(private val environment: VaultEnvironment) {
         }
     }
 
-    private fun open(masterKey: ByteArray): VaultUnlockResult {
-        environment.session.open(masterKey)
+    private fun open(masterKey: ByteArray, generation: Long): VaultUnlockResult {
+        val isOpen = environment.session.open(masterKey, generation)
         masterKey.fill(0)
+        // the authentication was right either way
         environment.limiter.reset()
-        return VaultUnlockResult.Success
+        return if (isOpen) VaultUnlockResult.Success else VaultUnlockResult.Interrupted
     }
 }
