@@ -101,6 +101,7 @@ class VaultActivity : SimpleActivity() {
     private var contents = VaultContents(emptyList(), emptyList())
     private var showingVaultContent = false
     private var reloadOnResume = false
+    private var isSharing = false
     private var isSelectionModeActive = false
     private var pendingDepositRefresh = false
     private var currentAlbumId: String? = null
@@ -183,6 +184,9 @@ class VaultActivity : SimpleActivity() {
         super.onCreate(savedInstanceState)
         vault = Vault.getInstance(this)
         sessionGuard = VaultSessionGuard(this) {
+            if (isSharing) {
+                vault.lockedBySharing = true
+            }
             clearVaultContent()
             // after sharing, stay here so that onStart can ask to unlock again
             if (!vault.lockedBySharing && !isFinishing && !isDestroyed) {
@@ -256,6 +260,8 @@ class VaultActivity : SimpleActivity() {
 
     override fun onResume() {
         super.onResume()
+        // if the share sheet was dismissed we never left the vault
+        isSharing = false
         binding.vaultMenu.updateColors()
         binding.vaultFastscroller.updateColors(getProperPrimaryColor())
         binding.vaultEmptyPlaceholder.setTextColor(getProperTextColor())
@@ -719,6 +725,7 @@ class VaultActivity : SimpleActivity() {
         screenTransition.cancel()
         showingVaultContent = false
         pendingDepositRefresh = false
+        finishSelectionMode()
         contents = VaultContents(emptyList(), emptyList())
         binding.vaultGrid.adapter = null
         binding.vaultRefreshLayout.beGone()
@@ -1167,7 +1174,13 @@ class VaultActivity : SimpleActivity() {
             }
         }
         // the vault locks as soon as another app covers it, each share keeps its own access to the file
-        startActivity(Intent.createChooser(send, null))
+        startSharing(Intent.createChooser(send, null))
+    }
+
+    private fun startSharing(chooser: Intent) {
+        startActivity(chooser)
+        // only once the launch has worked. onStop, which locks the vault, cannot run before this method returns
+        isSharing = true
     }
 
     private fun askNewName(item: VaultItem) {
@@ -1276,7 +1289,7 @@ class VaultActivity : SimpleActivity() {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         try {
-            startActivity(Intent.createChooser(viewIntent, null))
+            startSharing(Intent.createChooser(viewIntent, null))
         } catch (ignored: ActivityNotFoundException) {
             toast(org.fossify.commons.R.string.no_app_found)
         }
@@ -1297,7 +1310,7 @@ class VaultActivity : SimpleActivity() {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         try {
-            startActivity(Intent.createChooser(attachIntent, getString(org.fossify.commons.R.string.set_as)))
+            startSharing(Intent.createChooser(attachIntent, getString(org.fossify.commons.R.string.set_as)))
         } catch (ignored: ActivityNotFoundException) {
             toast(org.fossify.commons.R.string.no_app_found)
         }
