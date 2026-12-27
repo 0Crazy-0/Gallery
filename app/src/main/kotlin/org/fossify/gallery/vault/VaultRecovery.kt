@@ -144,18 +144,34 @@ internal class VaultRecovery(private val operation: VaultOperation) {
             return null
         }
 
+        // an interrupted move may have left the original under another name, which has to be undone to judge it
+        if (!source.reclaim(item.id, operation.platform)) {
+            return null
+        }
+
         val isSound = operation.blobs.matches(operation.blobs.blob(item.id), item.id, item.sha256)
         when {
             !source.exists() -> if (isSound) operation.completeImport(item, albums)
             // the copy can only go if the original still holds what was copied, even while it cannot be read
             !isSound -> if (source.holds(item.sha256)) operation.discard(item)
+            else -> return retireImported(item, source, albums)
+        }
+
+        return null
+    }
+
+    /** Returns the path of what is left outside, if it is not what was copied. */
+    private fun retireImported(item: VaultItem, source: File, albums: Map<String, VaultAlbum>): String? {
+        when (val retirement = source.retire(item.id, item.sha256, item.size, operation.platform)) {
             // something else is at that path by now, and it may be the only copy of it
-            !source.holds(item.sha256) -> {
+            is Retirement.Changed -> {
                 operation.catalog.save(item.copy(state = VaultItemState.STORED))
-                return source.path
+                return retirement.path
             }
 
-            source.delete() -> operation.completeImport(item, albums)
+            Retirement.Retired, Retirement.Gone -> operation.completeImport(item, albums)
+            // left as verified, for the next time
+            Retirement.NotDeleted, Retirement.Stranded -> Unit
         }
 
         return null

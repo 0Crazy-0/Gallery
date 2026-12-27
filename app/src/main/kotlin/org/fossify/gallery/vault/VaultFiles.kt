@@ -93,6 +93,16 @@ internal fun InputStream.copyHashing(output: OutputStream? = null): String {
     return Base64.getEncoder().encodeToString(digest.digest())
 }
 
+/** The first name like the one of [this] that nothing has yet, next to it. */
+internal fun File.freeName(): File {
+    val dot = name.lastIndexOf('.').takeIf { it > 0 } ?: name.length
+    val base = name.substring(0, dot)
+    val extension = name.substring(dot)
+    return generateSequence(1) { it + 1 }
+        .map { File(parentFile, "$base($it)$extension") }
+        .first { !it.exists() }
+}
+
 internal fun File.sha256(): String = inputStream().use { it.copyHashing() }
 
 /** Whether [this] is a file that can be read and has exactly the content with that [sha256]. */

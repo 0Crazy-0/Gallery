@@ -143,18 +143,26 @@ internal class VaultImporter(private val operation: VaultOperation, private val 
     private fun deleteOriginal(item: VaultItem, source: File, albums: Map<String, VaultAlbum>): VaultOutcome {
         // a file that is gone by now leaves the copy in the vault as the only one, so that one stays
         if (source.exists()) {
-            val isUnchanged = source.length() == item.size &&
-                source.lastModified() == item.modified &&
-                source.holds(item.sha256)
-            // it may have gone while being read, which again leaves the copy in the vault as the only one
-            if (!isUnchanged && source.exists()) {
-                operation.discard(item)
-                return VaultOutcome.SOURCE_CHANGED
+            val retirement = if (source.lastModified() != item.modified && source.exists()) {
+                Retirement.Changed(source.path)
+            } else {
+                source.retire(item.id, item.sha256, item.size, operation.platform)
             }
 
-            if (!source.delete() && source.exists()) {
-                operation.discard(item)
-                return VaultOutcome.DELETE_FAILED
+            when (retirement) {
+                is Retirement.Changed -> {
+                    operation.discard(item)
+                    return VaultOutcome.SOURCE_CHANGED
+                }
+
+                Retirement.NotDeleted -> {
+                    operation.discard(item)
+                    return VaultOutcome.DELETE_FAILED
+                }
+
+                // left as verified, so that recovery gives the original its name back and finishes the move
+                Retirement.Stranded -> return VaultOutcome.DELETE_FAILED
+                Retirement.Retired, Retirement.Gone -> Unit
             }
         }
 

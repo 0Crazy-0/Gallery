@@ -9,12 +9,22 @@ import org.fossify.gallery.activities.VaultActivity
 import org.fossify.gallery.dialogs.BusyOverlay
 import java.io.File
 
+/** What a move into the vault managed to take: the [folders] that were gone through, and the files still outside. */
+internal class VaultMoveSummary(private val folders: List<String>, private val leftBehind: List<String>) {
+    /** Whether [path] was part of the move and none of its photos or videos failed to go. */
+    fun hasMoved(path: String): Boolean {
+        return folders.any { path == it || path.startsWith("$it/") } && leftBehind.none { it.startsWith("$path/") }
+    }
+}
+
 /** Moves selected folders or media into the vault, confirming counts and non-media skips before importing. */
 internal object VaultTransferHelper {
 
     /**
      * Moves selected folders or media into the vault, confirming counts and non-media skips before importing.
-     * [onComplete] runs only after an import finishes, while [onFinished] runs when every outcome of the request is
+     * [onComplete] runs only after at least one import finishes, even if not everything could be moved, so anything
+     * that depends on that has to be checked against its [VaultMoveSummary]. On the other hand, [onFinished] runs when
+     * every outcome of the request is
      * settled, including failures, cancelled confirmations and empty plans. Returns true when the request was handed
      * off to [VaultActivity] and will finish there instead.
      */
@@ -24,7 +34,7 @@ internal object VaultTransferHelper {
         filePaths: List<String>,
         clearLegacyLocks: Boolean = false,
         onFinished: () -> Unit = {},
-        onComplete: () -> Unit = {}
+        onComplete: (VaultMoveSummary) -> Unit = {}
     ): Boolean {
         if (folderPaths.isEmpty() && filePaths.isEmpty()) {
             onFinished()
@@ -50,9 +60,12 @@ internal object VaultTransferHelper {
         }
 
         ensureBackgroundThread {
-            val folderPlans = folderPaths.mapNotNull { vault.planner.planAlbum(File(it)) }
+            val plannedFolders = folderPaths.mapNotNull { path ->
+                vault.planner.planAlbum(File(path))?.let { File(path).absolutePath to it }
+            }
+            val folderPlans = plannedFolders.map { it.second }
             val filePlan = if (filePaths.isNotEmpty()) vault.planner.planFiles(filePaths.map(::File)) else null
-            val plans = folderPlans + listOfNotNull(filePlan)
+            val plans = plannedFolders + listOfNotNull(filePlan?.let { null to it })
             val hadUnsupported = folderPlans.size < folderPaths.size || (filePaths.isNotEmpty() && filePlan == null)
             activity.runOnUiThread {
                 if (plans.isEmpty()) {
@@ -60,9 +73,9 @@ internal object VaultTransferHelper {
                     onFinished()
                     return@runOnUiThread
                 }
-                val totalFiles = plans.sumOf { it.files.size }
+                val totalFiles = plans.sumOf { it.second.files.size }
                 val totalSubfolders = folderPlans.sumOf { it.subfolderCount }
-                val totalSkipped = plans.sumOf { it.skippedFiles }
+                val totalSkipped = plans.sumOf { it.second.skippedFiles }
                 if (totalFiles == 0) {
                     activity.toast(if (hadUnsupported) R.string.vault_unsupported_location else R.string.vault_nothing_to_move)
                     onFinished()
@@ -102,21 +115,21 @@ internal object VaultTransferHelper {
         folderPaths: List<String>,
         clearLegacyLocks: Boolean = false,
         onFinished: () -> Unit = {},
-        onComplete: () -> Unit = {}
+        onComplete: (VaultMoveSummary) -> Unit = {}
     ): Boolean = moveToVault(activity, folderPaths, emptyList(), clearLegacyLocks, onFinished, onComplete)
 
     fun moveFilesToVault(
         activity: Activity,
         filePaths: List<String>,
         onFinished: () -> Unit = {},
-        onComplete: () -> Unit = {}
+        onComplete: (VaultMoveSummary) -> Unit = {}
     ): Boolean = moveToVault(activity, emptyList(), filePaths, onFinished = onFinished, onComplete = onComplete)
 
     private fun runImports(
         activity: Activity,
-        plans: List<VaultImportPlan>,
+        plans: List<Pair<String?, VaultImportPlan>>,
         depositMode: Boolean,
-        onComplete: () -> Unit,
+        onComplete: (VaultMoveSummary) -> Unit,
         onFinished: () -> Unit
     ) {
         val vault = Vault.getInstance(activity)
@@ -125,7 +138,10 @@ internal object VaultTransferHelper {
         ensureBackgroundThread {
             var moved = 0
             var failures = 0
-            for (plan in plans) {
+            var completedPlans = 0
+            val folders = ArrayList<String>()
+            val leftBehind = ArrayList<String>()
+            for ((folder, plan) in plans) {
                 val report = if (depositMode) {
                     vault.deposit.deposit(plan)
                 } else {
@@ -135,12 +151,21 @@ internal object VaultTransferHelper {
                     activity.runOnUiThread {
                         busy.dismiss()
                         activity.toast(R.string.vault_locked_toast)
-                        onFinished()
+                        try {
+                            if (completedPlans > 0) {
+                                onComplete(VaultMoveSummary(folders, leftBehind))
+                            }
+                        } finally {
+                            onFinished()
+                        }
                     }
                     return@ensureBackgroundThread
                 }
                 moved += report.moved
                 failures += report.failures.size
+                completedPlans++
+                folder?.let(folders::add)
+                report.results.filter { it.outcome != VaultOutcome.MOVED }.mapTo(leftBehind) { it.path }
             }
 
             activity.runOnUiThread {
@@ -151,7 +176,7 @@ internal object VaultTransferHelper {
                     activity.toast(activity.resources.getQuantityString(R.plurals.vault_moved_count, moved, moved))
                 }
                 try {
-                    onComplete()
+                    onComplete(VaultMoveSummary(folders, leftBehind))
                 } finally {
                     onFinished()
                 }

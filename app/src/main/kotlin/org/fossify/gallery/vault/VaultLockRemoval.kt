@@ -9,8 +9,25 @@ import org.fossify.commons.helpers.FAVORITES
 import org.fossify.gallery.R
 import org.fossify.gallery.extensions.config
 import org.fossify.gallery.extensions.getFolderNameFromPath
+import org.fossify.gallery.helpers.Config
 import org.fossify.gallery.helpers.RECYCLE_BIN
 import java.io.File
+
+// listed by the notice, but there is no folder to move for them
+private val VIRTUAL_FOLDERS = setOf(FAVORITES, RECYCLE_BIN)
+
+/**
+ * Forgets the old lock of the albums that are in the vault now. The rest, whether they failed to move or could not be
+ * reached, are kept to be told about again. Once none are left, everything stored for the lock is erased.
+ */
+internal fun Config.removeMovedFolderLocks(summary: VaultMoveSummary) {
+    val (moved, others) = getLegacyLockedFolders().partition(summary::hasMoved)
+    if (others.all { it in VIRTUAL_FOLDERS }) {
+        removeLegacyFolderLocks()
+    } else {
+        removeLegacyFolderLocks(moved)
+    }
+}
 
 /**
  * The old album lock is gone. Tells which albums had it, offering to move them into the vault, until the user
@@ -22,7 +39,6 @@ internal fun Activity.showRemovedLockNotice(
     onMoveFinished: () -> Unit = onDismiss,
     onMoveHandedOff: () -> Unit = onDismiss
 ): Boolean {
-    val virtualFolders = setOf(FAVORITES, RECYCLE_BIN)
     val locked = config.getLegacyLockedFolders()
     if (locked.isEmpty()) {
         config.removeLegacyFolderLocks()
@@ -31,10 +47,10 @@ internal fun Activity.showRemovedLockNotice(
 
     // a folder inside another one of the list goes along with it; unavailable paths stay in the notice,
     // but cannot be offered for moving until they are reachable
-    val (folders, unavailable) = locked.filterNot { it in virtualFolders }.partition { File(it).isDirectory }
+    val (folders, unavailable) = locked.filterNot { it in VIRTUAL_FOLDERS }.partition { File(it).isDirectory }
     val movable = folders.filter { folder -> folders.none { folder.startsWith("$it/") } }
     val names = locked.joinToString("\n") {
-        if (it in virtualFolders) getFolderNameFromPath(it) else humanizePath(it)
+        if (it in VIRTUAL_FOLDERS) getFolderNameFromPath(it) else humanizePath(it)
     }
 
     var message = getString(R.string.vault_lock_removed_message, names)
@@ -69,7 +85,7 @@ internal fun Activity.showRemovedLockNotice(
                     clearLegacyLocks = true,
                     onFinished = onMoveFinished,
                     onComplete = {
-                        config.removeLegacyFolderLocks()
+                        config.removeMovedFolderLocks(it)
                         onMoved()
                     }
                 )

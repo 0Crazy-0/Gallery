@@ -72,6 +72,7 @@ import org.fossify.gallery.vault.VaultSessionGuard
 import org.fossify.gallery.vault.VaultShares
 import org.fossify.gallery.vault.VaultTransferHelper
 import org.fossify.gallery.vault.VaultUnlockResult
+import org.fossify.gallery.vault.removeMovedFolderLocks
 import org.fossify.gallery.vault.retrieveOverlay
 import org.fossify.gallery.vault.vaultConflictResolver
 import org.fossify.gallery.vault.subtreesOf
@@ -727,7 +728,7 @@ class VaultActivity : SimpleActivity() {
         if (folders.isNotEmpty() || files.isNotEmpty()) {
             VaultTransferHelper.moveToVault(this, folders, files) {
                 if (clearLegacyLocks) {
-                    config.removeLegacyFolderLocks()
+                    config.removeMovedFolderLocks(it)
                 }
                 loadContents()
             }

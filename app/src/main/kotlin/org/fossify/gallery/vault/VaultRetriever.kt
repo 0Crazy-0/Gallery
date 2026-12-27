@@ -56,7 +56,7 @@ internal class VaultRetriever(private val operation: VaultOperation, private val
             when (resolver.resolve(target)) {
                 VaultConflictResolution.SKIP -> return VaultTransferResult(target.path, VaultOutcome.SKIPPED)
                 VaultConflictResolution.OVERWRITE -> overwrite = true
-                VaultConflictResolution.KEEP_BOTH -> target = freeNameFor(target)
+                VaultConflictResolution.KEEP_BOTH -> target = target.freeName()
             }
         }
 
@@ -130,14 +130,5 @@ internal class VaultRetriever(private val operation: VaultOperation, private val
         }
 
         return true
-    }
-
-    private fun freeNameFor(taken: File): File {
-        val dot = taken.name.lastIndexOf('.').takeIf { it > 0 } ?: taken.name.length
-        val base = taken.name.substring(0, dot)
-        val extension = taken.name.substring(dot)
-        return generateSequence(1) { it + 1 }
-            .map { File(taken.parentFile, "$base($it)$extension") }
-            .first { !it.exists() }
     }
 }

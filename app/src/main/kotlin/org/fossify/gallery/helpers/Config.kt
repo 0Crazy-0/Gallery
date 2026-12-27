@@ -178,6 +178,15 @@ class Config(context: Context) : BaseConfig(context) {
         prefs.edit { keys.forEach { remove(it) } }
     }
 
+    fun removeLegacyFolderLocks(folders: List<String>) {
+        prefs.edit {
+            folders.forEach {
+                remove(PROTECTED_FOLDER_HASH + it)
+                remove(PROTECTED_FOLDER_TYPE + it)
+            }
+        }
+    }
+
     fun removeAlbumCoversShowing(path: String) {
         val covers = parseAlbumCovers()
         if (covers.removeAll { it.tmb.equals(path, ignoreCase = true) }) {
