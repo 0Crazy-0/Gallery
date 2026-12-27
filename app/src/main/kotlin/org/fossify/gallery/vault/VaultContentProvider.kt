@@ -63,9 +63,18 @@ class VaultContentProvider : ContentProvider() {
             } ?: throw FileNotFoundException("Vault is locked")
         }
 
-        val storage = context.getSystemService(StorageManager::class.java)
         val callback = ChannelCallback(channel, closeOnRelease = !isShared)
-        return storage.openProxyFileDescriptor(ParcelFileDescriptor.MODE_READ_ONLY, callback, handler)
+        var descriptor: ParcelFileDescriptor? = null
+        try {
+            val storage = context.getSystemService(StorageManager::class.java)
+            descriptor = storage.openProxyFileDescriptor(ParcelFileDescriptor.MODE_READ_ONLY, callback, handler)
+            return descriptor
+        } finally {
+            // without a descriptor the system never releases the callback, so a channel we own has to be closed here
+            if (descriptor == null) {
+                callback.onRelease()
+            }
+        }
     }
 
     private fun sharedChannel(uri: Uri) = uri.pathSegments.getOrNull(1)?.let(VaultShares::channel)
