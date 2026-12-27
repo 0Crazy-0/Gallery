@@ -282,13 +282,14 @@ internal class VaultPhotoPage(
 
                 // formats that cannot be tiled keep the zoom of the view underneath
                 override fun onImageLoadError(e: Exception) {
+                    isZoomViewAdded = false
                     binding.gesturesView.controller.settings.isZoomEnabled = true
                     background = Color.TRANSPARENT.toDrawable()
                     beGone()
                 }
 
                 override fun onImageRotation(degrees: Int) {
-                    val fullRotation = (rotation + degrees) % 360
+                    val fullRotation = ((rotation + rotationDegrees + degrees) % 360 + 360) % 360
                     val isSideways = fullRotation == 90 || fullRotation == 270
                     doubleTapZoomScale = getDoubleTapZoomScale(
                         width = if (isSideways) sHeight else sWidth,

@@ -69,22 +69,33 @@ class VaultEditActivity : EditActivity() {
         super.finish()
     }
 
-    override fun saveToVault(bitmap: Bitmap, overwrite: Boolean) {
-        val currentName = intent.data?.lastPathSegment ?: return
-        val base = currentName.substringBeforeLast('.')
-        val extension = currentName.substringAfterLast('.', "").takeIf {
-            it.lowercase() in listOf("jpg", "jpeg", "png", "webp")
-        } ?: "jpg"
-
+    override fun resolveVaultSaveAs(onConfirmed: (String) -> Unit) {
+        val (base, extension) = vaultFileNameParts() ?: return
         runOnUiThread {
-            if (overwrite) {
-                write(bitmap, "$base.$extension", overwrite = true)
-            } else {
-                VaultDialogs.showNameDialog(this, org.fossify.commons.R.string.save_as, "${base}_1.$extension") {
+            VaultDialogs.showNameDialog(this, org.fossify.commons.R.string.save_as, "${base}_1.$extension", onConfirmed)
+        }
+    }
+
+    override fun saveToVault(bitmap: Bitmap, overwrite: Boolean, saveName: String?) {
+        val (base, extension) = vaultFileNameParts() ?: return
+        runOnUiThread {
+            when {
+                overwrite -> write(bitmap, "$base.$extension", overwrite = true)
+                saveName != null -> write(bitmap, saveName, overwrite = false)
+                else -> VaultDialogs.showNameDialog(this, org.fossify.commons.R.string.save_as, "${base}_1.$extension") {
                     write(bitmap, it, overwrite = false)
                 }
             }
         }
+    }
+
+    private fun vaultFileNameParts(): Pair<String, String>? {
+        val currentName = intent.data?.lastPathSegment ?: return null
+        val base = currentName.substringBeforeLast('.')
+        val extension = currentName.substringAfterLast('.', "").takeIf {
+            it.lowercase() in listOf("jpg", "jpeg", "png", "webp")
+        } ?: "jpg"
+        return base to extension
     }
 
     private fun write(bitmap: Bitmap, name: String, overwrite: Boolean) {

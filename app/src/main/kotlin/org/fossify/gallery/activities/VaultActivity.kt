@@ -915,14 +915,15 @@ class VaultActivity : SimpleActivity() {
         // albums that the custom order does not know about stay sorted by name
         directories.sortBy { it.name.lowercase() }
         val hasCustomOrder = visibleAlbums.any { it.sortOrder >= 0 }
-        val sortedDirectories = when {
+        val orderedDirectories = when {
             hasCustomOrder -> {
                 val orderById = visibleAlbums.associate { it.id to if (it.sortOrder >= 0) it.sortOrder else Int.MAX_VALUE }
                 ArrayList(directories.sortedWith(compareBy({ orderById[it.path.removePrefix(VAULT_PATH_PREFIX)] ?: Int.MAX_VALUE }, { it.name.lowercase() })))
             }
             config.directorySorting and SORT_BY_CUSTOM != 0 -> directories
-            else -> movePinnedDirectoriesToFront(getSortedDirectories(directories), pinnedPaths)
+            else -> getSortedDirectories(directories)
         }
+        val sortedDirectories = movePinnedDirectoriesToFront(orderedDirectories, pinnedPaths)
 
         val viewType = currentViewType()
         val spanCount = if (viewType == VIEW_TYPE_LIST) 1 else config.dirColumnCnt.coerceAtLeast(1)

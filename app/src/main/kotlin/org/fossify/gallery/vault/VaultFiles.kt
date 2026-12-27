@@ -20,7 +20,7 @@ import java.util.Base64
 private const val COPY_BUFFER_SIZE_BYTES = 65_536
 
 /** Replaces [this] file in one step, so a crash leaves either the previous or the new content, never a mix. */
-internal fun File.writeAtomically(write: (DataOutputStream) -> Unit) {
+internal fun File.writeAtomically(syncDirectory: Boolean = true, write: (DataOutputStream) -> Unit) {
     val directory = parentFile ?: throw IOException("Missing parent directory")
     directory.ensureDirectory()
 
@@ -33,6 +33,9 @@ internal fun File.writeAtomically(write: (DataOutputStream) -> Unit) {
     }
 
     Files.move(temporary.toPath(), toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+    if (syncDirectory) {
+        directory.syncDirectory()
+    }
 }
 
 internal fun <T> File.readData(read: (DataInputStream) -> T): T = DataInputStream(inputStream().buffered()).use(read)

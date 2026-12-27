@@ -92,8 +92,9 @@ internal class VaultRetriever(private val operation: VaultOperation, private val
         }
 
         if (!isRestored) {
-            temporary.delete()
-            operation.catalog.save(item)
+            if (temporary.delete() || !temporary.exists()) {
+                operation.catalog.save(item)
+            }
             return VaultOutcome.COPY_FAILED
         }
 

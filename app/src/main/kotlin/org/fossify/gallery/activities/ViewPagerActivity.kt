@@ -370,9 +370,11 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
                 R.id.menu_slideshow -> initSlideshow()
                 R.id.menu_copy_to -> checkMediaManagementAndCopy(true)
                 R.id.menu_move_to -> moveFileTo()
-                R.id.menu_move_to_vault -> org.fossify.gallery.vault.VaultTransferHelper.moveFilesToVault(this, listOf(getCurrentPath())) {
-                    deleteDirectoryIfEmpty()
-                }
+                R.id.menu_move_to_vault -> org.fossify.gallery.vault.VaultTransferHelper.moveFilesToVault(
+                    activity = this,
+                    filePaths = listOf(getCurrentPath()),
+                    onComplete = ::handleVaultMoveCompleted
+                )
                 R.id.menu_open_with -> openPath(getCurrentPath(), true)
                 R.id.menu_hide -> toggleFileVisibility(true)
                 R.id.menu_unhide -> toggleFileVisibility(false)
@@ -1369,6 +1371,33 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
             }
             updateActionbarTitle()
         }
+    }
+
+    private fun handleVaultMoveCompleted(summary: org.fossify.gallery.vault.VaultMoveSummary) {
+        if (isFinishing || isDestroyed) {
+            return
+        }
+        val moved = summary.movedFiles
+        if (moved.isEmpty()) {
+            return
+        }
+
+        mIgnoredPaths.addAll(moved)
+        val remaining = mMediaFiles.filterTo(ArrayList()) { it.path !in moved }
+        if (remaining.isEmpty()) {
+            deleteDirectoryIfEmpty()
+            finish()
+            return
+        }
+
+        mRandomSlideshowStopped = false
+        mPos = mPos.coerceIn(0, remaining.lastIndex)
+        refreshUI(remaining, refetchViewPagerPosition = false)
+        val isRandomSorting = config.getFolderSorting(mDirectory) and SORT_BY_RANDOM != 0
+        if (!isRandomSorting || isExternalIntent()) {
+            refreshViewPager()
+        }
+        deleteDirectoryIfEmpty()
     }
 
     private fun refreshViewPager(refetchPosition: Boolean = false) {
