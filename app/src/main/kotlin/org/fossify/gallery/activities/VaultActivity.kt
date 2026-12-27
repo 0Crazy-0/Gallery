@@ -632,6 +632,13 @@ class VaultActivity : SimpleActivity() {
                 }
                 contents = openResult.contents
                 renderContents()
+                if (openResult.renamed.isNotEmpty() && !isFinishing && !isDestroyed) {
+                    VaultDialogs.showMessageDialog(
+                        activity = this,
+                        title = getString(R.string.vault_move_renamed_title),
+                        message = getString(R.string.vault_move_renamed_message, openResult.renamed.joinToString("\n"))
+                    )
+                }
                 if (openResult.duplicates.isNotEmpty() && !isFinishing && !isDestroyed) {
                     VaultDialogs.showMessageDialog(
                         activity = this,

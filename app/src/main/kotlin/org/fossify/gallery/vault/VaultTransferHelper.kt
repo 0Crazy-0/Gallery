@@ -2,6 +2,7 @@ package org.fossify.gallery.vault
 
 import android.app.Activity
 import android.content.Intent
+import android.widget.Toast
 import org.fossify.commons.extensions.toast
 import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.gallery.R
@@ -9,11 +10,14 @@ import org.fossify.gallery.activities.VaultActivity
 import org.fossify.gallery.dialogs.BusyOverlay
 import java.io.File
 
-/** What a move into the vault managed to take: the folders that were read in full, and the files still outside. */
-internal class VaultMoveSummary(private val readFolders: Set<String>, private val leftBehind: List<String>) {
-    /** Whether all of [path] was gone through and none of its photos or videos failed to go. */
+/**
+ * What a move into the vault managed to take: the folders that were gone through and have nothing left now, and the
+ * files still outside.
+ */
+internal class VaultMoveSummary(private val clearedFolders: Set<String>, private val leftBehind: List<String>) {
+    /** Whether all of [path] was part of the move and no photo or video of it is left outside. */
     fun hasMoved(path: String): Boolean {
-        return path in readFolders && leftBehind.none { it.startsWith("$path/") }
+        return path in clearedFolders && leftBehind.none { it.startsWith("$path/") }
     }
 }
 
@@ -138,6 +142,7 @@ internal object VaultTransferHelper {
             var completedPlans = 0
             val readFolders = HashSet<String>()
             val leftBehind = ArrayList<String>()
+            val renamed = ArrayList<String>()
             for (plan in plans) {
                 val report = if (depositMode) {
                     vault.deposit.deposit(plan)
@@ -148,11 +153,11 @@ internal object VaultTransferHelper {
                     activity.runOnUiThread {
                         busy.dismiss()
                         activity.toast(R.string.vault_locked_toast)
-                        try {
-                            if (completedPlans > 0) {
-                                onComplete(VaultMoveSummary(readFolders, leftBehind))
+                        if (completedPlans > 0) {
+                            tellRenamed(activity, renamed) {
+                                complete(activity, readFolders, leftBehind, onComplete, onFinished)
                             }
-                        } finally {
+                        } else {
                             onFinished()
                         }
                     }
@@ -162,6 +167,7 @@ internal object VaultTransferHelper {
                 failures += report.failures.size
                 completedPlans++
                 readFolders.addAll(plan.readFolders)
+                renamed.addAll(report.renamed)
                 report.results.filter { it.outcome != VaultOutcome.MOVED }.mapTo(leftBehind) { it.path }
             }
 
@@ -172,8 +178,46 @@ internal object VaultTransferHelper {
                 } else {
                     activity.toast(activity.resources.getQuantityString(R.plurals.vault_moved_count, moved, moved))
                 }
+                tellRenamed(activity, renamed) {
+                    complete(activity, readFolders, leftBehind, onComplete, onFinished)
+                }
+            }
+        }
+    }
+
+    /**
+     * Says where the files are that could not be moved and were left under another name. [then] runs once that has
+     * been read, as what follows may close the screen.
+     */
+    private fun tellRenamed(activity: Activity, renamed: List<String>, then: () -> Unit) {
+        if (renamed.isEmpty()) {
+            then()
+            return
+        }
+
+        val message = activity.getString(R.string.vault_move_renamed_message, renamed.joinToString("\n"))
+        if (activity.isFinishing || activity.isDestroyed) {
+            activity.toast(message, Toast.LENGTH_LONG)
+            then()
+        } else {
+            val title = activity.getString(R.string.vault_move_renamed_title)
+            VaultDialogs.showMessageDialog(activity, title, message, then)
+        }
+    }
+
+    /** Looks at the folders again, right before whatever depends on them having been emptied. */
+    private fun complete(
+        activity: Activity,
+        readFolders: Set<String>,
+        leftBehind: List<String>,
+        onComplete: (VaultMoveSummary) -> Unit,
+        onFinished: () -> Unit
+    ) {
+        ensureBackgroundThread {
+            val cleared = Vault.getInstance(activity).planner.cleared(readFolders)
+            activity.runOnUiThread {
                 try {
-                    onComplete(VaultMoveSummary(readFolders, leftBehind))
+                    onComplete(VaultMoveSummary(cleared, leftBehind))
                 } finally {
                     onFinished()
                 }

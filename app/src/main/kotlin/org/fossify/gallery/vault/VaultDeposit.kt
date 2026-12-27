@@ -156,12 +156,13 @@ internal class VaultDeposit(
         }
 
         val foldersByPath = plan.folders.associateBy { it.path }
+        val renamed = ArrayList<String>()
         val report = transferEach(plan.files, listener) { planned ->
-            VaultTransferResult(planned.file.path, depositFile(planned, foldersByPath, publicKey))
+            VaultTransferResult(planned.file.path, depositFile(planned, foldersByPath, publicKey, renamed))
         }
 
         platform.onImportFinished()
-        return report
+        return VaultTransferReport(report.results, renamed)
     }
 
     /**
@@ -350,8 +351,9 @@ internal class VaultDeposit(
 
             // asked only once, so that an original which shows up meanwhile is never deleted without the check below
             val sourceExisted = original.exists()
-            // the deletion has to be sure to stay before the entry, which would repeat it, is dropped
-            if (!sourceExisted && platform.canModifyStorage() && !original.trySyncParent()) {
+            // the entry, which would repeat a deletion, only goes if that one is sure to stay,
+            // and if the original is not just out of sight for lack of access
+            if (!sourceExisted && !(platform.canModifyStorage() && original.trySyncParent())) {
                 return null
             }
             if (sourceExisted) {
@@ -373,14 +375,15 @@ internal class VaultDeposit(
             if (sourceExisted) {
                 when (val retirement = original.retire(depositId, meta.sha256, meta.size, platform)) {
                     Retirement.Retired -> {
-                        platform.onRemoved(original.path)
+                        // a name it was given is only looked at again, as removing by path could take a later file
                         if (original != source) {
-                            platform.onRemoved(source.path)
+                            platform.onRestored(original.path)
                         }
+                        platform.onRemoved(source.path)
                     }
 
                     is Retirement.Changed -> duplicatePaths.add(retirement.path)
-                    Retirement.NotDeleted, Retirement.Stranded -> return null
+                    is Retirement.NotDeleted, Retirement.Stranded -> return null
                     Retirement.Gone -> Unit
                 }
             }
@@ -434,7 +437,8 @@ internal class VaultDeposit(
     private fun depositFile(
         planned: VaultPlannedFile,
         foldersByPath: Map<String, File>,
-        publicKey: PublicKey
+        publicKey: PublicKey,
+        renamed: MutableList<String>
     ): VaultOutcome {
         val source = planned.file
         if (!source.isFile) {
@@ -448,7 +452,7 @@ internal class VaultDeposit(
         val depositId = UUID.randomUUID().toString()
         beingWritten.add(depositId)
         return try {
-            writeDeposit(depositId, planned, foldersByPath, publicKey)
+            writeDeposit(depositId, planned, foldersByPath, publicKey, renamed)
         } finally {
             // only now can the ingester take over whatever is left of it
             beingWritten.remove(depositId)
@@ -459,7 +463,8 @@ internal class VaultDeposit(
         depositId: String,
         planned: VaultPlannedFile,
         foldersByPath: Map<String, File>,
-        publicKey: PublicKey
+        publicKey: PublicKey,
+        renamed: MutableList<String>
     ): VaultOutcome {
         val source = planned.file
         val itemKey = VaultCrypto.randomBytes(VAULT_KEY_SIZE_BYTES)
@@ -532,11 +537,17 @@ internal class VaultDeposit(
 
                 when (retirement) {
                     is Retirement.Changed -> {
+                        if (retirement.path != source.path) {
+                            renamed.add(retirement.path)
+                        }
                         cleanupDeposit(depositId, vaultBlobs, metaFile, keyFile)
                         return VaultOutcome.SOURCE_CHANGED
                     }
 
-                    Retirement.NotDeleted -> {
+                    is Retirement.NotDeleted -> {
+                        if (retirement.path != source.path) {
+                            renamed.add(retirement.path)
+                        }
                         cleanupDeposit(depositId, vaultBlobs, metaFile, keyFile)
                         return VaultOutcome.DELETE_FAILED
                     }

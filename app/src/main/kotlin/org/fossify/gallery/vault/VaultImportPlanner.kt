@@ -45,6 +45,31 @@ internal class VaultImportPlanner(private val platform: VaultPlatform) {
         return VaultImportPlan(emptyList(), media, distinct.size - media.size)
     }
 
+    /**
+     * Looks at [folders] again, as files can arrive while a move goes on. Returns those of them that certainly have no
+     * photo or video left under them, neither in sight nor hidden by a move. Links are not followed.
+     */
+    fun cleared(folders: Set<String>): Set<String> {
+        if (!platform.canModifyStorage()) {
+            return emptySet()
+        }
+
+        val known = HashMap<String, Boolean>()
+        return folders.filterTo(HashSet()) { isClear(File(it), known) }
+    }
+
+    private fun isClear(folder: File, known: MutableMap<String, Boolean>): Boolean {
+        return known.getOrPut(folder.path) {
+            !folder.exists() || folder.listFiles()?.all { child ->
+                when {
+                    Files.isSymbolicLink(child.toPath()) -> true
+                    child.isDirectory -> isClear(child, known)
+                    else -> !isRetiringName(child.name) && platform.mediaType(child) == null
+                }
+            } == true
+        }
+    }
+
     private fun isSupported(file: File): Boolean {
         return file.absolutePath.startsWith(platform.storageRoot.absolutePath + File.separator)
     }

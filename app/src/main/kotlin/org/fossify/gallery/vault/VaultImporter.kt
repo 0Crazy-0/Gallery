@@ -6,6 +6,8 @@ import java.util.UUID
 
 /** Moves files into the vault. An original is only deleted once its copy has been decrypted and compared. */
 internal class VaultImporter(private val operation: VaultOperation, private val vaultDirectory: File) {
+    // where the files that stayed outside under another name are now
+    private val renamed = ArrayList<String>()
 
     fun import(plan: VaultImportPlan, listener: VaultTransferListener): VaultTransferReport {
         if (!operation.platform.canModifyStorage()) {
@@ -27,7 +29,7 @@ internal class VaultImporter(private val operation: VaultOperation, private val 
 
         operation.catalog.pruneEmptyAlbums()
         operation.platform.onImportFinished()
-        return report
+        return VaultTransferReport(report.results, renamed)
     }
 
     /** Returns the album of each folder, reusing the one there is if the folder was moved before. */
@@ -151,11 +153,13 @@ internal class VaultImporter(private val operation: VaultOperation, private val 
 
             when (retirement) {
                 is Retirement.Changed -> {
+                    noteRenamed(retirement.path, source)
                     operation.discard(item)
                     return VaultOutcome.SOURCE_CHANGED
                 }
 
-                Retirement.NotDeleted -> {
+                is Retirement.NotDeleted -> {
+                    noteRenamed(retirement.path, source)
                     operation.discard(item)
                     return VaultOutcome.DELETE_FAILED
                 }
@@ -169,5 +173,11 @@ internal class VaultImporter(private val operation: VaultOperation, private val 
         operation.checkpoint(VaultStep.ORIGINAL_DELETED)
         operation.completeImport(item, albums)
         return VaultOutcome.MOVED
+    }
+
+    private fun noteRenamed(path: String, source: File) {
+        if (path != source.path) {
+            renamed.add(path)
+        }
     }
 }

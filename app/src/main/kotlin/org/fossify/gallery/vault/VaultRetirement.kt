@@ -19,8 +19,8 @@ internal sealed interface Retirement {
     /** It holds something else, so it was kept, at [path]. */
     data class Changed(val path: String) : Retirement
 
-    /** It could not be deleted, so it was kept. */
-    data object NotDeleted : Retirement
+    /** It could not be deleted, so it was kept, at [path]. */
+    data class NotDeleted(val path: String) : Retirement
 
     /**
      * It is not settled: what was kept could not be given a name again, or the outcome is not sure to survive a power
@@ -31,6 +31,9 @@ internal sealed interface Retirement {
 
 // hidden and without a media extension, so that no app shows it or writes to it
 private fun File.retiringFile(id: String) = File(parentFile, ".vault-$id.retire")
+
+/** Whether [name] is that of an original that a move has hidden. */
+internal fun isRetiringName(name: String) = name.startsWith(".vault-") && name.endsWith(".retire")
 
 /**
  * The name that [this] gets if it has to show up again after having been hidden. It is never the name it had, or any
@@ -65,7 +68,7 @@ internal fun File.retire(id: String, sha256: String, size: Long, platform: Vault
 
     val retiring = retiringFile(id)
     if (retiring.exists() || !renameTo(retiring)) {
-        return if (exists()) Retirement.NotDeleted else Retirement.Gone
+        return if (exists()) Retirement.NotDeleted(path) else Retirement.Gone
     }
 
     // something that had it open before the rename can still write into it, which shows in its date
@@ -85,19 +88,25 @@ internal fun File.retire(id: String, sha256: String, size: Long, platform: Vault
     }
 
     val kept = retiring.restoreAs(restoredFile(id), platform) ?: return Retirement.Stranded
-    return if (isSame) Retirement.NotDeleted else Retirement.Changed(kept.path)
+    return if (isSame) Retirement.NotDeleted(kept.path) else Retirement.Changed(kept.path)
 }
 
 /**
  * Returns where the original that was at [this] is to be looked for. That is [this], unless [retire] was interrupted
  * or could not delete it, in which case it gets, or already has, the name of [restoredFile]. Returns null if it is
- * still hidden or not sure to stay where it is, in which case nothing can be concluded from what is at [this].
+ * still hidden, not sure to stay where it is, or storage cannot be accessed, in which case nothing can be concluded
+ * from what is at [this].
  */
 internal fun File.reclaim(id: String, platform: VaultPlatform): File? {
+    // without access, a hidden original looks just like one that was deleted
+    if (!platform.canModifyStorage()) {
+        return null
+    }
+
     val retiring = retiringFile(id)
     val restored = restoredFile(id)
     if (retiring.isFile) {
-        return if (platform.canModifyStorage()) retiring.restoreAs(restored, platform) else null
+        return retiring.restoreAs(restored, platform)
     }
 
     return when {

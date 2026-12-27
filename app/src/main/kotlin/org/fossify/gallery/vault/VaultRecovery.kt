@@ -4,7 +4,9 @@ import java.io.File
 
 internal data class VaultRecoveryResult(
     val duplicates: List<String>,
-    val contents: VaultContents
+    val contents: VaultContents,
+    /** Files that are outside of the vault only, and no longer under the name they had. */
+    val renamed: List<String> = emptyList()
 )
 
 /**
@@ -12,6 +14,7 @@ internal data class VaultRecoveryResult(
  * itself be interrupted and run again.
  */
 internal class VaultRecovery(private val operation: VaultOperation) {
+    private val renamed = ArrayList<String>()
 
     /** Returns the paths of the files that are in the vault but also still outside of it. */
     fun recover(): List<String> = recoverWithContents().duplicates
@@ -48,7 +51,7 @@ internal class VaultRecovery(private val operation: VaultOperation) {
         } else {
             VaultContents(albums, items)
         }
-        return VaultRecoveryResult(duplicated, contents)
+        return VaultRecoveryResult(duplicated, contents, renamed)
     }
 
     private fun hasEmptyAlbums(albums: List<VaultAlbum>, items: List<VaultItem>): Boolean {
@@ -145,17 +148,26 @@ internal class VaultRecovery(private val operation: VaultOperation) {
         val source = File(item.sourcePath)
         val original = source.reclaim(item.id, operation.platform) ?: return
         // whatever took its place is left alone, but it is one more copy outside if it holds the same
-        if (original != source && source.length() == item.size && source.holds(item.sha256)) {
-            duplicated.add(source.path)
-        }
-
+        val isCopied = original != source && source.length() == item.size && source.holds(item.sha256)
         val isSound = operation.blobs.matches(operation.blobs.blob(item.id), item.id, item.sha256)
         when {
             // the deletion has to be sure to stay before what would repeat it is dropped
             !original.exists() -> if (isSound && original.trySyncParent()) operation.completeImport(item, albums)
             // the copy can only go if the original still holds what was copied, even while it cannot be read
-            !isSound -> if (original.holds(item.sha256)) operation.discard(item)
+            !isSound -> if (original.holds(item.sha256)) {
+                operation.discard(item)
+                if (original != source) {
+                    renamed.add(original.path)
+                }
+                // nothing outside can be a duplicate of what is no longer in the vault
+                return
+            }
+
             else -> retireImported(item, original, albums)?.let(duplicated::add)
+        }
+
+        if (isCopied) {
+            duplicated.add(source.path)
         }
     }
 
@@ -169,14 +181,14 @@ internal class VaultRecovery(private val operation: VaultOperation) {
             }
 
             Retirement.Retired, Retirement.Gone -> {
-                // completing the import only forgets the path it had at first
+                // a new name is only looked at again, as removing by path could take a file put there meanwhile
                 if (original.path != item.sourcePath) {
-                    operation.platform.onRemoved(original.path)
+                    operation.platform.onRestored(original.path)
                 }
                 operation.completeImport(item, albums)
             }
             // left as verified, for the next time
-            Retirement.NotDeleted, Retirement.Stranded -> Unit
+            is Retirement.NotDeleted, Retirement.Stranded -> Unit
         }
 
         return null
