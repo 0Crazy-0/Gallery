@@ -204,6 +204,8 @@ class MediaAdapter(
             menu.findItem(R.id.cab_edit)?.isVisible = isOneItemSelected && firstItem != null && firstItem.type != TYPE_SVGS && firstItem.type != TYPE_VIDEOS
             menu.findItem(R.id.cab_open_with)?.isVisible = isOneItemSelected
             menu.findItem(R.id.cab_set_as)?.isVisible = isOneItemSelected && firstItem != null && firstItem.type != TYPE_VIDEOS
+            menu.findItem(R.id.cab_pin)?.isVisible = false
+            menu.findItem(R.id.cab_unpin)?.isVisible = false
             menu.findItem(R.id.cab_move_to_top)?.isVisible = false
             menu.findItem(R.id.cab_move_to_bottom)?.isVisible = false
             menu.findItem(R.id.cab_change_order)?.isVisible = false
