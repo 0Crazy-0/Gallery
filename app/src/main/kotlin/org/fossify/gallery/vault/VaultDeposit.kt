@@ -320,6 +320,12 @@ internal class VaultDeposit(
                 return null
             }
 
+            // the publication may have failed at the rename or at its sync, and all that follows, which deletes the
+            // original or the entry, relies on the blob staying in place; the entry stays to try again if it cannot
+            if (!operation.blobs.trySyncBlobDirectory()) {
+                return null
+            }
+
             // If a previous unlock crashed after saving the catalog row but before removing .meta/.key,
             // clean up the stale deposit files without overwriting later edits or renames.
             val existing = existingItemsById[depositId]

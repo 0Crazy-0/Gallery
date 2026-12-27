@@ -107,6 +107,9 @@ internal class VaultBlobs(directory: File, private val masterKey: ByteArray) {
     /**
      * Moves into place a verified copy that [publish] left behind, without asking for it to be synced. Returns
      * whether the blob is there. Only for ids that are recorded as verified.
+     *
+     * Callers MUST get true from [trySyncBlobDirectory] before recording the item as stored, or deleting anything
+     * that could be needed to finish the publication.
      */
     fun publishLeftBehind(id: String): Boolean {
         if (!blob(id).isFile && temporaryBlob(id).isFile) {
@@ -114,6 +117,12 @@ internal class VaultBlobs(directory: File, private val masterKey: ByteArray) {
         }
         return blob(id).isFile
     }
+
+    /**
+     * Makes the blobs moved into place stay there after a power loss, including those whose publication failed
+     * halfway. Returns false if that could not be done.
+     */
+    fun trySyncBlobDirectory(): Boolean = blobDirectory.trySyncDirectory()
 
     fun writeThumbnail(id: String, content: ByteArray) {
         seal(id, thumbnail(id), "$id/thumb") { it.write(content) }

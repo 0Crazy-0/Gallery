@@ -78,7 +78,11 @@ internal class VaultRecovery(private val operation: VaultOperation) {
         }
 
         val source = File(item.sourcePath)
-        operation.blobs.publishLeftBehind(item.id)
+        // left as it is, for the next time, if the blob is there but not sure to stay there
+        if (operation.blobs.publishLeftBehind(item.id) && !operation.blobs.trySyncBlobDirectory()) {
+            return null
+        }
+
         val isSound = operation.blobs.matches(operation.blobs.blob(item.id), item.id, item.sha256)
         when {
             !source.exists() -> if (isSound) operation.completeImport(item, albums)
