@@ -379,13 +379,15 @@ internal class VaultDeposit(
                         if (original != source) {
                             platform.onRestored(original.path)
                         }
-                        platform.onRemoved(source.path)
+                        if (!source.exists()) {
+                            platform.onRemoved(source.path)
+                        }
                     }
 
                     is Retirement.Changed -> duplicatePaths.add(retirement.path)
                     is Retirement.NotDeleted, Retirement.Stranded -> return null
                 }
-            } else {
+            } else if (!source.exists()) {
                 platform.onRemoved(source.path)
             }
 

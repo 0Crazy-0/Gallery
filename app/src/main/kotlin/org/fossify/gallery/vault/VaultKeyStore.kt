@@ -62,18 +62,45 @@ internal class VaultKeyStore(directory: File) {
         }
     }
 
+    enum class KeySaveStatus {
+        /** Replacement is in place and the parent directory sync succeeded (or is unsupported). */
+        DURABLE,
+
+        /** Replacement is visible on disk, but the parent directory sync failed. */
+        VISIBLE_NOT_SYNCED
+    }
+
     fun save(keys: VaultKeys) {
         file.writeAtomically { output ->
-            output.writeInt(KEY_FILE_VERSION)
-            output.writeUTF(keys.id)
-            output.writeField(keys.pin.salt)
-            output.writeInt(keys.pin.iterations)
-            output.writeBox(keys.pin.box)
-            output.writeField(keys.recovery.salt)
-            output.writeBox(keys.recovery.box)
-            output.writeBoolean(keys.biometric != null)
-            keys.biometric?.let { output.writeBox(it) }
+            writeKeys(output, keys)
         }
+    }
+
+    /** Saves [keys] atomically and reports whether the parent directory sync succeeded. */
+    fun saveWithDurability(keys: VaultKeys): KeySaveStatus {
+        file.writeAtomically(syncDirectory = false) { output ->
+            writeKeys(output, keys)
+        }
+        return if (file.parentFile?.trySyncDirectory() == true) {
+            KeySaveStatus.DURABLE
+        } else {
+            KeySaveStatus.VISIBLE_NOT_SYNCED
+        }
+    }
+
+    /** Whether [expectedId] is the currently visible key record on disk. */
+    fun isVisible(expectedId: String): Boolean = loadOrNull()?.id == expectedId
+
+    private fun writeKeys(output: DataOutputStream, keys: VaultKeys) {
+        output.writeInt(KEY_FILE_VERSION)
+        output.writeUTF(keys.id)
+        output.writeField(keys.pin.salt)
+        output.writeInt(keys.pin.iterations)
+        output.writeBox(keys.pin.box)
+        output.writeField(keys.recovery.salt)
+        output.writeBox(keys.recovery.box)
+        output.writeBoolean(keys.biometric != null)
+        keys.biometric?.let { output.writeBox(it) }
     }
 
     private fun DataInputStream.readField(): ByteArray {

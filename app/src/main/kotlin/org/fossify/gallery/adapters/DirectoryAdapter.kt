@@ -470,22 +470,36 @@ class DirectoryAdapter(
     }
 
     private fun moveSelectedItemsToTop() {
+        val pinnedCount = if (isVaultMode) dirs.count { it.path in vaultPinnedPaths } else 0
         selectedKeys.toMutableList().reversed().forEach { key ->
             val position = dirs.indexOfFirst { it.path.hashCode() == key }
+            if (position == -1) {
+                return@forEach
+            }
             val tempItem = dirs[position]
+            val targetIndex = if (isVaultMode && tempItem.path !in vaultPinnedPaths) pinnedCount else 0
             dirs.removeAt(position)
-            dirs.add(0, tempItem)
+            dirs.add(targetIndex, tempItem)
         }
 
         notifyDataSetChanged()
     }
 
     private fun moveSelectedItemsToBottom() {
+        val pinnedCount = if (isVaultMode) dirs.count { it.path in vaultPinnedPaths } else dirs.size
         selectedKeys.forEach { key ->
             val position = dirs.indexOfFirst { it.path.hashCode() == key }
+            if (position == -1) {
+                return@forEach
+            }
             val tempItem = dirs[position]
+            val targetIndex = if (isVaultMode && tempItem.path in vaultPinnedPaths) {
+                (pinnedCount - 1).coerceAtLeast(0)
+            } else {
+                dirs.lastIndex
+            }
             dirs.removeAt(position)
-            dirs.add(dirs.size, tempItem)
+            dirs.add(targetIndex, tempItem)
         }
 
         notifyDataSetChanged()
@@ -1426,6 +1440,9 @@ class DirectoryAdapter(
 
     override fun onRowMoved(fromPosition: Int, toPosition: Int) {
         if (fromPosition !in dirs.indices || toPosition !in dirs.indices) {
+            return
+        }
+        if (isVaultMode && (dirs[fromPosition].path in vaultPinnedPaths) != (dirs[toPosition].path in vaultPinnedPaths)) {
             return
         }
 

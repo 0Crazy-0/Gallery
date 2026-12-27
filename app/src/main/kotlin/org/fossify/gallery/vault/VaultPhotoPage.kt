@@ -273,7 +273,7 @@ internal class VaultPhotoPage(
                 override fun onReady() {
                     val color = if (config.blackBackground) Color.BLACK else activity.getProperBackgroundColor()
                     background = color.toDrawable()
-                    val isSideways = rotation == 90 || rotation == 270
+                    val isSideways = isSideways(rotation + rotationDegrees)
                     doubleTapZoomScale = getDoubleTapZoomScale(
                         width = if (isSideways) sHeight else sWidth,
                         height = if (isSideways) sWidth else sHeight
@@ -289,8 +289,7 @@ internal class VaultPhotoPage(
                 }
 
                 override fun onImageRotation(degrees: Int) {
-                    val fullRotation = ((rotation + rotationDegrees + degrees) % 360 + 360) % 360
-                    val isSideways = fullRotation == 90 || fullRotation == 270
+                    val isSideways = isSideways(rotation + rotationDegrees + degrees)
                     doubleTapZoomScale = getDoubleTapZoomScale(
                         width = if (isSideways) sHeight else sWidth,
                         height = if (isSideways) sWidth else sHeight
@@ -302,6 +301,11 @@ internal class VaultPhotoPage(
                 override fun onUpEvent() = Unit
             }
         }
+    }
+
+    private fun isSideways(totalDegrees: Int): Boolean {
+        val normalized = ((totalDegrees % 360) + 360) % 360
+        return normalized == 90 || normalized == 270
     }
 
     private fun hideZoomView() {

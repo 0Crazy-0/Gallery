@@ -1,5 +1,6 @@
 package org.fossify.gallery.vault
 
+import java.io.IOException
 import java.security.GeneralSecurityException
 import java.security.ProviderException
 import javax.crypto.Cipher
@@ -40,8 +41,18 @@ internal class PendingVaultKeys(
     fun commit(generation: Long): Boolean {
         check(!isFinished)
         check(replaced != null || !environment.store.exists()) { "There is a vault already" }
-        environment.store.save(keys)
-        replaced?.let { delete(it) }
+        val saveStatus = try {
+            environment.store.saveWithDurability(keys)
+        } catch (error: IOException) {
+            if (!environment.store.isVisible(keys.id)) {
+                throw error
+            }
+            VaultKeyStore.KeySaveStatus.VISIBLE_NOT_SYNCED
+        }
+        // Only delete obsolete hardware keys once the replacement rename is confirmed durable.
+        if (saveStatus == VaultKeyStore.KeySaveStatus.DURABLE) {
+            replaced?.let { delete(it) }
+        }
         val isOpen = environment.session.open(masterKey, generation)
         environment.limiter.reset()
         finish()

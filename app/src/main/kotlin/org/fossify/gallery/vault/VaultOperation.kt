@@ -54,6 +54,7 @@ internal class VaultOperation(
 
     /** Drops the copy in the vault of a file that was never taken away from where it was. */
     fun discard(item: VaultItem) {
+        catalog.save(item.copy(state = VaultItemState.REMOVING))
         if (blobs.delete(item.id)) {
             catalog.removeItem(item.id)
         }
