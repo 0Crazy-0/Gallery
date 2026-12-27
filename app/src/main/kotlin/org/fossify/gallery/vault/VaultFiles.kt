@@ -79,6 +79,12 @@ internal fun File.trySyncDirectory(): Boolean {
     }
 }
 
+/** Syncs the closest directory above [this] that is still there, as one that is gone has nothing left to sync. */
+internal fun File.trySyncParent(): Boolean {
+    val closest = generateSequence(parentFile) { it.parentFile }.firstOrNull { it.isDirectory }
+    return closest?.trySyncDirectory() == true
+}
+
 /** Reads everything, copying it into [output] if given, and returns the SHA-256 of what was read. */
 internal fun InputStream.copyHashing(output: OutputStream? = null): String {
     val digest = MessageDigest.getInstance("SHA-256")

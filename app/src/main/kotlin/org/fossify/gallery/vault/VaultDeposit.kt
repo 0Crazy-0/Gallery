@@ -268,14 +268,14 @@ internal class VaultDeposit(
 
                 operation.catalog.save(item)
                 existingItemsById[item.id] = item
-                if (entry.duplicatePath.isEmpty()) {
+                if (entry.duplicatePaths.isEmpty()) {
                     if (entry.sourceExisted) {
                         removeEmptyFolders(item.albumId, albumsById)
                     } else {
                         removeEmptyDirectoriesFast(item.albumId, albumsById)
                     }
                 } else {
-                    duplicates.add(entry.duplicatePath)
+                    duplicates.addAll(entry.duplicatePaths)
                 }
                 entry.metaFile.delete()
                 entry.keyFile.delete()
@@ -296,7 +296,7 @@ internal class VaultDeposit(
         val metaFile: File,
         val keyFile: File,
         val sourceExisted: Boolean,
-        val duplicatePath: String
+        val duplicatePaths: List<String>
     )
 
     private fun stageOne(
@@ -344,14 +344,16 @@ internal class VaultDeposit(
                 return null
             }
 
+            // an interrupted move may have left the original under another name, which is then the one to judge
             val source = File(meta.sourcePath)
-            // an interrupted move may have left the original under another name
-            if (!source.reclaim(depositId, platform)) {
-                return null
-            }
+            val original = source.reclaim(depositId, platform) ?: return null
 
             // asked only once, so that an original which shows up meanwhile is never deleted without the check below
-            val sourceExisted = source.exists()
+            val sourceExisted = original.exists()
+            // the deletion has to be sure to stay before the entry, which would repeat it, is dropped
+            if (!sourceExisted && platform.canModifyStorage() && !original.trySyncParent()) {
+                return null
+            }
             if (sourceExisted) {
                 if (!platform.canModifyStorage()) {
                     return null
@@ -363,15 +365,21 @@ internal class VaultDeposit(
                 }
             }
 
-            var duplicatePath = ""
+            val duplicatePaths = ArrayList<String>()
+            // whatever took its place is left alone, but it is one more copy outside if it holds the same
+            if (original != source && source.length() == meta.size && source.holds(meta.sha256)) {
+                duplicatePaths.add(source.path)
+            }
             if (sourceExisted) {
-                when (val retirement = source.retire(depositId, meta.sha256, meta.size, platform)) {
+                when (val retirement = original.retire(depositId, meta.sha256, meta.size, platform)) {
                     Retirement.Retired -> {
-                        source.parentFile?.trySyncDirectory()
-                        platform.onRemoved(source.path)
+                        platform.onRemoved(original.path)
+                        if (original != source) {
+                            platform.onRemoved(source.path)
+                        }
                     }
 
-                    is Retirement.Changed -> duplicatePath = retirement.path
+                    is Retirement.Changed -> duplicatePaths.add(retirement.path)
                     Retirement.NotDeleted, Retirement.Stranded -> return null
                     Retirement.Gone -> Unit
                 }
@@ -386,7 +394,7 @@ internal class VaultDeposit(
                 metaFile = metaFile,
                 keyFile = keyFile,
                 sourceExisted = sourceExisted,
-                duplicatePath = duplicatePath
+                duplicatePaths = duplicatePaths
             )
         } finally {
             itemKey.fill(0)

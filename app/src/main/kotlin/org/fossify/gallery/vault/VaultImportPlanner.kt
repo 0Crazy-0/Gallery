@@ -7,9 +7,15 @@ internal class VaultPlannedFile(val file: File, val type: Int, val albumPath: St
 
 /**
  * Exactly what is going to be moved, to be confirmed by the user. Files that show up afterwards are not part of it.
- * [folders] become albums, and every folder comes before the ones inside it.
+ * [folders] become albums, and every folder comes before the ones inside it. [readFolders] are the paths of those gone
+ * through that could be listed, along with all under them, whether they hold media or not. Links are not followed.
  */
-internal class VaultImportPlan(val folders: List<File>, val files: List<VaultPlannedFile>, val skippedFiles: Int) {
+internal class VaultImportPlan(
+    val folders: List<File>,
+    val files: List<VaultPlannedFile>,
+    val skippedFiles: Int,
+    val readFolders: Set<String> = emptySet()
+) {
     val subfolderCount get() = (folders.size - 1).coerceAtLeast(0)
 }
 
@@ -23,7 +29,7 @@ internal class VaultImportPlanner(private val platform: VaultPlatform) {
 
         val scan = Scan()
         scan.visit(folder.absoluteFile)
-        return VaultImportPlan(scan.folders, scan.files, scan.skippedFiles)
+        return VaultImportPlan(scan.folders, scan.files, scan.skippedFiles, scan.readFolders)
     }
 
     /** Takes loose photos and videos. Null if any of them is not on the primary storage. */
@@ -47,12 +53,19 @@ internal class VaultImportPlanner(private val platform: VaultPlatform) {
         val folders = ArrayList<File>()
         val files = ArrayList<VaultPlannedFile>()
         var skippedFiles = 0
+        val readFolders = HashSet<String>()
+        private var unreadCount = 0
 
         /** Returns whether there is any photo or video in [folder] or further down. */
         fun visit(folder: File): Boolean {
             val position = folders.size
+            val unreadBefore = unreadCount
             var holdsMedia = false
-            folder.listFiles().orEmpty().sortedBy { it.name }.forEach { child ->
+            val children = folder.listFiles()
+            if (children == null) {
+                unreadCount++
+            }
+            children.orEmpty().sortedBy { it.name }.forEach { child ->
                 val isLink = Files.isSymbolicLink(child.toPath())
                 if (!isLink && child.isDirectory) {
                     holdsMedia = visit(child) || holdsMedia
@@ -70,6 +83,9 @@ internal class VaultImportPlanner(private val platform: VaultPlatform) {
 
             if (holdsMedia) {
                 folders.add(position, folder)
+            }
+            if (unreadCount == unreadBefore) {
+                readFolders.add(folder.path)
             }
 
             return holdsMedia

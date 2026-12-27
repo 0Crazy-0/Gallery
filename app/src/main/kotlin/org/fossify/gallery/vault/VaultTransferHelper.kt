@@ -9,11 +9,11 @@ import org.fossify.gallery.activities.VaultActivity
 import org.fossify.gallery.dialogs.BusyOverlay
 import java.io.File
 
-/** What a move into the vault managed to take: the [folders] that were gone through, and the files still outside. */
-internal class VaultMoveSummary(private val folders: List<String>, private val leftBehind: List<String>) {
-    /** Whether [path] was part of the move and none of its photos or videos failed to go. */
+/** What a move into the vault managed to take: the folders that were read in full, and the files still outside. */
+internal class VaultMoveSummary(private val readFolders: Set<String>, private val leftBehind: List<String>) {
+    /** Whether all of [path] was gone through and none of its photos or videos failed to go. */
     fun hasMoved(path: String): Boolean {
-        return folders.any { path == it || path.startsWith("$it/") } && leftBehind.none { it.startsWith("$path/") }
+        return path in readFolders && leftBehind.none { it.startsWith("$path/") }
     }
 }
 
@@ -60,12 +60,9 @@ internal object VaultTransferHelper {
         }
 
         ensureBackgroundThread {
-            val plannedFolders = folderPaths.mapNotNull { path ->
-                vault.planner.planAlbum(File(path))?.let { File(path).absolutePath to it }
-            }
-            val folderPlans = plannedFolders.map { it.second }
+            val folderPlans = folderPaths.mapNotNull { vault.planner.planAlbum(File(it)) }
             val filePlan = if (filePaths.isNotEmpty()) vault.planner.planFiles(filePaths.map(::File)) else null
-            val plans = plannedFolders + listOfNotNull(filePlan?.let { null to it })
+            val plans = folderPlans + listOfNotNull(filePlan)
             val hadUnsupported = folderPlans.size < folderPaths.size || (filePaths.isNotEmpty() && filePlan == null)
             activity.runOnUiThread {
                 if (plans.isEmpty()) {
@@ -73,9 +70,9 @@ internal object VaultTransferHelper {
                     onFinished()
                     return@runOnUiThread
                 }
-                val totalFiles = plans.sumOf { it.second.files.size }
+                val totalFiles = plans.sumOf { it.files.size }
                 val totalSubfolders = folderPlans.sumOf { it.subfolderCount }
-                val totalSkipped = plans.sumOf { it.second.skippedFiles }
+                val totalSkipped = plans.sumOf { it.skippedFiles }
                 if (totalFiles == 0) {
                     activity.toast(if (hadUnsupported) R.string.vault_unsupported_location else R.string.vault_nothing_to_move)
                     onFinished()
@@ -127,7 +124,7 @@ internal object VaultTransferHelper {
 
     private fun runImports(
         activity: Activity,
-        plans: List<Pair<String?, VaultImportPlan>>,
+        plans: List<VaultImportPlan>,
         depositMode: Boolean,
         onComplete: (VaultMoveSummary) -> Unit,
         onFinished: () -> Unit
@@ -139,9 +136,9 @@ internal object VaultTransferHelper {
             var moved = 0
             var failures = 0
             var completedPlans = 0
-            val folders = ArrayList<String>()
+            val readFolders = HashSet<String>()
             val leftBehind = ArrayList<String>()
-            for ((folder, plan) in plans) {
+            for (plan in plans) {
                 val report = if (depositMode) {
                     vault.deposit.deposit(plan)
                 } else {
@@ -153,7 +150,7 @@ internal object VaultTransferHelper {
                         activity.toast(R.string.vault_locked_toast)
                         try {
                             if (completedPlans > 0) {
-                                onComplete(VaultMoveSummary(folders, leftBehind))
+                                onComplete(VaultMoveSummary(readFolders, leftBehind))
                             }
                         } finally {
                             onFinished()
@@ -164,7 +161,7 @@ internal object VaultTransferHelper {
                 moved += report.moved
                 failures += report.failures.size
                 completedPlans++
-                folder?.let(folders::add)
+                readFolders.addAll(plan.readFolders)
                 report.results.filter { it.outcome != VaultOutcome.MOVED }.mapTo(leftBehind) { it.path }
             }
 
@@ -176,7 +173,7 @@ internal object VaultTransferHelper {
                     activity.toast(activity.resources.getQuantityString(R.plurals.vault_moved_count, moved, moved))
                 }
                 try {
-                    onComplete(VaultMoveSummary(folders, leftBehind))
+                    onComplete(VaultMoveSummary(readFolders, leftBehind))
                 } finally {
                     onFinished()
                 }
