@@ -126,7 +126,12 @@ internal class VaultImporter(private val operation: VaultOperation, private val 
 
     /** For a failure after the original has already gone. Recorded as verified first, so that recovery keeps it. */
     private fun keepOnlyCopy(item: VaultItem, albums: Map<String, VaultAlbum>): VaultOutcome {
-        operation.catalog.save(item)
+        try {
+            operation.catalog.save(item)
+        } catch (ignored: Exception) {
+            // still pending, with its copy in place, so that recovery picks it up; the rest of the batch goes on
+            return VaultOutcome.COPY_FAILED
+        }
         // left as verified if the blob is not sure to stay in place, so that recovery finishes it later
         if (!operation.blobs.publishLeftBehind(item.id) || !operation.blobs.trySyncBlobDirectory()) {
             return VaultOutcome.COPY_FAILED

@@ -546,8 +546,8 @@ internal class VaultDeposit(
 
     /**
      * For a failure after the original has already gone, which leaves the verified copy as the only one. Nothing is
-     * deleted, and whatever the deposit still lacks is written without waiting for a directory to be synced. Returns
-     * false if it could not be completed.
+     * deleted, and whatever the deposit still lacks is written. Returns false if it could not be completed, or if the
+     * entry is not sure to survive a restart.
      */
     private fun keepDeposit(
         depositId: String,
@@ -567,6 +567,10 @@ internal class VaultDeposit(
             if (!metaFile.isFile) {
                 writeMetadata(metaFile, sealMetadata(depositId, meta, itemKey))
             }
+            // the failure may have come before the normal path got to these, or from one of them
+            entriesDirectory.syncDirectory()
+            depositDirectory.syncDirectory()
+            vaultDirectory.syncDirectory()
             isPublished
         } catch (ignored: IOException) {
             false

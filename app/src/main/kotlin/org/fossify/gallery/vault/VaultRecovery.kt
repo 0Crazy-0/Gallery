@@ -74,11 +74,23 @@ internal class VaultRecovery(private val operation: VaultOperation) {
 
     /**
      * The copy may be whole although it never got recorded as verified, as saving that can fail. It is only dropped
-     * if the original is there to be kept instead, or if nothing was written.
+     * if the original is proven to be there to be kept instead, or if there is no whole copy to lose. An unfinished
+     * edit is always dropped: it never had a file outside, and what it was made from is still in the vault.
      */
     private fun recoverImport(item: VaultItem, albums: Map<String, VaultAlbum>): String? {
+        // its path is a made up one, so nothing outside is looked at or cleaned up for it
+        if (item.isEdit) {
+            operation.discard(item)
+            return null
+        }
+
         val source = File(item.sourcePath)
-        if (source.exists() && source.length() == item.size && source.lastModified() == item.modified) {
+        val isUntouched = source.exists() && source.length() == item.size && source.lastModified() == item.modified
+        val blobs = operation.blobs
+        val sha256 = blobs.recoverableHash(item.id, item.size)
+        // matching size and date do not prove that it still holds what was copied
+        val isSpare = if (sha256 == null) isUntouched else source.holds(sha256)
+        if (isSpare) {
             operation.discard(item)
             return null
         }
@@ -88,17 +100,15 @@ internal class VaultRecovery(private val operation: VaultOperation) {
             return null
         }
 
-        val blobs = operation.blobs
-        val sha256 = blobs.recoverableHash(item.id, item.size)
         val isNothingWritten = !blobs.blob(item.id).exists() && !blobs.temporaryBlob(item.id).exists()
         // an original that was never recorded as verified is not deleted here
-        if (sha256 != null && !source.holds(sha256)) {
+        if (sha256 != null) {
             val verified = item.copy(state = VaultItemState.VERIFIED, sha256 = sha256)
             operation.catalog.save(verified)
             return finishImport(verified, albums)
         }
 
-        if (sha256 != null || isNothingWritten) {
+        if (isNothingWritten) {
             operation.discard(item)
         }
 

@@ -44,7 +44,9 @@ internal data class VaultItem(
     val restoreTemporaryPath: String = "",
     val restoreTargetPath: String = "",
     /** In seconds. 0 for anything that is not a video, or if unknown. */
-    val videoDuration: Int = 0
+    val videoDuration: Int = 0,
+    /** Set while an edited version is being written, whose [sourcePath] never held a file outside. */
+    val isEdit: Boolean = false
 )
 
 internal class VaultContents(val albums: List<VaultAlbum>, val items: List<VaultItem>)

@@ -92,6 +92,7 @@ private fun DataOutputStream.writeItem(item: VaultItem) {
     writeUTF(item.restoreTemporaryPath)
     writeUTF(item.restoreTargetPath)
     writeInt(item.videoDuration)
+    writeBoolean(item.isEdit)
 }
 
 private fun DataInputStream.readItem(id: String, state: VaultItemState) = VaultItem(
@@ -108,7 +109,8 @@ private fun DataInputStream.readItem(id: String, state: VaultItemState) = VaultI
     restoreTemporaryPath = readUTF(),
     restoreTargetPath = readUTF(),
     // items saved before the duration was stored end right here
-    videoDuration = if (available() > 0) readInt() else 0
+    videoDuration = if (available() > 0) readInt() else 0,
+    isEdit = available() > 0 && readBoolean()
 )
 
 private fun DataOutputStream.writeAlbum(album: VaultAlbum) {
