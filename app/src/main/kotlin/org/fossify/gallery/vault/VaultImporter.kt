@@ -78,24 +78,32 @@ internal class VaultImporter(private val operation: VaultOperation, private val 
         operation.catalog.save(item)
         operation.checkpoint(VaultStep.IMPORT_JOURNALED)
 
+        // set once the copy is proven good, from which point it must outlive an original that disappears
+        var proven: VaultItem? = null
         val verified = try {
-            copyIntoVault(item, source)
+            proven = encryptIntoVault(item, source)
+            proven?.also { publishIntoVault(it, source) }
         } catch (ignored: IOException) {
             null
         } catch (ignored: SecurityException) {
             null
         }
 
-        if (verified == null) {
+        if (verified != null) {
+            return deleteOriginal(verified, source, albums)
+        }
+
+        val copy = proven
+        if (copy == null || source.exists()) {
             operation.discard(item)
             return VaultOutcome.COPY_FAILED
         }
 
-        return deleteOriginal(verified, source, albums)
+        return keepOnlyCopy(copy, albums)
     }
 
     /** Returns null if what ended up in the vault is not what was read. */
-    private fun copyIntoVault(item: VaultItem, source: File): VaultItem? {
+    private fun encryptIntoVault(item: VaultItem, source: File): VaultItem? {
         val blobs = operation.blobs
         val sha256 = blobs.encrypt(item.id, source)
         operation.checkpoint(VaultStep.BLOB_ENCRYPTED)
@@ -103,14 +111,28 @@ internal class VaultImporter(private val operation: VaultOperation, private val 
             return null
         }
 
-        blobs.publish(item.id)
-        operation.checkpoint(VaultStep.BLOB_PUBLISHED)
-        operation.platform.createThumbnail(source)?.let { blobs.writeThumbnail(item.id, it) }
+        return item.copy(state = VaultItemState.VERIFIED, sha256 = sha256)
+    }
 
-        val verified = item.copy(state = VaultItemState.VERIFIED, sha256 = sha256)
+    private fun publishIntoVault(verified: VaultItem, source: File) {
+        val blobs = operation.blobs
+        blobs.publish(verified.id)
+        operation.checkpoint(VaultStep.BLOB_PUBLISHED)
+        operation.platform.createThumbnail(source)?.let { blobs.writeThumbnail(verified.id, it) }
+
         operation.catalog.save(verified)
         operation.checkpoint(VaultStep.IMPORT_VERIFIED)
-        return verified
+    }
+
+    /** For a failure after the original has already gone. Recorded as verified first, so that recovery keeps it. */
+    private fun keepOnlyCopy(item: VaultItem, albums: Map<String, VaultAlbum>): VaultOutcome {
+        operation.catalog.save(item)
+        if (!operation.blobs.publishLeftBehind(item.id)) {
+            return VaultOutcome.COPY_FAILED
+        }
+
+        operation.completeImport(item, albums)
+        return VaultOutcome.MOVED
     }
 
     private fun deleteOriginal(item: VaultItem, source: File, albums: Map<String, VaultAlbum>): VaultOutcome {

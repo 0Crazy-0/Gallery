@@ -104,6 +104,17 @@ internal class VaultBlobs(directory: File, private val masterKey: ByteArray) {
         blobDirectory.syncDirectory()
     }
 
+    /**
+     * Moves into place a verified copy that [publish] left behind, without asking for it to be synced. Returns
+     * whether the blob is there. Only for ids that are recorded as verified.
+     */
+    fun publishLeftBehind(id: String): Boolean {
+        if (!blob(id).isFile && temporaryBlob(id).isFile) {
+            temporaryBlob(id).renameTo(blob(id))
+        }
+        return blob(id).isFile
+    }
+
     fun writeThumbnail(id: String, content: ByteArray) {
         seal(id, thumbnail(id), "$id/thumb") { it.write(content) }
         thumbnailDirectory.syncDirectory()
