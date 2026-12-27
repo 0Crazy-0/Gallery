@@ -62,11 +62,44 @@ internal class VaultRecovery(private val operation: VaultOperation) {
 
     private fun recover(item: VaultItem, albums: Map<String, VaultAlbum>): String? {
         when (item.state) {
-            VaultItemState.PENDING -> operation.discard(item)
+            VaultItemState.PENDING -> return recoverImport(item, albums)
             VaultItemState.VERIFIED -> return finishImport(item, albums)
             VaultItemState.RESTORING -> finishRestore(item)
             VaultItemState.REMOVING -> operation.remove(item)
             VaultItemState.STORED -> Unit
+        }
+
+        return null
+    }
+
+    /**
+     * The copy may be whole although it never got recorded as verified, as saving that can fail. It is only dropped
+     * if the original is there to be kept instead, or if nothing was written.
+     */
+    private fun recoverImport(item: VaultItem, albums: Map<String, VaultAlbum>): String? {
+        val source = File(item.sourcePath)
+        if (source.exists() && source.length() == item.size && source.lastModified() == item.modified) {
+            operation.discard(item)
+            return null
+        }
+
+        // without access, an original that is there can look as if it was gone
+        if (!operation.platform.canModifyStorage()) {
+            return null
+        }
+
+        val blobs = operation.blobs
+        val sha256 = blobs.recoverableHash(item.id, item.size)
+        val isNothingWritten = !blobs.blob(item.id).exists() && !blobs.temporaryBlob(item.id).exists()
+        // an original that was never recorded as verified is not deleted here
+        if (sha256 != null && !source.holds(sha256)) {
+            val verified = item.copy(state = VaultItemState.VERIFIED, sha256 = sha256)
+            operation.catalog.save(verified)
+            return finishImport(verified, albums)
+        }
+
+        if (sha256 != null || isNothingWritten) {
+            operation.discard(item)
         }
 
         return null
@@ -86,7 +119,8 @@ internal class VaultRecovery(private val operation: VaultOperation) {
         val isSound = operation.blobs.matches(operation.blobs.blob(item.id), item.id, item.sha256)
         when {
             !source.exists() -> if (isSound) operation.completeImport(item, albums)
-            !isSound -> operation.discard(item)
+            // the copy can only go if the original still holds what was copied, even while it cannot be read
+            !isSound -> if (source.holds(item.sha256)) operation.discard(item)
             // something else is at that path by now, and it may be the only copy of it
             !source.holds(item.sha256) -> {
                 operation.catalog.save(item.copy(state = VaultItemState.STORED))

@@ -99,6 +99,38 @@ internal class VaultBlobs(directory: File, private val masterKey: ByteArray) {
         }
     }
 
+    /**
+     * The SHA-256 of a whole copy of [id], which the journal may not have recorded as verified, or null if there is
+     * none. Only verified copies get published. A temporary one has to hold [size] bytes: as it is authenticated,
+     * decrypting it to the end proves that they are the ones that were written.
+     */
+    fun recoverableHash(id: String, size: Long): String? {
+        val isPublished = blob(id).isFile
+        val copy = if (isPublished) blob(id) else temporaryBlob(id)
+        // one that is shorter than that cannot be whole, which saves decrypting it
+        if (!copy.isFile || !isPublished && copy.length() < size) {
+            return null
+        }
+
+        var count = 0L
+        val counter = object : OutputStream() {
+            override fun write(byte: Int) {
+                count++
+            }
+
+            override fun write(bytes: ByteArray, offset: Int, length: Int) {
+                count += length
+            }
+        }
+
+        return try {
+            val sha256 = open(id, copy, id).use { it.copyHashing(counter) }
+            sha256.takeIf { isPublished || count == size }
+        } catch (ignored: IOException) {
+            null
+        }
+    }
+
     fun publish(id: String) {
         Files.move(temporaryBlob(id).toPath(), blob(id).toPath(), StandardCopyOption.ATOMIC_MOVE)
         blobDirectory.syncDirectory()
