@@ -17,6 +17,7 @@ import java.security.spec.MGF1ParameterSpec
 import java.security.spec.PKCS8EncodedKeySpec
 import java.security.spec.X509EncodedKeySpec
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import javax.crypto.Cipher
 import javax.crypto.spec.OAEPParameterSpec
 import javax.crypto.spec.PSource
@@ -83,16 +84,24 @@ internal class VaultDeposit(
     private val depositDirectory = File(vaultDirectory, DEPOSIT_DIRECTORY)
     private val entriesDirectory = File(depositDirectory, DEPOSIT_ENTRIES_DIRECTORY)
 
+    // deposits still being written, which belong to their writer alone: it may yet take them back
+    private val beingWritten = ConcurrentHashMap.newKeySet<String>()
+
     fun hasPublicKey(): Boolean = publicKeyFile.isFile
 
     fun hasKeypair(): Boolean = publicKeyFile.isFile && privateKeyFile.isFile
 
-    /** Lists pending deposit metadata files that have a matching wrapped key file, oldest first. */
+    /**
+     * Lists pending deposit metadata files that have a matching wrapped key file, oldest first. Those whose writer has
+     * not let go of them are left out, so nothing else touches their copies or originals. After a restart there is no
+     * writer, and all that is on disk is listed.
+     */
     fun pendingDepositFiles(): List<File> {
         return entriesDirectory.listFiles { file -> file.isFile && file.name.endsWith(".meta") }
             ?.filter { metaFile ->
                 val depositId = metaFile.name.removeSuffix(".meta")
-                isSafeDepositId(depositId) && File(entriesDirectory, "$depositId.key").isFile
+                isSafeDepositId(depositId) && depositId !in beingWritten &&
+                    File(entriesDirectory, "$depositId.key").isFile
             }
             ?.sortedBy { it.lastModified() }
             .orEmpty()
@@ -147,12 +156,13 @@ internal class VaultDeposit(
         }
 
         val foldersByPath = plan.folders.associateBy { it.path }
+        val renamed = ArrayList<String>()
         val report = transferEach(plan.files, listener) { planned ->
-            VaultTransferResult(planned.file.path, depositFile(planned, foldersByPath, publicKey))
+            VaultTransferResult(planned.file.path, depositFile(planned, foldersByPath, publicKey, renamed))
         }
 
         platform.onImportFinished()
-        return report
+        return VaultTransferReport(report.results, renamed)
     }
 
     /**
@@ -259,14 +269,14 @@ internal class VaultDeposit(
 
                 operation.catalog.save(item)
                 existingItemsById[item.id] = item
-                if (entry.duplicatePath.isEmpty()) {
+                if (entry.duplicatePaths.isEmpty()) {
                     if (entry.sourceExisted) {
                         removeEmptyFolders(item.albumId, albumsById)
                     } else {
                         removeEmptyDirectoriesFast(item.albumId, albumsById)
                     }
                 } else {
-                    duplicates.add(entry.duplicatePath)
+                    duplicates.addAll(entry.duplicatePaths)
                 }
                 entry.metaFile.delete()
                 entry.keyFile.delete()
@@ -287,7 +297,7 @@ internal class VaultDeposit(
         val metaFile: File,
         val keyFile: File,
         val sourceExisted: Boolean,
-        val duplicatePath: String
+        val duplicatePaths: List<String>
     )
 
     private fun stageOne(
@@ -335,9 +345,17 @@ internal class VaultDeposit(
                 return null
             }
 
+            // an interrupted move may have left the original under another name, which is then the one to judge
             val source = File(meta.sourcePath)
+            val original = source.reclaim(depositId, platform) ?: return null
+
             // asked only once, so that an original which shows up meanwhile is never deleted without the check below
-            val sourceExisted = source.exists()
+            val sourceExisted = original.exists()
+            // the entry, which would repeat a deletion, only goes if that one is sure to stay,
+            // and if the original is not just out of sight for lack of access
+            if (!sourceExisted && !(platform.canModifyStorage() && original.trySyncParent())) {
+                return null
+            }
             if (sourceExisted) {
                 if (!platform.canModifyStorage()) {
                     return null
@@ -349,16 +367,24 @@ internal class VaultDeposit(
                 }
             }
 
-            var duplicatePath = ""
+            val duplicatePaths = ArrayList<String>()
+            // whatever took its place is left alone, but it is one more copy outside if it holds the same
+            if (original != source && source.length() == meta.size && source.holds(meta.sha256)) {
+                duplicatePaths.add(source.path)
+            }
             if (sourceExisted) {
-                if (source.holds(meta.sha256)) {
-                    if (!source.delete() && source.exists()) {
-                        return null
+                when (val retirement = original.retire(depositId, meta.sha256, meta.size, platform)) {
+                    Retirement.Retired -> {
+                        // a name it was given is only looked at again, as removing by path could take a later file
+                        if (original != source) {
+                            platform.onRestored(original.path)
+                        }
+                        platform.onRemoved(source.path)
                     }
-                    source.parentFile?.trySyncDirectory()
-                    platform.onRemoved(source.path)
-                } else if (source.exists()) {
-                    duplicatePath = source.path
+
+                    is Retirement.Changed -> duplicatePaths.add(retirement.path)
+                    is Retirement.NotDeleted, Retirement.Stranded -> return null
+                    Retirement.Gone -> Unit
                 }
             }
 
@@ -371,7 +397,7 @@ internal class VaultDeposit(
                 metaFile = metaFile,
                 keyFile = keyFile,
                 sourceExisted = sourceExisted,
-                duplicatePath = duplicatePath
+                duplicatePaths = duplicatePaths
             )
         } finally {
             itemKey.fill(0)
@@ -411,7 +437,8 @@ internal class VaultDeposit(
     private fun depositFile(
         planned: VaultPlannedFile,
         foldersByPath: Map<String, File>,
-        publicKey: PublicKey
+        publicKey: PublicKey,
+        renamed: MutableList<String>
     ): VaultOutcome {
         val source = planned.file
         if (!source.isFile) {
@@ -423,6 +450,23 @@ internal class VaultDeposit(
         }
 
         val depositId = UUID.randomUUID().toString()
+        beingWritten.add(depositId)
+        return try {
+            writeDeposit(depositId, planned, foldersByPath, publicKey, renamed)
+        } finally {
+            // only now can the ingester take over whatever is left of it
+            beingWritten.remove(depositId)
+        }
+    }
+
+    private fun writeDeposit(
+        depositId: String,
+        planned: VaultPlannedFile,
+        foldersByPath: Map<String, File>,
+        publicKey: PublicKey,
+        renamed: MutableList<String>
+    ): VaultOutcome {
+        val source = planned.file
         val itemKey = VaultCrypto.randomBytes(VAULT_KEY_SIZE_BYTES)
         // Encrypt directly into vault/blobs and vault/thumbs using the per-item key so unlock needs no re-encryption.
         val vaultBlobs = VaultBlobs(vaultDirectory, itemKey)
@@ -483,17 +527,34 @@ internal class VaultDeposit(
                 vaultDirectory.syncDirectory()
             }
 
+            // one that is gone leaves the deposit as the only copy
             if (source.exists()) {
-                val isUnchanged = source.length() == size && source.lastModified() == modified && source.holds(sha256)
-                // it may have gone while being read, which leaves the deposit as the only copy
-                if (!isUnchanged && source.exists()) {
-                    cleanupDeposit(depositId, vaultBlobs, metaFile, keyFile)
-                    return VaultOutcome.SOURCE_CHANGED
+                val retirement = if (source.lastModified() != modified && source.exists()) {
+                    Retirement.Changed(source.path)
+                } else {
+                    source.retire(depositId, sha256, size, platform)
                 }
 
-                if (!source.delete() && source.exists()) {
-                    cleanupDeposit(depositId, vaultBlobs, metaFile, keyFile)
-                    return VaultOutcome.DELETE_FAILED
+                when (retirement) {
+                    is Retirement.Changed -> {
+                        if (retirement.path != source.path) {
+                            renamed.add(retirement.path)
+                        }
+                        cleanupDeposit(depositId, vaultBlobs, metaFile, keyFile)
+                        return VaultOutcome.SOURCE_CHANGED
+                    }
+
+                    is Retirement.NotDeleted -> {
+                        if (retirement.path != source.path) {
+                            renamed.add(retirement.path)
+                        }
+                        cleanupDeposit(depositId, vaultBlobs, metaFile, keyFile)
+                        return VaultOutcome.DELETE_FAILED
+                    }
+
+                    // the entry stays, so that ingestion gives the original its name back and finishes the move
+                    Retirement.Stranded -> return VaultOutcome.DELETE_FAILED
+                    Retirement.Retired, Retirement.Gone -> Unit
                 }
             }
             sourceDeleted = true

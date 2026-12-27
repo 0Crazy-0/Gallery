@@ -21,8 +21,11 @@ internal data class VaultTransferResult(val path: String, val outcome: VaultOutc
 
 private val NOT_FAILURES = setOf(VaultOutcome.MOVED, VaultOutcome.SKIPPED, VaultOutcome.RESTORED_NOT_SYNCED)
 
-/** What happened to each file. Files left out by cancelling are not listed. */
-internal class VaultTransferReport(val results: List<VaultTransferResult>) {
+/**
+ * What happened to each file. Files left out by cancelling are not listed. [renamed] are the paths of those that could
+ * not be moved and are no longer under the name they had.
+ */
+internal class VaultTransferReport(val results: List<VaultTransferResult>, val renamed: List<String> = emptyList()) {
     val moved get() = results.count { it.outcome == VaultOutcome.MOVED }
     val notSynced get() = results.count { it.outcome == VaultOutcome.RESTORED_NOT_SYNCED }
     val failures get() = results.filter { it.outcome !in NOT_FAILURES }

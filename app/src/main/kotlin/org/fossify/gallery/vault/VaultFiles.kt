@@ -79,6 +79,12 @@ internal fun File.trySyncDirectory(): Boolean {
     }
 }
 
+/** Syncs the closest directory above [this] that is still there, as one that is gone has nothing left to sync. */
+internal fun File.trySyncParent(): Boolean {
+    val closest = generateSequence(parentFile) { it.parentFile }.firstOrNull { it.isDirectory }
+    return closest?.trySyncDirectory() == true
+}
+
 /** Reads everything, copying it into [output] if given, and returns the SHA-256 of what was read. */
 internal fun InputStream.copyHashing(output: OutputStream? = null): String {
     val digest = MessageDigest.getInstance("SHA-256")
@@ -91,6 +97,16 @@ internal fun InputStream.copyHashing(output: OutputStream? = null): String {
     }
 
     return Base64.getEncoder().encodeToString(digest.digest())
+}
+
+/** The first name like the one of [this] that nothing has yet, next to it. */
+internal fun File.freeName(): File {
+    val dot = name.lastIndexOf('.').takeIf { it > 0 } ?: name.length
+    val base = name.substring(0, dot)
+    val extension = name.substring(dot)
+    return generateSequence(1) { it + 1 }
+        .map { File(parentFile, "$base($it)$extension") }
+        .first { !it.exists() }
 }
 
 internal fun File.sha256(): String = inputStream().use { it.copyHashing() }

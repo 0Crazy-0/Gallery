@@ -6,6 +6,8 @@ import java.util.UUID
 
 /** Moves files into the vault. An original is only deleted once its copy has been decrypted and compared. */
 internal class VaultImporter(private val operation: VaultOperation, private val vaultDirectory: File) {
+    // where the files that stayed outside under another name are now
+    private val renamed = ArrayList<String>()
 
     fun import(plan: VaultImportPlan, listener: VaultTransferListener): VaultTransferReport {
         if (!operation.platform.canModifyStorage()) {
@@ -27,7 +29,7 @@ internal class VaultImporter(private val operation: VaultOperation, private val 
 
         operation.catalog.pruneEmptyAlbums()
         operation.platform.onImportFinished()
-        return report
+        return VaultTransferReport(report.results, renamed)
     }
 
     /** Returns the album of each folder, reusing the one there is if the folder was moved before. */
@@ -143,23 +145,39 @@ internal class VaultImporter(private val operation: VaultOperation, private val 
     private fun deleteOriginal(item: VaultItem, source: File, albums: Map<String, VaultAlbum>): VaultOutcome {
         // a file that is gone by now leaves the copy in the vault as the only one, so that one stays
         if (source.exists()) {
-            val isUnchanged = source.length() == item.size &&
-                source.lastModified() == item.modified &&
-                source.holds(item.sha256)
-            // it may have gone while being read, which again leaves the copy in the vault as the only one
-            if (!isUnchanged && source.exists()) {
-                operation.discard(item)
-                return VaultOutcome.SOURCE_CHANGED
+            val retirement = if (source.lastModified() != item.modified && source.exists()) {
+                Retirement.Changed(source.path)
+            } else {
+                source.retire(item.id, item.sha256, item.size, operation.platform)
             }
 
-            if (!source.delete() && source.exists()) {
-                operation.discard(item)
-                return VaultOutcome.DELETE_FAILED
+            when (retirement) {
+                is Retirement.Changed -> {
+                    noteRenamed(retirement.path, source)
+                    operation.discard(item)
+                    return VaultOutcome.SOURCE_CHANGED
+                }
+
+                is Retirement.NotDeleted -> {
+                    noteRenamed(retirement.path, source)
+                    operation.discard(item)
+                    return VaultOutcome.DELETE_FAILED
+                }
+
+                // left as verified, so that recovery gives the original its name back and finishes the move
+                Retirement.Stranded -> return VaultOutcome.DELETE_FAILED
+                Retirement.Retired, Retirement.Gone -> Unit
             }
         }
 
         operation.checkpoint(VaultStep.ORIGINAL_DELETED)
         operation.completeImport(item, albums)
         return VaultOutcome.MOVED
+    }
+
+    private fun noteRenamed(path: String, source: File) {
+        if (path != source.path) {
+            renamed.add(path)
+        }
     }
 }

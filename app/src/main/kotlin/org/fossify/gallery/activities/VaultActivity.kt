@@ -72,6 +72,7 @@ import org.fossify.gallery.vault.VaultSessionGuard
 import org.fossify.gallery.vault.VaultShares
 import org.fossify.gallery.vault.VaultTransferHelper
 import org.fossify.gallery.vault.VaultUnlockResult
+import org.fossify.gallery.vault.removeMovedFolderLocks
 import org.fossify.gallery.vault.retrieveOverlay
 import org.fossify.gallery.vault.vaultConflictResolver
 import org.fossify.gallery.vault.subtreesOf
@@ -631,6 +632,13 @@ class VaultActivity : SimpleActivity() {
                 }
                 contents = openResult.contents
                 renderContents()
+                if (openResult.renamed.isNotEmpty() && !isFinishing && !isDestroyed) {
+                    VaultDialogs.showMessageDialog(
+                        activity = this,
+                        title = getString(R.string.vault_move_renamed_title),
+                        message = getString(R.string.vault_move_renamed_message, openResult.renamed.joinToString("\n"))
+                    )
+                }
                 if (openResult.duplicates.isNotEmpty() && !isFinishing && !isDestroyed) {
                     VaultDialogs.showMessageDialog(
                         activity = this,
@@ -727,7 +735,7 @@ class VaultActivity : SimpleActivity() {
         if (folders.isNotEmpty() || files.isNotEmpty()) {
             VaultTransferHelper.moveToVault(this, folders, files) {
                 if (clearLegacyLocks) {
-                    config.removeLegacyFolderLocks()
+                    config.removeMovedFolderLocks(it)
                 }
                 loadContents()
             }

@@ -440,8 +440,10 @@
     <string name="vault_confirm_move_album_subfolders">¿Mover %1$s, con %2$s (%3$s) a la bóveda?</string>
     <string name="vault_confirm_move_album">¿Mover %1$s (%2$s) a la bóveda?</string>
     <string name="vault_confirm_move_files">¿Mover %1$s a la bóveda?</string>
+    <string name="vault_move_renamed_title">Archivos con un nombre nuevo</string>
+    <string name="vault_move_renamed_message">Estos archivos no se pudieron mover a la bóveda. Siguen fuera de ella, con un nombre nuevo:\n\n%s</string>
     <string name="vault_recovery_duplicates_title">Importación interrumpida recuperada</string>
-    <string name="vault_recovery_duplicates_message">Estos archivos cambiaron durante una importación interrumpida y siguen tanto dentro como fuera de la bóveda:\n\n%s</string>
+    <string name="vault_recovery_duplicates_message">Estos archivos siguen fuera de la bóveda tras una importación interrumpida, y también están dentro:\n\n%s</string>
     <string name="vault_show_albums">Mostrar álbumes</string>
     <plurals name="vault_file_count">
         <item quantity="one">%d archivo</item>

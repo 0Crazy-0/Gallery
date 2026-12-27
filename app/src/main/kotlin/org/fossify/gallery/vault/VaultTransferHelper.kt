@@ -2,6 +2,7 @@ package org.fossify.gallery.vault
 
 import android.app.Activity
 import android.content.Intent
+import android.widget.Toast
 import org.fossify.commons.extensions.toast
 import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.gallery.R
@@ -9,12 +10,25 @@ import org.fossify.gallery.activities.VaultActivity
 import org.fossify.gallery.dialogs.BusyOverlay
 import java.io.File
 
+/**
+ * What a move into the vault managed to take: the folders that were gone through and have nothing left now, and the
+ * files still outside.
+ */
+internal class VaultMoveSummary(private val clearedFolders: Set<String>, private val leftBehind: List<String>) {
+    /** Whether all of [path] was part of the move and no photo or video of it is left outside. */
+    fun hasMoved(path: String): Boolean {
+        return path in clearedFolders && leftBehind.none { it.startsWith("$path/") }
+    }
+}
+
 /** Moves selected folders or media into the vault, confirming counts and non-media skips before importing. */
 internal object VaultTransferHelper {
 
     /**
      * Moves selected folders or media into the vault, confirming counts and non-media skips before importing.
-     * [onComplete] runs only after an import finishes, while [onFinished] runs when every outcome of the request is
+     * [onComplete] runs only after at least one import finishes, even if not everything could be moved, so anything
+     * that depends on that has to be checked against its [VaultMoveSummary]. On the other hand, [onFinished] runs when
+     * every outcome of the request is
      * settled, including failures, cancelled confirmations and empty plans. Returns true when the request was handed
      * off to [VaultActivity] and will finish there instead.
      */
@@ -24,7 +38,7 @@ internal object VaultTransferHelper {
         filePaths: List<String>,
         clearLegacyLocks: Boolean = false,
         onFinished: () -> Unit = {},
-        onComplete: () -> Unit = {}
+        onComplete: (VaultMoveSummary) -> Unit = {}
     ): Boolean {
         if (folderPaths.isEmpty() && filePaths.isEmpty()) {
             onFinished()
@@ -102,21 +116,21 @@ internal object VaultTransferHelper {
         folderPaths: List<String>,
         clearLegacyLocks: Boolean = false,
         onFinished: () -> Unit = {},
-        onComplete: () -> Unit = {}
+        onComplete: (VaultMoveSummary) -> Unit = {}
     ): Boolean = moveToVault(activity, folderPaths, emptyList(), clearLegacyLocks, onFinished, onComplete)
 
     fun moveFilesToVault(
         activity: Activity,
         filePaths: List<String>,
         onFinished: () -> Unit = {},
-        onComplete: () -> Unit = {}
+        onComplete: (VaultMoveSummary) -> Unit = {}
     ): Boolean = moveToVault(activity, emptyList(), filePaths, onFinished = onFinished, onComplete = onComplete)
 
     private fun runImports(
         activity: Activity,
         plans: List<VaultImportPlan>,
         depositMode: Boolean,
-        onComplete: () -> Unit,
+        onComplete: (VaultMoveSummary) -> Unit,
         onFinished: () -> Unit
     ) {
         val vault = Vault.getInstance(activity)
@@ -125,6 +139,10 @@ internal object VaultTransferHelper {
         ensureBackgroundThread {
             var moved = 0
             var failures = 0
+            var completedPlans = 0
+            val readFolders = HashSet<String>()
+            val leftBehind = ArrayList<String>()
+            val renamed = ArrayList<String>()
             for (plan in plans) {
                 val report = if (depositMode) {
                     vault.deposit.deposit(plan)
@@ -135,12 +153,22 @@ internal object VaultTransferHelper {
                     activity.runOnUiThread {
                         busy.dismiss()
                         activity.toast(R.string.vault_locked_toast)
-                        onFinished()
+                        if (completedPlans > 0) {
+                            tellRenamed(activity, renamed) {
+                                complete(activity, readFolders, leftBehind, onComplete, onFinished)
+                            }
+                        } else {
+                            onFinished()
+                        }
                     }
                     return@ensureBackgroundThread
                 }
                 moved += report.moved
                 failures += report.failures.size
+                completedPlans++
+                readFolders.addAll(plan.readFolders)
+                renamed.addAll(report.renamed)
+                report.results.filter { it.outcome != VaultOutcome.MOVED }.mapTo(leftBehind) { it.path }
             }
 
             activity.runOnUiThread {
@@ -150,8 +178,46 @@ internal object VaultTransferHelper {
                 } else {
                     activity.toast(activity.resources.getQuantityString(R.plurals.vault_moved_count, moved, moved))
                 }
+                tellRenamed(activity, renamed) {
+                    complete(activity, readFolders, leftBehind, onComplete, onFinished)
+                }
+            }
+        }
+    }
+
+    /**
+     * Says where the files are that could not be moved and were left under another name. [then] runs once that has
+     * been read, as what follows may close the screen.
+     */
+    private fun tellRenamed(activity: Activity, renamed: List<String>, then: () -> Unit) {
+        if (renamed.isEmpty()) {
+            then()
+            return
+        }
+
+        val message = activity.getString(R.string.vault_move_renamed_message, renamed.joinToString("\n"))
+        if (activity.isFinishing || activity.isDestroyed) {
+            activity.toast(message, Toast.LENGTH_LONG)
+            then()
+        } else {
+            val title = activity.getString(R.string.vault_move_renamed_title)
+            VaultDialogs.showMessageDialog(activity, title, message, then)
+        }
+    }
+
+    /** Looks at the folders again, right before whatever depends on them having been emptied. */
+    private fun complete(
+        activity: Activity,
+        readFolders: Set<String>,
+        leftBehind: List<String>,
+        onComplete: (VaultMoveSummary) -> Unit,
+        onFinished: () -> Unit
+    ) {
+        ensureBackgroundThread {
+            val cleared = Vault.getInstance(activity).planner.cleared(readFolders)
+            activity.runOnUiThread {
                 try {
-                    onComplete()
+                    onComplete(VaultMoveSummary(cleared, leftBehind))
                 } finally {
                     onFinished()
                 }

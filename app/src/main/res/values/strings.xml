@@ -459,8 +459,10 @@
     <string name="vault_confirm_move_album_subfolders">Move %1$s, with %2$s (%3$s) to the vault?</string>
     <string name="vault_confirm_move_album">Move %1$s (%2$s) to the vault?</string>
     <string name="vault_confirm_move_files">Move %1$s to the vault?</string>
+    <string name="vault_move_renamed_title">Files left under a new name</string>
+    <string name="vault_move_renamed_message">These files could not be moved to the vault. They are still outside it, under a new name:\n\n%s</string>
     <string name="vault_recovery_duplicates_title">Interrupted import recovered</string>
-    <string name="vault_recovery_duplicates_message">These files changed during an interrupted import and remain both inside and outside the vault:\n\n%s</string>
+    <string name="vault_recovery_duplicates_message">These files are still outside the vault after an interrupted import, and are also inside it:\n\n%s</string>
     <string name="vault_show_albums">Show albums</string>
     <plurals name="vault_file_count">
         <item quantity="one">%d file</item>

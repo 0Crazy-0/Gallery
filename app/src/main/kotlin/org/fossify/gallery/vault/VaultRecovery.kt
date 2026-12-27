@@ -4,7 +4,9 @@ import java.io.File
 
 internal data class VaultRecoveryResult(
     val duplicates: List<String>,
-    val contents: VaultContents
+    val contents: VaultContents,
+    /** Files that are outside of the vault only, and no longer under the name they had. */
+    val renamed: List<String> = emptyList()
 )
 
 /**
@@ -12,6 +14,7 @@ internal data class VaultRecoveryResult(
  * itself be interrupted and run again.
  */
 internal class VaultRecovery(private val operation: VaultOperation) {
+    private val renamed = ArrayList<String>()
 
     /** Returns the paths of the files that are in the vault but also still outside of it. */
     fun recover(): List<String> = recoverWithContents().duplicates
@@ -31,7 +34,7 @@ internal class VaultRecovery(private val operation: VaultOperation) {
             if (item.state != VaultItemState.STORED) {
                 itemsChanged = true
             }
-            recover(item, albumsById)?.let(duplicated::add)
+            recover(item, albumsById, duplicated)
         }
 
         val needsPrune = itemsChanged || hasEmptyAlbums(albums, items)
@@ -48,7 +51,7 @@ internal class VaultRecovery(private val operation: VaultOperation) {
         } else {
             VaultContents(albums, items)
         }
-        return VaultRecoveryResult(duplicated, contents)
+        return VaultRecoveryResult(duplicated, contents, renamed)
     }
 
     private fun hasEmptyAlbums(albums: List<VaultAlbum>, items: List<VaultItem>): Boolean {
@@ -60,16 +63,14 @@ internal class VaultRecovery(private val operation: VaultOperation) {
         return albums.any { it.id !in used }
     }
 
-    private fun recover(item: VaultItem, albums: Map<String, VaultAlbum>): String? {
+    private fun recover(item: VaultItem, albums: Map<String, VaultAlbum>, duplicated: MutableList<String>) {
         when (item.state) {
-            VaultItemState.PENDING -> return recoverImport(item, albums)
-            VaultItemState.VERIFIED -> return finishImport(item, albums)
+            VaultItemState.PENDING -> recoverImport(item, albums)?.let(duplicated::add)
+            VaultItemState.VERIFIED -> finishImport(item, albums, duplicated)
             VaultItemState.RESTORING -> finishRestore(item)
             VaultItemState.REMOVING -> operation.remove(item)
             VaultItemState.STORED -> Unit
         }
-
-        return null
     }
 
     /**
@@ -133,29 +134,61 @@ internal class VaultRecovery(private val operation: VaultOperation) {
         return null
     }
 
-    private fun finishImport(item: VaultItem, albums: Map<String, VaultAlbum>): String? {
+    private fun finishImport(item: VaultItem, albums: Map<String, VaultAlbum>, duplicated: MutableList<String>) {
         if (!operation.platform.canModifyStorage()) {
-            return null
+            return
         }
 
-        val source = File(item.sourcePath)
         // left as it is, for the next time, if the blob is there but not sure to stay there
         if (operation.blobs.publishLeftBehind(item.id) && !operation.blobs.trySyncBlobDirectory()) {
-            return null
+            return
         }
 
+        // an interrupted move may have left the original under another name, which is then the one to judge
+        val source = File(item.sourcePath)
+        val original = source.reclaim(item.id, operation.platform) ?: return
+        // whatever took its place is left alone, but it is one more copy outside if it holds the same
+        val isCopied = original != source && source.length() == item.size && source.holds(item.sha256)
         val isSound = operation.blobs.matches(operation.blobs.blob(item.id), item.id, item.sha256)
         when {
-            !source.exists() -> if (isSound) operation.completeImport(item, albums)
+            // the deletion has to be sure to stay before what would repeat it is dropped
+            !original.exists() -> if (isSound && original.trySyncParent()) operation.completeImport(item, albums)
             // the copy can only go if the original still holds what was copied, even while it cannot be read
-            !isSound -> if (source.holds(item.sha256)) operation.discard(item)
-            // something else is at that path by now, and it may be the only copy of it
-            !source.holds(item.sha256) -> {
-                operation.catalog.save(item.copy(state = VaultItemState.STORED))
-                return source.path
+            !isSound -> if (original.holds(item.sha256)) {
+                operation.discard(item)
+                if (original != source) {
+                    renamed.add(original.path)
+                }
+                // nothing outside can be a duplicate of what is no longer in the vault
+                return
             }
 
-            source.delete() -> operation.completeImport(item, albums)
+            else -> retireImported(item, original, albums)?.let(duplicated::add)
+        }
+
+        if (isCopied) {
+            duplicated.add(source.path)
+        }
+    }
+
+    /** Returns the path of what is left outside, if it is not what was copied. */
+    private fun retireImported(item: VaultItem, original: File, albums: Map<String, VaultAlbum>): String? {
+        when (val retirement = original.retire(item.id, item.sha256, item.size, operation.platform)) {
+            // something else is at that path by now, and it may be the only copy of it
+            is Retirement.Changed -> {
+                operation.catalog.save(item.copy(state = VaultItemState.STORED))
+                return retirement.path
+            }
+
+            Retirement.Retired, Retirement.Gone -> {
+                // a new name is only looked at again, as removing by path could take a file put there meanwhile
+                if (original.path != item.sourcePath) {
+                    operation.platform.onRestored(original.path)
+                }
+                operation.completeImport(item, albums)
+            }
+            // left as verified, for the next time
+            is Retirement.NotDeleted, Retirement.Stranded -> Unit
         }
 
         return null
