@@ -33,6 +33,12 @@ private const val DEPOSIT_PRIVATE_AAD = "gallery.vault.deposit.priv"
 private const val DEPOSIT_HKDF_SALT = "gallery.vault.v1"
 private const val DEPOSIT_HKDF_INFO = "deposit"
 private const val FREE_SPACE_MARGIN_BYTES = 33_554_432L
+// nothing past what older builds can read is written while the original is still there to be kept instead
+private const val DEPOSIT_MAX_FOLDERS = 256
+private const val DEPOSIT_MAX_META_BYTES = 1_048_576
+// what is read: any folder chain that fits in a path of 4096 bytes, which earlier builds could write
+private const val DEPOSIT_MAX_READ_FOLDERS = 2048
+private const val DEPOSIT_MAX_READ_META_BYTES = 16_777_216
 internal const val DEPOSIT_INGEST_BATCH_SIZE = 16
 
 internal data class DepositBatchResult(
@@ -224,7 +230,12 @@ internal class VaultDeposit(
 
         // Durability barrier: every item_keys/<id> file written above is synced in the directory
         // before any catalog row points to it.
-        operation.blobs.syncItemKeysDirectory()
+        try {
+            operation.blobs.syncItemKeysDirectory()
+        } catch (ignored: IOException) {
+            // .meta and .key stay on disk so that the next unlock tries again
+            return DepositBatchResult(0, emptyList())
+        }
 
         val duplicates = ArrayList<String>()
         var ingestedCount = 0
@@ -300,9 +311,18 @@ internal class VaultDeposit(
 
             val meta = readMetadata(depositId, metaFile, itemKey) ?: return null
             val targetBlob = operation.blobs.blob(depositId)
-            if (!targetBlob.isFile) {
-                metaFile.delete()
-                keyFile.delete()
+            if (!operation.blobs.publishLeftBehind(depositId)) {
+                // a copy that could not be moved into place is still worth keeping the entry for
+                if (!operation.blobs.temporaryBlob(depositId).isFile) {
+                    metaFile.delete()
+                    keyFile.delete()
+                }
+                return null
+            }
+
+            // the publication may have failed at the rename or at its sync, and all that follows, which deletes the
+            // original or the entry, relies on the blob staying in place; the entry stays to try again if it cannot
+            if (!operation.blobs.trySyncBlobDirectory()) {
                 return null
             }
 
@@ -316,19 +336,28 @@ internal class VaultDeposit(
             }
 
             val source = File(meta.sourcePath)
+            // asked only once, so that an original which shows up meanwhile is never deleted without the check below
             val sourceExisted = source.exists()
-            var duplicatePath = ""
             if (sourceExisted) {
                 if (!platform.canModifyStorage()) {
                     return null
                 }
+                // the original only goes once the deposited copy is proven to decrypt to it, which takes a while,
+                // so what the original holds is read afterwards
+                if (!operation.blobs.matches(targetBlob, depositId, meta.sha256, itemKey)) {
+                    return null
+                }
+            }
+
+            var duplicatePath = ""
+            if (sourceExisted) {
                 if (source.holds(meta.sha256)) {
                     if (!source.delete() && source.exists()) {
                         return null
                     }
-                    source.parentFile?.syncDirectory()
+                    source.parentFile?.trySyncDirectory()
                     platform.onRemoved(source.path)
-                } else {
+                } else if (source.exists()) {
                     duplicatePath = source.path
                 }
             }
@@ -401,28 +430,16 @@ internal class VaultDeposit(
         val keyFile = File(entriesDirectory, "$depositId.key")
 
         var sourceDeleted = false
+        // set once the copy is proven good, from which point it must outlive an original that disappears
+        var verified: DepositMetadata? = null
         try {
             val size = source.length()
             val modified = source.lastModified()
             val taken = platform.dateTaken(source)
             val videoDuration = if (planned.type == TYPE_VIDEOS) platform.videoDuration(source) else 0
 
-            val sha256 = try {
-                val hash = vaultBlobs.encrypt(depositId, source)
-                if (!vaultBlobs.matches(vaultBlobs.temporaryBlob(depositId), depositId, hash)) {
-                    null
-                } else {
-                    vaultBlobs.publish(depositId)
-                    platform.createThumbnail(source)?.let { vaultBlobs.writeThumbnail(depositId, it) }
-                    hash
-                }
-            } catch (ignored: IOException) {
-                null
-            } catch (ignored: SecurityException) {
-                null
-            }
-
-            if (sha256 == null) {
+            val sha256 = vaultBlobs.encrypt(depositId, source)
+            if (!vaultBlobs.matches(vaultBlobs.temporaryBlob(depositId), depositId, sha256)) {
                 cleanupDeposit(depositId, vaultBlobs, metaFile, keyFile)
                 return VaultOutcome.COPY_FAILED
             }
@@ -440,18 +457,23 @@ internal class VaultDeposit(
                 sha256 = sha256,
                 videoDuration = videoDuration
             )
+            verified = meta
+
+            vaultBlobs.publish(depositId)
+            platform.createThumbnail(source)?.let { vaultBlobs.writeThumbnail(depositId, it) }
 
             val createdDepositDir = !depositDirectory.isDirectory
             val createdEntriesDir = !entriesDirectory.isDirectory
             val wrappedKey = wrapItemKey(publicKey, itemKey)
-            keyFile.writeAtomically { it.write(wrappedKey) }
             val sealedMeta = sealMetadata(depositId, meta, itemKey)
-            metaFile.writeAtomically { output ->
-                output.writeInt(sealedMeta.iv.size)
-                output.write(sealedMeta.iv)
-                output.writeInt(sealedMeta.data.size)
-                output.write(sealedMeta.data)
+            val isTooLarge = folderChain.size > DEPOSIT_MAX_FOLDERS || sealedMeta.data.size > DEPOSIT_MAX_META_BYTES
+            // if the original has gone meanwhile, the entry is written whatever its size
+            if (isTooLarge && source.exists()) {
+                cleanupDeposit(depositId, vaultBlobs, metaFile, keyFile)
+                return VaultOutcome.COPY_FAILED
             }
+            keyFile.writeAtomically { it.write(wrappedKey) }
+            writeMetadata(metaFile, sealedMeta)
             // Durability barrier: persist .key/.meta entries (and any newly created parent directories) before removing the original.
             entriesDirectory.syncDirectory()
             if (createdEntriesDir) {
@@ -462,7 +484,9 @@ internal class VaultDeposit(
             }
 
             if (source.exists()) {
-                if (source.length() != size || source.lastModified() != modified) {
+                val isUnchanged = source.length() == size && source.lastModified() == modified && source.holds(sha256)
+                // it may have gone while being read, which leaves the deposit as the only copy
+                if (!isUnchanged && source.exists()) {
                     cleanupDeposit(depositId, vaultBlobs, metaFile, keyFile)
                     return VaultOutcome.SOURCE_CHANGED
                 }
@@ -474,24 +498,93 @@ internal class VaultDeposit(
             }
             sourceDeleted = true
 
-            source.parentFile?.syncDirectory()
-            platform.onRemoved(source.path)
-            removeEmptyFolderFiles(folderChain)
+            forgetOriginal(source, folderChain)
             return VaultOutcome.MOVED
         } catch (ignored: IOException) {
-            if (sourceDeleted) {
-                return VaultOutcome.MOVED
-            }
-            cleanupDeposit(depositId, vaultBlobs, metaFile, keyFile)
-            return VaultOutcome.COPY_FAILED
+            return if (sourceDeleted) VaultOutcome.MOVED else rollBack(depositId, source, verified, itemKey, publicKey)
         } catch (ignored: GeneralSecurityException) {
-            if (sourceDeleted) {
-                return VaultOutcome.MOVED
-            }
-            cleanupDeposit(depositId, vaultBlobs, metaFile, keyFile)
-            return VaultOutcome.COPY_FAILED
+            return if (sourceDeleted) VaultOutcome.MOVED else rollBack(depositId, source, verified, itemKey, publicKey)
+        } catch (ignored: SecurityException) {
+            return if (sourceDeleted) VaultOutcome.MOVED else rollBack(depositId, source, verified, itemKey, publicKey)
         } finally {
             itemKey.fill(0)
+        }
+    }
+
+    /**
+     * Undoes a deposit that failed, unless the original has gone by now and there is a verified copy, which is then the
+     * only one and is kept.
+     */
+    private fun rollBack(
+        depositId: String,
+        source: File,
+        verified: DepositMetadata?,
+        itemKey: ByteArray,
+        publicKey: PublicKey
+    ): VaultOutcome {
+        val vaultBlobs = VaultBlobs(vaultDirectory, itemKey)
+        if (verified == null || source.exists()) {
+            val metaFile = File(entriesDirectory, "$depositId.meta")
+            val keyFile = File(entriesDirectory, "$depositId.key")
+            cleanupDeposit(depositId, vaultBlobs, metaFile, keyFile)
+            return VaultOutcome.COPY_FAILED
+        }
+
+        if (!keepDeposit(depositId, verified, itemKey, publicKey, vaultBlobs)) {
+            return VaultOutcome.COPY_FAILED
+        }
+
+        forgetOriginal(source, verified.folders)
+        return VaultOutcome.MOVED
+    }
+
+    private fun forgetOriginal(source: File, folderChain: List<DepositFolder>) {
+        source.parentFile?.trySyncDirectory()
+        platform.onRemoved(source.path)
+        removeEmptyFolderFiles(folderChain)
+    }
+
+    /**
+     * For a failure after the original has already gone, which leaves the verified copy as the only one. Nothing is
+     * deleted, and whatever the deposit still lacks is written. Returns false if it could not be completed, or if the
+     * entry or its blob is not sure to survive a restart.
+     */
+    private fun keepDeposit(
+        depositId: String,
+        meta: DepositMetadata,
+        itemKey: ByteArray,
+        publicKey: PublicKey,
+        vaultBlobs: VaultBlobs
+    ): Boolean {
+        val isPublished = vaultBlobs.publishLeftBehind(depositId)
+        return try {
+            val keyFile = File(entriesDirectory, "$depositId.key")
+            if (!keyFile.isFile) {
+                val wrappedKey = wrapItemKey(publicKey, itemKey)
+                keyFile.writeAtomically { it.write(wrappedKey) }
+            }
+            val metaFile = File(entriesDirectory, "$depositId.meta")
+            if (!metaFile.isFile) {
+                writeMetadata(metaFile, sealMetadata(depositId, meta, itemKey))
+            }
+            // the failure may have come before the normal path got to these, or from one of them
+            entriesDirectory.syncDirectory()
+            depositDirectory.syncDirectory()
+            vaultDirectory.syncDirectory()
+            isPublished && vaultBlobs.trySyncBlobDirectory()
+        } catch (ignored: IOException) {
+            false
+        } catch (ignored: GeneralSecurityException) {
+            false
+        }
+    }
+
+    private fun writeMetadata(metaFile: File, sealedMeta: VaultSealedBox) {
+        metaFile.writeAtomically { output ->
+            output.writeInt(sealedMeta.iv.size)
+            output.write(sealedMeta.iv)
+            output.writeInt(sealedMeta.data.size)
+            output.write(sealedMeta.data)
         }
     }
 
@@ -550,14 +643,6 @@ internal class VaultDeposit(
         return walkTopDown()
             .onEnter { !Files.isSymbolicLink(it.toPath()) }
             .any { it.isFile && platform.mediaType(it) != null }
-    }
-
-    private fun File.holds(sha256: String): Boolean {
-        return try {
-            isFile && sha256() == sha256
-        } catch (ignored: IOException) {
-            false
-        }
     }
 
     private fun cleanupDeposit(depositId: String, depositBlobs: VaultBlobs, metaFile: File, keyFile: File) {
@@ -683,7 +768,7 @@ internal class VaultDeposit(
             }
             val iv = ByteArray(ivSize).also(input::readFully)
             val dataSize = input.readInt()
-            if (dataSize !in 1..1_048_576) {
+            if (dataSize !in 1..DEPOSIT_MAX_READ_META_BYTES) {
                 return@readData null
             }
             val data = ByteArray(dataSize).also(input::readFully)
@@ -699,7 +784,7 @@ internal class VaultDeposit(
             val sourcePath = input.readUTF()
             val albumPath = input.readUTF().ifEmpty { null }
             val folderCount = input.readInt()
-            if (folderCount !in 0..256) {
+            if (folderCount !in 0..DEPOSIT_MAX_READ_FOLDERS) {
                 return@use null
             }
             val folders = List(folderCount) {

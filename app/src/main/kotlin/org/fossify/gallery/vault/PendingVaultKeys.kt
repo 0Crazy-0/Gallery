@@ -32,16 +32,20 @@ internal class PendingVaultKeys(
         return true
     }
 
-    /** Saves the keys and leaves the vault open. */
+    /**
+     * Saves the keys, and opens the vault unless it was locked since [generation] was read. Saving does not depend
+     * on that. Returns whether the vault was opened.
+     */
     @Synchronized
-    fun commit() {
+    fun commit(generation: Long): Boolean {
         check(!isFinished)
         check(replaced != null || !environment.store.exists()) { "There is a vault already" }
         environment.store.save(keys)
         replaced?.let { delete(it) }
-        environment.session.open(masterKey)
+        val isOpen = environment.session.open(masterKey, generation)
         environment.limiter.reset()
         finish()
+        return isOpen
     }
 
     @Synchronized

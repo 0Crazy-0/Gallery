@@ -10,6 +10,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
+import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.graphics.drawable.toDrawable
@@ -48,8 +49,7 @@ import org.fossify.gallery.helpers.TYPE_IMAGES
 import org.fossify.gallery.helpers.TYPE_SVGS
 import org.fossify.gallery.helpers.TYPE_VIDEOS
 import org.fossify.gallery.vault.Vault
-import org.fossify.gallery.vault.VaultConflictResolution
-import org.fossify.gallery.vault.VaultConflictResolver
+import org.fossify.gallery.vault.VaultConflictWaits
 import org.fossify.gallery.vault.VaultDialogs
 import org.fossify.gallery.vault.VaultItem
 import org.fossify.gallery.vault.VaultPhotoPage
@@ -60,10 +60,9 @@ import org.fossify.gallery.vault.VaultShares
 import org.fossify.gallery.vault.VaultVideoPage
 import org.fossify.gallery.vault.VaultViewerPage
 import org.fossify.gallery.vault.retrieveOverlay
+import org.fossify.gallery.vault.vaultConflictResolver
 import org.fossify.gallery.vault.vaultContentUri
 import java.io.File
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.atomic.AtomicReference
 
 /** The counterpart of ViewPagerActivity for vault items, built on the same layouts. */
 class VaultViewerActivity : BaseViewerActivity() {
@@ -93,6 +92,7 @@ class VaultViewerActivity : BaseViewerActivity() {
     private var originalBrightness: Float? = null
     private var editedId: String? = null
     private var isSharing = false
+    private val conflictWaits = VaultConflictWaits()
 
     private val editLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val savedId = result.data?.getStringExtra(VaultEditActivity.EXTRA_SAVED_ID)
@@ -179,6 +179,7 @@ class VaultViewerActivity : BaseViewerActivity() {
     }
 
     override fun onDestroy() {
+        conflictWaits.close()
         releasePages()
         sessionGuard.onDestroy()
         ColorModeHelper.resetColorMode(this)
@@ -434,20 +435,7 @@ class VaultViewerActivity : BaseViewerActivity() {
         ) { destinationPath ->
             val destination = File(destinationPath)
             val busy = retrieveOverlay(includesAlbums = false, looseItems = listOf(item))
-            val resolver = VaultConflictResolver { existing ->
-                val result = AtomicReference(VaultConflictResolution.SKIP)
-                val latch = CountDownLatch(1)
-                runOnUiThread {
-                    busy?.pause()
-                    VaultDialogs.showConflictDialog(this, existing) { chosen ->
-                        busy?.show()
-                        result.set(chosen)
-                        latch.countDown()
-                    }
-                }
-                latch.await()
-                result.get()
-            }
+            val resolver = vaultConflictResolver(conflictWaits, busy)
 
             if (busy == null) {
                 toast(R.string.vault_retrieving)
@@ -468,6 +456,10 @@ class VaultViewerActivity : BaseViewerActivity() {
                         removeItem(item.id)
                     } else if (report.failures.isNotEmpty()) {
                         toast(getString(R.string.vault_retrieve_partial, report.moved, report.failures.size))
+                    } else if (report.notSynced > 0) {
+                        val count = report.notSynced
+                        val message = resources.getQuantityString(R.plurals.vault_retrieved_not_synced, count, count)
+                        toast(message, Toast.LENGTH_LONG)
                     }
                 }
             }

@@ -1,7 +1,6 @@
 package org.fossify.gallery.vault
 
 import java.io.File
-import java.io.IOException
 
 internal data class VaultRecoveryResult(
     val duplicates: List<String>,
@@ -63,7 +62,7 @@ internal class VaultRecovery(private val operation: VaultOperation) {
 
     private fun recover(item: VaultItem, albums: Map<String, VaultAlbum>): String? {
         when (item.state) {
-            VaultItemState.PENDING -> operation.discard(item)
+            VaultItemState.PENDING -> return recoverImport(item, albums)
             VaultItemState.VERIFIED -> return finishImport(item, albums)
             VaultItemState.RESTORING -> finishRestore(item)
             VaultItemState.REMOVING -> operation.remove(item)
@@ -73,16 +72,83 @@ internal class VaultRecovery(private val operation: VaultOperation) {
         return null
     }
 
+    /**
+     * The copy may be whole although it never got recorded as verified, as saving that can fail. It is only dropped
+     * if the original is proven to be there to be kept instead, or if there is no whole copy to lose. An unfinished
+     * edit is always dropped: it never had a file outside, and what it was made from is still in the vault.
+     */
+    private fun recoverImport(item: VaultItem, albums: Map<String, VaultAlbum>): String? {
+        // its path is a made up one, so nothing outside is looked at or cleaned up for it
+        if (item.isEdit) {
+            operation.discard(item)
+            return null
+        }
+
+        val source = File(item.sourcePath)
+        val isUntouched = source.exists() && source.length() == item.size && source.lastModified() == item.modified
+        val blobs = operation.blobs
+        val sha256 = blobs.recoverableHash(item.id, item.size)
+        // matching size and date do not prove that it still holds what was copied, so they only count when there is no
+        // copy that could be whole; one that cannot be read right now may be the only one
+        val isSpare = if (sha256 != null) source.holds(sha256) else isUntouched && !blobs.mayBeWhole(item.id, item.size)
+        if (isSpare) {
+            operation.discard(item)
+            return null
+        }
+
+        // without access, an original that is there can look as if it was gone
+        if (!operation.platform.canModifyStorage()) {
+            return null
+        }
+
+        if (sha256 != null) {
+            return adoptCopy(item.copy(sha256 = sha256), albums)
+        }
+
+        val isNothingWritten = !blobs.blob(item.id).exists() && !blobs.temporaryBlob(item.id).exists()
+        if (isNothingWritten) {
+            operation.discard(item)
+        }
+
+        return null
+    }
+
+    /**
+     * Stores the whole copy of a pending [item]. An original that was never recorded as verified is not deleted, and
+     * the item is not recorded as verified on the way, as that would let a later recovery delete it.
+     */
+    private fun adoptCopy(item: VaultItem, albums: Map<String, VaultAlbum>): String? {
+        // left pending, for the next time, if the blob is not sure to stay in place
+        if (!operation.blobs.publishLeftBehind(item.id) || !operation.blobs.trySyncBlobDirectory()) {
+            return null
+        }
+
+        val source = File(item.sourcePath)
+        if (source.exists()) {
+            operation.catalog.save(item.copy(state = VaultItemState.STORED))
+            return source.path
+        }
+
+        operation.completeImport(item, albums)
+        return null
+    }
+
     private fun finishImport(item: VaultItem, albums: Map<String, VaultAlbum>): String? {
         if (!operation.platform.canModifyStorage()) {
             return null
         }
 
         val source = File(item.sourcePath)
+        // left as it is, for the next time, if the blob is there but not sure to stay there
+        if (operation.blobs.publishLeftBehind(item.id) && !operation.blobs.trySyncBlobDirectory()) {
+            return null
+        }
+
         val isSound = operation.blobs.matches(operation.blobs.blob(item.id), item.id, item.sha256)
         when {
             !source.exists() -> if (isSound) operation.completeImport(item, albums)
-            !isSound -> operation.discard(item)
+            // the copy can only go if the original still holds what was copied, even while it cannot be read
+            !isSound -> if (source.holds(item.sha256)) operation.discard(item)
             // something else is at that path by now, and it may be the only copy of it
             !source.holds(item.sha256) -> {
                 operation.catalog.save(item.copy(state = VaultItemState.STORED))
@@ -106,19 +172,13 @@ internal class VaultRecovery(private val operation: VaultOperation) {
         when {
             temporary.exists() -> if (temporary.delete()) operation.catalog.save(stored)
             target.holds(item.sha256) -> {
+                val isDurable = target.parentFile?.trySyncDirectory() == true
                 operation.platform.onRestored(target.path)
-                operation.remove(item)
+                // the copy outside may not survive a power loss, so the one in the vault stays
+                if (isDurable) operation.remove(item) else operation.catalog.save(stored)
             }
 
             else -> operation.catalog.save(stored)
-        }
-    }
-
-    private fun File.holds(sha256: String): Boolean {
-        return try {
-            isFile && sha256() == sha256
-        } catch (ignored: IOException) {
-            false
         }
     }
 }

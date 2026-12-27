@@ -52,7 +52,8 @@ internal class VaultEditor(private val operation: VaultOperation, private val va
             size = edit.content.size.toLong(),
             modified = System.currentTimeMillis(),
             state = VaultItemState.PENDING,
-            sha256 = ""
+            sha256 = "",
+            isEdit = true
         )
         operation.catalog.save(item)
 
@@ -167,7 +168,7 @@ internal class VaultEditor(private val operation: VaultOperation, private val va
         blobs.publish(item.id)
         edit.thumbnail?.let { blobs.writeThumbnail(item.id, it) }
 
-        val stored = item.copy(state = VaultItemState.STORED, sha256 = sha256)
+        val stored = item.copy(state = VaultItemState.STORED, sha256 = sha256, isEdit = false)
         operation.catalog.save(stored)
         return stored
     }

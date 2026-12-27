@@ -10,13 +10,15 @@ import java.util.UUID
 
 internal const val VAULT_SHARE_PATH = "shared"
 private const val SHARE_LIFETIME_MILLIS = 10 * 60 * 1000L
-private const val MAX_SHARES = 5
 
 /**
  * The items the user has chosen to share. Each one keeps a decrypting channel to that single file open, so that the
  * app receiving it can read it after the vault has locked. Nothing is decrypted to disk, and access expires.
  */
 internal object VaultShares {
+    /** How many shares stay open at once. Creating more revokes the oldest ones. */
+    const val MAX_SHARES = 5
+
     private val channels = LinkedHashMap<String, SeekableByteChannel>()
     private val handler = Handler(Looper.getMainLooper())
 

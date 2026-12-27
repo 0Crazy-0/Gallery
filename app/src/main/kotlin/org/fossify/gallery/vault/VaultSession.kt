@@ -3,18 +3,34 @@ package org.fossify.gallery.vault
 /** Holds the master key while the vault is open. It is never written anywhere. */
 internal class VaultSession {
     private var masterKey: ByteArray? = null
+    private var lockCount = 0L
+
+    /** To be read before starting to authenticate, and handed to [open] so that a lock in between prevails. */
+    val generation: Long
+        @Synchronized get() = lockCount
 
     val isUnlocked: Boolean
         @Synchronized get() = masterKey != null
 
+    /** Opens with a copy of [key], unless the vault was locked since [expectedGeneration] was read. */
     @Synchronized
-    fun open(key: ByteArray) {
-        lock()
+    fun open(key: ByteArray, expectedGeneration: Long): Boolean {
+        if (expectedGeneration != lockCount) {
+            return false
+        }
+
+        wipe()
         masterKey = key.copyOf()
+        return true
     }
 
     @Synchronized
     fun lock() {
+        lockCount++
+        wipe()
+    }
+
+    private fun wipe() {
         masterKey?.fill(0)
         masterKey = null
     }

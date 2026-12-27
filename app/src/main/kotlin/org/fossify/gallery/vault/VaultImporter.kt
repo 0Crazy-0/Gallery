@@ -2,7 +2,6 @@ package org.fossify.gallery.vault
 
 import org.fossify.gallery.helpers.TYPE_VIDEOS
 import java.io.File
-import java.io.IOException
 import java.util.UUID
 
 /** Moves files into the vault. An original is only deleted once its copy has been decrypted and compared. */
@@ -17,7 +16,13 @@ internal class VaultImporter(private val operation: VaultOperation, private val 
         val albumIds = createAlbums(plan.folders)
         val albums = operation.catalog.albums().associateBy { it.id }
         val report = transferEach(plan.files, listener) {
-            VaultTransferResult(it.file.path, importFile(it, albumIds[it.albumPath], albums))
+            // whatever goes wrong with one file, the rest are still moved and all of them reported
+            val outcome = try {
+                importFile(it, albumIds[it.albumPath], albums)
+            } catch (ignored: Exception) {
+                VaultOutcome.COPY_FAILED
+            }
+            VaultTransferResult(it.file.path, outcome)
         }
 
         operation.catalog.pruneEmptyAlbums()
@@ -78,24 +83,31 @@ internal class VaultImporter(private val operation: VaultOperation, private val 
         operation.catalog.save(item)
         operation.checkpoint(VaultStep.IMPORT_JOURNALED)
 
+        // set once the copy is proven good, from which point it must outlive an original that disappears
+        var proven: VaultItem? = null
         val verified = try {
-            copyIntoVault(item, source)
-        } catch (ignored: IOException) {
-            null
-        } catch (ignored: SecurityException) {
+            proven = encryptIntoVault(item, source)
+            proven?.also { publishIntoVault(it, source) }
+        } catch (ignored: Exception) {
+            // saving to the catalog can fail with more than an IOException
             null
         }
 
-        if (verified == null) {
+        if (verified != null) {
+            return deleteOriginal(verified, source, albums)
+        }
+
+        val copy = proven
+        if (copy == null || source.exists()) {
             operation.discard(item)
             return VaultOutcome.COPY_FAILED
         }
 
-        return deleteOriginal(verified, source, albums)
+        return keepOnlyCopy(copy, albums)
     }
 
     /** Returns null if what ended up in the vault is not what was read. */
-    private fun copyIntoVault(item: VaultItem, source: File): VaultItem? {
+    private fun encryptIntoVault(item: VaultItem, source: File): VaultItem? {
         val blobs = operation.blobs
         val sha256 = blobs.encrypt(item.id, source)
         operation.checkpoint(VaultStep.BLOB_ENCRYPTED)
@@ -103,20 +115,39 @@ internal class VaultImporter(private val operation: VaultOperation, private val 
             return null
         }
 
-        blobs.publish(item.id)
-        operation.checkpoint(VaultStep.BLOB_PUBLISHED)
-        operation.platform.createThumbnail(source)?.let { blobs.writeThumbnail(item.id, it) }
+        return item.copy(state = VaultItemState.VERIFIED, sha256 = sha256)
+    }
 
-        val verified = item.copy(state = VaultItemState.VERIFIED, sha256 = sha256)
+    private fun publishIntoVault(verified: VaultItem, source: File) {
+        val blobs = operation.blobs
+        blobs.publish(verified.id)
+        operation.checkpoint(VaultStep.BLOB_PUBLISHED)
+        operation.platform.createThumbnail(source)?.let { blobs.writeThumbnail(verified.id, it) }
+
         operation.catalog.save(verified)
         operation.checkpoint(VaultStep.IMPORT_VERIFIED)
-        return verified
+    }
+
+    /** For a failure after the original has already gone. Recorded as verified first, so that recovery keeps it. */
+    private fun keepOnlyCopy(item: VaultItem, albums: Map<String, VaultAlbum>): VaultOutcome {
+        operation.catalog.save(item)
+        // left as verified if the blob is not sure to stay in place, so that recovery finishes it later
+        if (!operation.blobs.publishLeftBehind(item.id) || !operation.blobs.trySyncBlobDirectory()) {
+            return VaultOutcome.COPY_FAILED
+        }
+
+        operation.completeImport(item, albums)
+        return VaultOutcome.MOVED
     }
 
     private fun deleteOriginal(item: VaultItem, source: File, albums: Map<String, VaultAlbum>): VaultOutcome {
         // a file that is gone by now leaves the copy in the vault as the only one, so that one stays
         if (source.exists()) {
-            if (source.length() != item.size || source.lastModified() != item.modified) {
+            val isUnchanged = source.length() == item.size &&
+                source.lastModified() == item.modified &&
+                source.holds(item.sha256)
+            // it may have gone while being read, which again leaves the copy in the vault as the only one
+            if (!isUnchanged && source.exists()) {
                 operation.discard(item)
                 return VaultOutcome.SOURCE_CHANGED
             }

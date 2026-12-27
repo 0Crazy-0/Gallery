@@ -33,7 +33,8 @@ internal class VaultOperation(
 
     /** Records that the original is gone, which makes [item] a regular member of the vault. */
     fun completeImport(item: VaultItem, albums: Map<String, VaultAlbum>) {
-        File(item.sourcePath).parentFile?.syncDirectory()
+        // the original is already gone, so what is left to record goes ahead even if this fails
+        File(item.sourcePath).parentFile?.trySyncDirectory()
         platform.onRemoved(item.sourcePath)
         // deleting only works on folders that have been left empty, whose names would give the albums away
         generateSequence(albums[item.albumId]) { albums[it.parentId] }

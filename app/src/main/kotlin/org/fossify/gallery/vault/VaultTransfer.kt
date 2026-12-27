@@ -11,15 +11,21 @@ internal enum class VaultOutcome {
     SOURCE_MISSING,
     SOURCE_CHANGED,
     COPY_FAILED,
-    DELETE_FAILED
+    DELETE_FAILED,
+
+    /** Restored, but it could not be confirmed that the file will stay there, so it is in the vault too. */
+    RESTORED_NOT_SYNCED
 }
 
 internal data class VaultTransferResult(val path: String, val outcome: VaultOutcome)
 
+private val NOT_FAILURES = setOf(VaultOutcome.MOVED, VaultOutcome.SKIPPED, VaultOutcome.RESTORED_NOT_SYNCED)
+
 /** What happened to each file. Files left out by cancelling are not listed. */
 internal class VaultTransferReport(val results: List<VaultTransferResult>) {
     val moved get() = results.count { it.outcome == VaultOutcome.MOVED }
-    val failures get() = results.filter { it.outcome != VaultOutcome.MOVED && it.outcome != VaultOutcome.SKIPPED }
+    val notSynced get() = results.count { it.outcome == VaultOutcome.RESTORED_NOT_SYNCED }
+    val failures get() = results.filter { it.outcome !in NOT_FAILURES }
 }
 
 internal interface VaultTransferListener {

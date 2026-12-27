@@ -90,10 +90,78 @@ internal class VaultBlobs(directory: File, private val masterKey: ByteArray) {
         }
     }
 
+    /** Like [matches], with the key of [id] at hand instead of the saved one, which may not be there yet. */
+    fun matches(file: File, id: String, sha256: String, itemKey: ByteArray): Boolean {
+        return try {
+            decrypting(streamingWith(itemKey), file, id).use { it.copyHashing() } == sha256
+        } catch (ignored: IOException) {
+            false
+        }
+    }
+
+    /** Whether there is a copy of [id] long enough to hold [size] bytes, which does not prove that it does. */
+    fun mayBeWhole(id: String, size: Long): Boolean {
+        val temporary = temporaryBlob(id)
+        // encrypting only adds to the size
+        return blob(id).isFile || temporary.isFile && temporary.length() >= size
+    }
+
+    /**
+     * The SHA-256 of a whole copy of [id], which the journal may not have recorded as verified, or null if there is
+     * none. Only verified copies get published. A temporary one has to hold [size] bytes: as it is authenticated,
+     * decrypting it to the end proves that they are the ones that were written.
+     */
+    fun recoverableHash(id: String, size: Long): String? {
+        val isPublished = blob(id).isFile
+        val copy = if (isPublished) blob(id) else temporaryBlob(id)
+        // one that is shorter than that cannot be whole, which saves decrypting it
+        if (!mayBeWhole(id, size)) {
+            return null
+        }
+
+        var count = 0L
+        val counter = object : OutputStream() {
+            override fun write(byte: Int) {
+                count++
+            }
+
+            override fun write(bytes: ByteArray, offset: Int, length: Int) {
+                count += length
+            }
+        }
+
+        return try {
+            val sha256 = open(id, copy, id).use { it.copyHashing(counter) }
+            sha256.takeIf { isPublished || count == size }
+        } catch (ignored: IOException) {
+            null
+        }
+    }
+
     fun publish(id: String) {
         Files.move(temporaryBlob(id).toPath(), blob(id).toPath(), StandardCopyOption.ATOMIC_MOVE)
         blobDirectory.syncDirectory()
     }
+
+    /**
+     * Moves into place a verified copy that [publish] left behind, without asking for it to be synced. Returns
+     * whether the blob is there. Only for ids that are recorded as verified, or whose whole copy was just read.
+     *
+     * Callers MUST get true from [trySyncBlobDirectory] before recording the item as stored, or deleting anything
+     * that could be needed to finish the publication.
+     */
+    fun publishLeftBehind(id: String): Boolean {
+        if (!blob(id).isFile && temporaryBlob(id).isFile) {
+            temporaryBlob(id).renameTo(blob(id))
+        }
+        return blob(id).isFile
+    }
+
+    /**
+     * Makes the blobs moved into place stay there after a power loss, including those whose publication failed
+     * halfway. Returns false if that could not be done.
+     */
+    fun trySyncBlobDirectory(): Boolean = blobDirectory.trySyncDirectory()
 
     fun writeThumbnail(id: String, content: ByteArray) {
         seal(id, thumbnail(id), "$id/thumb") { it.write(content) }
@@ -143,9 +211,13 @@ internal class VaultBlobs(directory: File, private val masterKey: ByteArray) {
     }
 
     private fun open(itemId: String, file: File, associatedData: String): InputStream {
+        return decrypting(streamingFor(itemId), file, associatedData)
+    }
+
+    private fun decrypting(cipher: AesGcmHkdfStreaming, file: File, associatedData: String): InputStream {
         val input = file.inputStream()
         return try {
-            streamingFor(itemId).newDecryptingStream(input, associatedData.toByteArray())
+            cipher.newDecryptingStream(input, associatedData.toByteArray())
         } catch (error: GeneralSecurityException) {
             input.close()
             throw IOException("Could not decrypt", error)
@@ -159,11 +231,14 @@ internal class VaultBlobs(directory: File, private val masterKey: ByteArray) {
         }
         val itemKey = loadItemKey(id, file) ?: throw IOException("Could not unwrap item key")
         return try {
-            AesGcmHkdfStreaming(itemKey, HKDF_ALGORITHM, VAULT_KEY_SIZE_BYTES, SEGMENT_SIZE_BYTES, 0)
+            streamingWith(itemKey)
         } finally {
             itemKey.fill(0)
         }
     }
+
+    private fun streamingWith(itemKey: ByteArray) =
+        AesGcmHkdfStreaming(itemKey, HKDF_ALGORITHM, VAULT_KEY_SIZE_BYTES, SEGMENT_SIZE_BYTES, 0)
 
     private fun loadItemKey(id: String, file: File): ByteArray? {
         return try {

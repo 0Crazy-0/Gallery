@@ -474,9 +474,17 @@
         <item quantity="one">Moved %d file to the vault.</item>
         <item quantity="other">Moved %d files to the vault.</item>
     </plurals>
+    <plurals name="vault_share_limit">
+        <item quantity="one">You can share only %d file at a time.</item>
+        <item quantity="other">You can share up to %d files at a time.</item>
+    </plurals>
     <plurals name="vault_retrieved_count">
         <item quantity="one">Retrieved %d file from the vault.</item>
         <item quantity="other">Retrieved %d files from the vault.</item>
+    </plurals>
+    <plurals name="vault_retrieved_not_synced">
+        <item quantity="one">%d file was copied out, but saving it could not be confirmed. It is still in the vault too.</item>
+        <item quantity="other">%d files were copied out, but saving them could not be confirmed. They are still in the vault too.</item>
     </plurals>
     <plurals name="vault_skipped_non_media">
         <item quantity="one">%d non-media file will stay in place.</item>
