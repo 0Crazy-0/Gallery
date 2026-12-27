@@ -336,18 +336,19 @@ internal class VaultDeposit(
             }
 
             val source = File(meta.sourcePath)
-            if (source.exists()) {
+            // asked only once, so that an original which shows up meanwhile is never deleted without the check below
+            val sourceExisted = source.exists()
+            if (sourceExisted) {
                 if (!platform.canModifyStorage()) {
                     return null
                 }
                 // the original only goes once the deposited copy is proven to decrypt to it, which takes a while,
-                // so the original itself is looked at afterwards
+                // so what the original holds is read afterwards
                 if (!operation.blobs.matches(targetBlob, depositId, meta.sha256, itemKey)) {
                     return null
                 }
             }
 
-            val sourceExisted = source.exists()
             var duplicatePath = ""
             if (sourceExisted) {
                 if (source.holds(meta.sha256)) {
