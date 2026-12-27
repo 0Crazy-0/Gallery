@@ -99,6 +99,13 @@ internal class VaultBlobs(directory: File, private val masterKey: ByteArray) {
         }
     }
 
+    /** Whether there is a copy of [id] long enough to hold [size] bytes, which does not prove that it does. */
+    fun mayBeWhole(id: String, size: Long): Boolean {
+        val temporary = temporaryBlob(id)
+        // encrypting only adds to the size
+        return blob(id).isFile || temporary.isFile && temporary.length() >= size
+    }
+
     /**
      * The SHA-256 of a whole copy of [id], which the journal may not have recorded as verified, or null if there is
      * none. Only verified copies get published. A temporary one has to hold [size] bytes: as it is authenticated,
@@ -108,7 +115,7 @@ internal class VaultBlobs(directory: File, private val masterKey: ByteArray) {
         val isPublished = blob(id).isFile
         val copy = if (isPublished) blob(id) else temporaryBlob(id)
         // one that is shorter than that cannot be whole, which saves decrypting it
-        if (!copy.isFile || !isPublished && copy.length() < size) {
+        if (!mayBeWhole(id, size)) {
             return null
         }
 
@@ -138,7 +145,7 @@ internal class VaultBlobs(directory: File, private val masterKey: ByteArray) {
 
     /**
      * Moves into place a verified copy that [publish] left behind, without asking for it to be synced. Returns
-     * whether the blob is there. Only for ids that are recorded as verified.
+     * whether the blob is there. Only for ids that are recorded as verified, or whose whole copy was just read.
      *
      * Callers MUST get true from [trySyncBlobDirectory] before recording the item as stored, or deleting anything
      * that could be needed to finish the publication.

@@ -2,7 +2,6 @@ package org.fossify.gallery.vault
 
 import org.fossify.gallery.helpers.TYPE_VIDEOS
 import java.io.File
-import java.io.IOException
 import java.util.UUID
 
 /** Moves files into the vault. An original is only deleted once its copy has been decrypted and compared. */
@@ -17,7 +16,13 @@ internal class VaultImporter(private val operation: VaultOperation, private val 
         val albumIds = createAlbums(plan.folders)
         val albums = operation.catalog.albums().associateBy { it.id }
         val report = transferEach(plan.files, listener) {
-            VaultTransferResult(it.file.path, importFile(it, albumIds[it.albumPath], albums))
+            // whatever goes wrong with one file, the rest are still moved and all of them reported
+            val outcome = try {
+                importFile(it, albumIds[it.albumPath], albums)
+            } catch (ignored: Exception) {
+                VaultOutcome.COPY_FAILED
+            }
+            VaultTransferResult(it.file.path, outcome)
         }
 
         operation.catalog.pruneEmptyAlbums()
@@ -83,9 +88,8 @@ internal class VaultImporter(private val operation: VaultOperation, private val 
         val verified = try {
             proven = encryptIntoVault(item, source)
             proven?.also { publishIntoVault(it, source) }
-        } catch (ignored: IOException) {
-            null
-        } catch (ignored: SecurityException) {
+        } catch (ignored: Exception) {
+            // saving to the catalog can fail with more than an IOException
             null
         }
 
@@ -126,12 +130,7 @@ internal class VaultImporter(private val operation: VaultOperation, private val 
 
     /** For a failure after the original has already gone. Recorded as verified first, so that recovery keeps it. */
     private fun keepOnlyCopy(item: VaultItem, albums: Map<String, VaultAlbum>): VaultOutcome {
-        try {
-            operation.catalog.save(item)
-        } catch (ignored: Exception) {
-            // still pending, with its copy in place, so that recovery picks it up; the rest of the batch goes on
-            return VaultOutcome.COPY_FAILED
-        }
+        operation.catalog.save(item)
         // left as verified if the blob is not sure to stay in place, so that recovery finishes it later
         if (!operation.blobs.publishLeftBehind(item.id) || !operation.blobs.trySyncBlobDirectory()) {
             return VaultOutcome.COPY_FAILED

@@ -10,6 +10,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
+import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.graphics.drawable.toDrawable
@@ -455,6 +456,10 @@ class VaultViewerActivity : BaseViewerActivity() {
                         removeItem(item.id)
                     } else if (report.failures.isNotEmpty()) {
                         toast(getString(R.string.vault_retrieve_partial, report.moved, report.failures.size))
+                    } else if (report.notSynced > 0) {
+                        val count = report.notSynced
+                        val message = resources.getQuantityString(R.plurals.vault_retrieved_not_synced, count, count)
+                        toast(message, Toast.LENGTH_LONG)
                     }
                 }
             }

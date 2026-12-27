@@ -103,7 +103,7 @@ internal class VaultRetriever(private val operation: VaultOperation, private val
         if (!isDurable) {
             // the copy outside may not survive a power loss, so the one in the vault stays
             operation.catalog.save(item)
-            return VaultOutcome.COPY_FAILED
+            return VaultOutcome.RESTORED_NOT_SYNCED
         }
         operation.remove(journaled)
         return VaultOutcome.MOVED

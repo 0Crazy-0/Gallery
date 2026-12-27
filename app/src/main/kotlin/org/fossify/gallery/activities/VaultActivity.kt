@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Intent
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.core.content.edit
 import androidx.recyclerview.widget.GridLayoutManager
@@ -1323,8 +1324,13 @@ class VaultActivity : SimpleActivity() {
                     }
                     if (report.failures.isNotEmpty()) {
                         toast(getString(R.string.vault_retrieve_partial, report.moved, report.failures.size))
-                    } else {
+                    } else if (report.moved > 0 || report.notSynced == 0) {
                         toast(resources.getQuantityString(R.plurals.vault_retrieved_count, report.moved, report.moved))
+                    }
+                    if (report.notSynced > 0) {
+                        val count = report.notSynced
+                        val message = resources.getQuantityString(R.plurals.vault_retrieved_not_synced, count, count)
+                        toast(message, Toast.LENGTH_LONG)
                     }
                     loadContents()
                 }

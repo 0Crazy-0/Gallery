@@ -88,8 +88,9 @@ internal class VaultRecovery(private val operation: VaultOperation) {
         val isUntouched = source.exists() && source.length() == item.size && source.lastModified() == item.modified
         val blobs = operation.blobs
         val sha256 = blobs.recoverableHash(item.id, item.size)
-        // matching size and date do not prove that it still holds what was copied
-        val isSpare = if (sha256 == null) isUntouched else source.holds(sha256)
+        // matching size and date do not prove that it still holds what was copied, so they only count when there is no
+        // copy that could be whole; one that cannot be read right now may be the only one
+        val isSpare = if (sha256 != null) source.holds(sha256) else isUntouched && !blobs.mayBeWhole(item.id, item.size)
         if (isSpare) {
             operation.discard(item)
             return null
@@ -100,18 +101,35 @@ internal class VaultRecovery(private val operation: VaultOperation) {
             return null
         }
 
-        val isNothingWritten = !blobs.blob(item.id).exists() && !blobs.temporaryBlob(item.id).exists()
-        // an original that was never recorded as verified is not deleted here
         if (sha256 != null) {
-            val verified = item.copy(state = VaultItemState.VERIFIED, sha256 = sha256)
-            operation.catalog.save(verified)
-            return finishImport(verified, albums)
+            return adoptCopy(item.copy(sha256 = sha256), albums)
         }
 
+        val isNothingWritten = !blobs.blob(item.id).exists() && !blobs.temporaryBlob(item.id).exists()
         if (isNothingWritten) {
             operation.discard(item)
         }
 
+        return null
+    }
+
+    /**
+     * Stores the whole copy of a pending [item]. An original that was never recorded as verified is not deleted, and
+     * the item is not recorded as verified on the way, as that would let a later recovery delete it.
+     */
+    private fun adoptCopy(item: VaultItem, albums: Map<String, VaultAlbum>): String? {
+        // left pending, for the next time, if the blob is not sure to stay in place
+        if (!operation.blobs.publishLeftBehind(item.id) || !operation.blobs.trySyncBlobDirectory()) {
+            return null
+        }
+
+        val source = File(item.sourcePath)
+        if (source.exists()) {
+            operation.catalog.save(item.copy(state = VaultItemState.STORED))
+            return source.path
+        }
+
+        operation.completeImport(item, albums)
         return null
     }
 
