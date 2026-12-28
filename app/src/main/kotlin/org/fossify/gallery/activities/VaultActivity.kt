@@ -353,14 +353,19 @@ class VaultActivity : SimpleActivity() {
             val viewType = currentViewType()
             findItem(R.id.vault_column_count)?.isVisible = viewType == VIEW_TYPE_GRID
             findItem(R.id.vault_toggle_filename)?.isVisible = !showingAlbums && viewType == VIEW_TYPE_GRID
-            findItem(R.id.vault_enable_biometric)?.isVisible = VaultBiometrics.isAvailable(this@VaultActivity)
+            findItem(R.id.vault_enable_biometric)?.isVisible = false
         }
+        val canUseBiometric = VaultBiometrics.isAvailable(this@VaultActivity)
         ensureBackgroundThread {
             val hasPin = vault.hasPin
+            val hasBiometric = vault.hasBiometric
             runOnUiThread {
                 if (!isFinishing && !isDestroyed) {
-                    binding.vaultMenu.requireToolbar().menu.findItem(R.id.vault_change_pin)?.title =
-                        getString(if (hasPin) R.string.vault_change_pin else R.string.vault_set_pin)
+                    binding.vaultMenu.requireToolbar().menu.apply {
+                        findItem(R.id.vault_change_pin)?.title =
+                            getString(if (hasPin) R.string.vault_change_pin else R.string.vault_set_pin)
+                        findItem(R.id.vault_enable_biometric)?.isVisible = canUseBiometric && !hasBiometric
+                    }
                 }
             }
         }
@@ -842,6 +847,9 @@ class VaultActivity : SimpleActivity() {
                                 setBiometricInvalidated(false)
                             }
                             runOnUiThread {
+                                if (ok) {
+                                    updateMenuState()
+                                }
                                 toast(if (ok) R.string.vault_biometric_enabled else R.string.vault_biometric_failed)
                             }
                         }
