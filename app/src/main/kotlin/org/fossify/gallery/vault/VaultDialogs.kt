@@ -23,6 +23,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.widget.AppCompatEditText
+import androidx.core.content.edit
 import androidx.core.view.AccessibilityDelegateCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
@@ -44,11 +45,16 @@ import org.fossify.gallery.helpers.TYPE_RAWS
 import org.fossify.gallery.helpers.TYPE_SVGS
 import org.fossify.gallery.helpers.TYPE_VIDEOS
 import java.io.File
+import java.security.MessageDigest
+import java.util.Base64
 
 /** All dialogs used by the vault. Every dialog sets FLAG_SECURE to prevent screenshots and recents previews. */
 internal object VaultDialogs {
 
     private const val RECOVERY_CODE_CLIPBOARD_TTL_MS = 60_000L
+    private const val PREFS_NAME = "Prefs"
+    private const val PREF_RECOVERY_CLIP_HASH = "vault_recovery_clip_hash"
+    private const val PREF_RECOVERY_CLIP_DEADLINE = "vault_recovery_clip_deadline"
     private val clipboardHandler = Handler(Looper.getMainLooper())
     private var pendingClipboardClear: Runnable? = null
 
@@ -525,28 +531,90 @@ internal object VaultDialogs {
                 putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
             }
         }
+        val expectedHash = sha256(text)
+        val deadline = System.currentTimeMillis() + RECOVERY_CODE_CLIPBOARD_TTL_MS
+        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+            putString(PREF_RECOVERY_CLIP_HASH, expectedHash)
+            putLong(PREF_RECOVERY_CLIP_DEADLINE, deadline)
+        }
         clipboard.setPrimaryClip(clip)
-        scheduleClipboardClear(appContext)
+        scheduleClipboardClear(appContext, RECOVERY_CODE_CLIPBOARD_TTL_MS)
         activity.toast(R.string.vault_recovery_code_copied)
     }
 
-    private fun scheduleClipboardClear(appContext: Context) {
+    /** Clears a previously copied recovery code if its deadline has passed and it is still the active clip. */
+    fun clearExpiredRecoveryCodeClip(context: Context) {
+        val appContext = context.applicationContext
+        val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val deadline = prefs.getLong(PREF_RECOVERY_CLIP_DEADLINE, 0L)
+        val expectedHash = prefs.getString(PREF_RECOVERY_CLIP_HASH, null)
+        if (deadline == 0L || expectedHash == null) {
+            return
+        }
+        val remaining = deadline - System.currentTimeMillis()
+        if (remaining > 0L) {
+            if (pendingClipboardClear == null) {
+                scheduleClipboardClear(appContext, remaining)
+            }
+            return
+        }
+        clearRecoveryCodeClipIfCurrent(appContext, expectedHash)
+    }
+
+    private fun scheduleClipboardClear(appContext: Context, delayMs: Long) {
         pendingClipboardClear?.let(clipboardHandler::removeCallbacks)
         val clearTask = Runnable {
             pendingClipboardClear = null
-            clearClipboard(appContext)
+            val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val expectedHash = prefs.getString(PREF_RECOVERY_CLIP_HASH, null) ?: return@Runnable
+            val deadline = prefs.getLong(PREF_RECOVERY_CLIP_DEADLINE, 0L)
+            val remaining = deadline - System.currentTimeMillis()
+            if (remaining > 0L) {
+                scheduleClipboardClear(appContext, remaining)
+                return@Runnable
+            }
+            clearRecoveryCodeClipIfCurrent(appContext, expectedHash)
         }
         pendingClipboardClear = clearTask
-        clipboardHandler.postDelayed(clearTask, RECOVERY_CODE_CLIPBOARD_TTL_MS)
+        clipboardHandler.postDelayed(clearTask, delayMs)
     }
 
-    private fun clearClipboard(context: Context) {
+    private fun clearRecoveryCodeClipIfCurrent(context: Context, expectedHash: String) {
         val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
+        if (!clipboard.hasPrimaryClip()) {
+            clearStoredClipMetadata(context)
+            return
+        }
+        val clip = try {
+            clipboard.primaryClip
+        } catch (ignored: SecurityException) {
+            return
+        } ?: return
+        val currentText = if (clip.itemCount > 0) clip.getItemAt(0)?.text?.toString() else null
+        if (currentText != null && sha256(currentText) == expectedHash) {
+            clearClipboard(clipboard)
+        }
+        clearStoredClipMetadata(context)
+    }
+
+    private fun clearStoredClipMetadata(context: Context) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+            remove(PREF_RECOVERY_CLIP_HASH)
+            remove(PREF_RECOVERY_CLIP_DEADLINE)
+        }
+    }
+
+    private fun clearClipboard(clipboard: ClipboardManager) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             clipboard.clearPrimaryClip()
         } else {
             clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
         }
+    }
+
+    private fun sha256(value: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
+        return Base64.getEncoder().encodeToString(digest)
     }
 
     private fun createPinInput(activity: Activity, hintText: String): AppCompatEditText {

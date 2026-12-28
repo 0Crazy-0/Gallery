@@ -52,16 +52,19 @@ internal class VaultUnlocker(private val environment: VaultEnvironment) {
      */
     @Synchronized
     fun biometricCipher(): VaultBiometricCipherResult {
-        val keys = environment.store.loadOrNull() ?: return VaultBiometricCipherResult.None
-        val box = keys.biometric ?: return VaultBiometricCipherResult.None
+        val snapshot = environment.store.loadSnapshotOrNull() ?: return VaultBiometricCipherResult.None
+        val box = snapshot.keys.biometric ?: return VaultBiometricCipherResult.None
         return try {
-            val cipher = environment.hardware.biometricDecryptCipher(keys.biometricKeyAlias, box.iv)
+            val cipher = environment.hardware.biometricDecryptCipher(snapshot.keys.biometricKeyAlias, box.iv)
             if (cipher != null) {
                 VaultBiometricCipherResult.Available(cipher)
             } else {
-                val saveStatus = environment.store.saveWithDurability(keys.withBiometric(null))
-                if (saveStatus == VaultKeyStore.KeySaveStatus.DURABLE) {
-                    environment.hardware.delete(keys.biometricKeyAlias)
+                val saved = environment.store.saveIfUnchanged(snapshot, snapshot.keys.withBiometric(null))
+                if (saved !is VaultKeyStore.KeyCommitResult.Saved) {
+                    return VaultBiometricCipherResult.Unavailable
+                }
+                if (saved.status == VaultKeyStore.KeySaveStatus.DURABLE) {
+                    environment.hardware.delete(snapshot.keys.biometricKeyAlias)
                 }
                 VaultBiometricCipherResult.Invalidated
             }

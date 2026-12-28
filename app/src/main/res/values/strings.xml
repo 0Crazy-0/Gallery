@@ -446,13 +446,15 @@
     <string name="vault_recovery_code_hint">Recovery code</string>
     <string name="vault_recovery_code_invalid">Invalid recovery code.</string>
     <string name="vault_recovery_code_title">Save your recovery code</string>
-    <string name="vault_recovery_code_warning">If you forget your PIN and fingerprint fails, or if you add or remove a fingerprint or face or disable biometric lock on your phone, this code is the only way to recover your vault.\n\nWrite it down outside your phone. It will not be shown again.\n\nIf you uninstall the app or clear its data, not even this code can recover it.</string>
+    <string name="vault_recovery_code_warning">If you forget your PIN and fingerprint fails, or if PIN unlock is unavailable and you add or remove a fingerprint or face or disable biometric lock on your phone, this code is the only way to recover your vault.\n\nWrite it down outside your phone. It will not be shown again.\n\nIf you uninstall the app or clear its data, not even this code can recover it.</string>
     <string name="vault_recovery_code_warning_biometric">Since no PIN is set, if you add or remove a fingerprint or face on your phone, disable biometric lock, or biometrics stop working, this code is the only way to recover your vault.\n\nWrite it down outside your phone. It will not be shown again.\n\nIf you uninstall the app or clear its data, not even this code can recover it.</string>
     <string name="vault_recovery_code_confirm">I wrote it down</string>
     <string name="vault_recovery_code_copy">Copy code</string>
-    <string name="vault_recovery_code_copied">Recovery code copied. Clipboard clears in 1 minute.</string>
+    <string name="vault_recovery_code_copied">Recovery code copied. The app will try to clear the clipboard in 1 minute.</string>
     <string name="vault_regenerate_recovery_code">Regenerate recovery code</string>
     <string name="vault_recovery_code_regenerated">Recovery code updated. The previous code is no longer valid.</string>
+    <string name="vault_recovery_code_not_synced">Recovery code saved, but storage could not be fully synced. Keep both codes until you confirm the new code works.</string>
+    <string name="vault_credentials_changed">Vault credentials changed. Please try again.</string>
     <string name="vault_conflict_title">File already exists</string>
     <string name="vault_conflict_message">A file named %s already exists at the destination.</string>
     <string name="vault_conflict_keep_both">Keep both</string>

@@ -55,7 +55,9 @@ import org.fossify.gallery.models.Directory
 import org.fossify.gallery.models.Medium
 import org.fossify.gallery.models.ThumbnailItem
 import org.fossify.gallery.models.ThumbnailSection
+import org.fossify.gallery.vault.PendingCommitResult
 import org.fossify.gallery.vault.PendingVaultKeys
+import org.fossify.gallery.vault.RecoveryCodeRotationResult
 import org.fossify.gallery.vault.Vault
 import org.fossify.gallery.vault.VaultAlbum
 import org.fossify.gallery.vault.VaultAlbumRenameResult
@@ -272,6 +274,7 @@ class VaultActivity : SimpleActivity() {
         super.onResume()
         // if the share sheet was dismissed we never left the vault
         isSharing = false
+        VaultDialogs.clearExpiredRecoveryCodeClip(this)
         binding.vaultMenu.updateColors()
         binding.vaultFastscroller.updateColors(getProperPrimaryColor())
         binding.vaultEmptyPlaceholder.setTextColor(getProperTextColor())
@@ -283,6 +286,13 @@ class VaultActivity : SimpleActivity() {
             reloadOnResume = false
             val scrollState = binding.vaultGrid.layoutManager?.onSaveInstanceState()
             loadContents { binding.vaultGrid.layoutManager?.onRestoreInstanceState(scrollState) }
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            VaultDialogs.clearExpiredRecoveryCodeClip(this)
         }
     }
 
@@ -450,6 +460,7 @@ class VaultActivity : SimpleActivity() {
                     }
                     VaultBiometricCipherResult.Unavailable -> {
                         showBiometricInvalidatedNotice(false, hasPin)
+                        binding.vaultUnlockBiometric.beVisible()
                         if (tryBiometric && hasPin) {
                             promptPinUnlock()
                         }
@@ -461,6 +472,7 @@ class VaultActivity : SimpleActivity() {
                         }
                         val showNotice = invalidatedNow || isBiometricInvalidated()
                         showBiometricInvalidatedNotice(showNotice, hasPin)
+                        binding.vaultUnlockBiometric.beVisibleIf(hasBiometric && !showNotice)
                         if (tryBiometric && hasPin && !showNotice) {
                             promptPinUnlock()
                         }
@@ -517,7 +529,7 @@ class VaultActivity : SimpleActivity() {
             onSuccess = { authenticated ->
                 ensureBackgroundThread {
                     val result = vault.unlocker.unlockWithBiometric(authenticated, generation)
-                    runOnUiThread { handleUnlockResult(result, fromPin = false) }
+                    runOnUiThread { handleUnlockResult(result, fromPin = false, hasPin = hasPin) }
                 }
             },
             onCancelledOrFailed = { error ->
@@ -540,14 +552,14 @@ class VaultActivity : SimpleActivity() {
                     } finally {
                         pin.fill('\u0000')
                     }
-                    runOnUiThread { handleUnlockResult(result, fromPin = true) }
+                    runOnUiThread { handleUnlockResult(result, fromPin = true, hasPin = true) }
                 }
             },
             onForgotPin = { startRecoveryFlow() }
         )
     }
 
-    private fun handleUnlockResult(result: VaultUnlockResult, fromPin: Boolean) {
+    private fun handleUnlockResult(result: VaultUnlockResult, fromPin: Boolean, hasPin: Boolean) {
         when (result) {
             VaultUnlockResult.Success -> {
                 val wasBiometricInvalidated = fromPin && isBiometricInvalidated()
@@ -570,7 +582,13 @@ class VaultActivity : SimpleActivity() {
                 val seconds = ceil(result.waitMillis / 1000.0).toInt().coerceAtLeast(1)
                 promptPinUnlock(getString(R.string.vault_pin_throttled, seconds))
             }
-            VaultUnlockResult.Unavailable -> promptPinUnlock(getString(R.string.vault_unavailable))
+            VaultUnlockResult.Unavailable -> {
+                if (hasPin) {
+                    promptPinUnlock(getString(R.string.vault_unavailable))
+                } else {
+                    toast(R.string.vault_unavailable)
+                }
+            }
         }
     }
 
@@ -623,6 +641,7 @@ class VaultActivity : SimpleActivity() {
     private fun enrollBiometricOnly(
         pending: PendingVaultKeys,
         showRecoveryCode: Boolean,
+        generation: Long = vault.session.generation,
         onUnavailable: () -> Unit,
         onCancelled: () -> Unit
     ) {
@@ -658,7 +677,7 @@ class VaultActivity : SimpleActivity() {
                                 if (showRecoveryCode) {
                                     showRecoveryCodeAndCommit(pending)
                                 } else {
-                                    commitPending(pending)
+                                    commitPending(pending, generation)
                                 }
                             } else {
                                 pending.discard()
@@ -672,10 +691,14 @@ class VaultActivity : SimpleActivity() {
                 onCancelledOrFailed = { error ->
                     pending.discard()
                     pendingKeys = null
-                    if (!error.isNullOrEmpty()) {
-                        toast(error)
+                    if (error != null) {
+                        if (error.isNotEmpty()) {
+                            toast(error)
+                        }
+                        onUnavailable()
+                    } else {
+                        onCancelled()
                     }
-                    onCancelled()
                 }
             )
         }
@@ -695,17 +718,24 @@ class VaultActivity : SimpleActivity() {
         )
     }
 
-    private fun commitPending(pending: PendingVaultKeys) {
-        val generation = vault.session.generation
+    private fun commitPending(pending: PendingVaultKeys, generation: Long = vault.session.generation) {
         // confirmed keys get saved even if the screen goes away, so it must not discard them anymore
         pendingKeys = null
         ensureBackgroundThread {
-            val isOpen = pending.commit(generation)
-            setBiometricInvalidated(false)
+            val result = pending.commit(generation)
+            if (result != PendingCommitResult.CONFLICT) {
+                setBiometricInvalidated(false)
+            }
             runOnUiThread {
-                when {
-                    isOpen -> onVaultUnlocked()
-                    !isFinishing && !isDestroyed -> showLockScreen(tryBiometric = false)
+                when (result) {
+                    PendingCommitResult.OPENED -> onVaultUnlocked()
+                    PendingCommitResult.SAVED_LOCKED -> if (!isFinishing && !isDestroyed) {
+                        showLockScreen(tryBiometric = false)
+                    }
+                    PendingCommitResult.CONFLICT -> if (!isFinishing && !isDestroyed) {
+                        toast(R.string.vault_credentials_changed)
+                        showLockScreen(tryBiometric = false)
+                    }
                 }
             }
         }
@@ -717,6 +747,7 @@ class VaultActivity : SimpleActivity() {
             errorMessage = errorMessage,
             onSubmitted = { rawCode ->
                 if (VaultBiometrics.isAvailable(this)) {
+                    val generation = vault.session.generation
                     ensureBackgroundThread {
                         val recovered = vault.enrollment.recover(rawCode, newPin = null)
                         if (recovered == null) {
@@ -729,6 +760,7 @@ class VaultActivity : SimpleActivity() {
                             enrollBiometricOnly(
                                 pending = recovered,
                                 showRecoveryCode = false,
+                                generation = generation,
                                 onUnavailable = { startPinRecovery(rawCode) },
                                 onCancelled = {}
                             )
@@ -746,6 +778,7 @@ class VaultActivity : SimpleActivity() {
             activity = this,
             title = getString(R.string.vault_set_pin),
             onPinConfirmed = { newPin ->
+                val generation = vault.session.generation
                 ensureBackgroundThread {
                     val recovered = try {
                         vault.enrollment.recover(rawCode, newPin)
@@ -754,9 +787,11 @@ class VaultActivity : SimpleActivity() {
                     }
                     runOnUiThread {
                         if (recovered == null) {
-                            startRecoveryFlow(getString(R.string.vault_recovery_code_invalid))
+                            if (!isFinishing && !isDestroyed) {
+                                startRecoveryFlow(getString(R.string.vault_recovery_code_invalid))
+                            }
                         } else {
-                            commitPending(recovered)
+                            commitPending(recovered, generation)
                         }
                     }
                 }
@@ -778,9 +813,17 @@ class VaultActivity : SimpleActivity() {
                     hasPin = hasPin,
                     onConfirmed = {
                         ensureBackgroundThread {
-                            val updated = vault.enrollment.replaceRecoveryCode(newCode)
+                            val result = vault.enrollment.replaceRecoveryCode(newCode)
                             runOnUiThread {
-                                toast(if (updated) R.string.vault_recovery_code_regenerated else R.string.vault_locked_toast)
+                                val messageRes = when (result) {
+                                    RecoveryCodeRotationResult.DURABLE -> R.string.vault_recovery_code_regenerated
+                                    RecoveryCodeRotationResult.VISIBLE_NOT_SYNCED -> R.string.vault_recovery_code_not_synced
+                                    RecoveryCodeRotationResult.CONFLICT -> R.string.vault_credentials_changed
+                                    RecoveryCodeRotationResult.LOCKED -> R.string.vault_locked_toast
+                                    RecoveryCodeRotationResult.INVALID_CODE,
+                                    RecoveryCodeRotationResult.FAILED -> R.string.vault_unavailable
+                                }
+                                toast(messageRes)
                             }
                         }
                     },

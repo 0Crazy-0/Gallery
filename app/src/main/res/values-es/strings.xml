@@ -426,13 +426,15 @@
     <string name="vault_recovery_code_hint">Código de recuperación</string>
     <string name="vault_recovery_code_invalid">Código de recuperación no válido.</string>
     <string name="vault_recovery_code_title">Guarda tu código de recuperación</string>
-    <string name="vault_recovery_code_warning">Si olvidas el PIN y la huella falla, o si agregas o eliminas una huella o rostro o desactivas el bloqueo biométrico en tu teléfono, este código es la única forma de recuperar tu bóveda.\n\nAnótalo fuera del teléfono. No se volverá a mostrar.\n\nSi desinstalas la app o borras sus datos, ni este código la recupera.</string>
+    <string name="vault_recovery_code_warning">Si olvidas el PIN y la huella falla, o si el desbloqueo con PIN no está disponible y agregas o eliminas una huella o rostro o desactivas el bloqueo biométrico en tu teléfono, este código es la única forma de recuperar tu bóveda.\n\nAnótalo fuera del teléfono. No se volverá a mostrar.\n\nSi desinstalas la app o borras sus datos, ni este código la recupera.</string>
     <string name="vault_recovery_code_warning_biometric">Como no has configurado un PIN, si agregas o eliminas una huella o rostro en tu teléfono, desactivas el bloqueo biométrico o la biometría deja de funcionar, este código es la única forma de recuperar tu bóveda.\n\nAnótalo fuera del teléfono. No se volverá a mostrar.\n\nSi desinstalas la app o borras sus datos, ni este código la recupera.</string>
     <string name="vault_recovery_code_confirm">Ya lo anoté</string>
     <string name="vault_recovery_code_copy">Copiar código</string>
-    <string name="vault_recovery_code_copied">Código de recuperación copiado. El portapapeles se borrará en 1 minuto.</string>
+    <string name="vault_recovery_code_copied">Código de recuperación copiado. La app intentará borrar el portapapeles en 1 minuto.</string>
     <string name="vault_regenerate_recovery_code">Regenerar código de recuperación</string>
     <string name="vault_recovery_code_regenerated">Código de recuperación actualizado. El código anterior ya no es válido.</string>
+    <string name="vault_recovery_code_not_synced">Código de recuperación guardado, pero no se pudo sincronizar por completo con el almacenamiento. Conserva ambos códigos hasta confirmar que el nuevo funciona.</string>
+    <string name="vault_credentials_changed">Las credenciales de la bóveda cambiaron. Inténtalo de nuevo.</string>
     <string name="vault_conflict_title">El archivo ya existe</string>
     <string name="vault_conflict_message">Ya existe un archivo llamado %s en el destino.</string>
     <string name="vault_conflict_keep_both">Conservar ambos</string>

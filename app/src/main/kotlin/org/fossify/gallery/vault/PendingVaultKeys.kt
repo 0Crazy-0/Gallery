@@ -1,9 +1,14 @@
 package org.fossify.gallery.vault
 
-import java.io.IOException
 import java.security.GeneralSecurityException
 import java.security.ProviderException
 import javax.crypto.Cipher
+
+internal enum class PendingCommitResult {
+    OPENED,
+    SAVED_LOCKED,
+    CONFLICT
+}
 
 /**
  * Keys that are ready but not yet saved, so that nothing changes until the user confirms having written down
@@ -12,7 +17,7 @@ import javax.crypto.Cipher
 internal class PendingVaultKeys(
     private val environment: VaultEnvironment,
     private var keys: VaultKeys,
-    private val replaced: VaultKeys?,
+    private val replacedSnapshot: VaultKeySnapshot?,
     private val masterKey: ByteArray,
     val recoveryCode: String
 ) {
@@ -35,30 +40,27 @@ internal class PendingVaultKeys(
     }
 
     /**
-     * Saves the keys, and opens the vault unless it was locked since [generation] was read. Saving does not depend
-     * on that. Returns whether the vault was opened.
+     * Saves the keys if the persisted credential record has not changed since [replacedSnapshot] was read, and opens
+     * the vault unless it was locked since [generation] was read. Saving does not depend on [generation].
      */
     @Synchronized
-    fun commit(generation: Long): Boolean {
+    fun commit(generation: Long): PendingCommitResult {
         check(!isFinished)
         check(keys.pin != null || keys.biometric != null) { "Vault requires at least one unlock method" }
-        check(replaced != null || !environment.store.exists()) { "There is a vault already" }
-        val saveStatus = try {
-            environment.store.saveWithDurability(keys)
-        } catch (error: IOException) {
-            if (!environment.store.isVisible(keys.id)) {
-                throw error
-            }
-            VaultKeyStore.KeySaveStatus.VISIBLE_NOT_SYNCED
+        val result = environment.store.saveIfUnchanged(replacedSnapshot, keys)
+        if (result !is VaultKeyStore.KeyCommitResult.Saved) {
+            delete(keys)
+            finish()
+            return PendingCommitResult.CONFLICT
         }
         // Only delete obsolete hardware keys once the replacement rename is confirmed durable.
-        if (saveStatus == VaultKeyStore.KeySaveStatus.DURABLE) {
-            replaced?.let { delete(it) }
+        if (result.status == VaultKeyStore.KeySaveStatus.DURABLE) {
+            replacedSnapshot?.keys?.let { delete(it) }
         }
         val isOpen = environment.session.open(masterKey, generation)
         environment.limiter.reset()
         finish()
-        return isOpen
+        return if (isOpen) PendingCommitResult.OPENED else PendingCommitResult.SAVED_LOCKED
     }
 
     @Synchronized
