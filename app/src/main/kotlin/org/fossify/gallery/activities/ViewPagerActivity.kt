@@ -1377,12 +1377,11 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
         if (isFinishing || isDestroyed) {
             return
         }
-        val moved = summary.movedFiles
+        val moved = summary.movedFiles.filterTo(HashSet()) { !File(it).exists() }
         if (moved.isEmpty()) {
             return
         }
 
-        mIgnoredPaths.addAll(moved)
         val remaining = mMediaFiles.filterTo(ArrayList()) { it.path !in moved }
         if (remaining.isEmpty()) {
             deleteDirectoryIfEmpty()

@@ -67,10 +67,11 @@ internal class VaultAttemptLimiter(directory: File, private val clock: VaultCloc
     }
 
     private fun write(attempts: Attempts) {
-        file.writeAtomically { output ->
+        file.writeAtomically(syncDirectory = false) { output ->
             output.writeInt(attempts.count)
             output.writeLong(attempts.lastAt)
             output.writeInt(attempts.bootCount)
         }
+        file.parentFile?.trySyncDirectory()
     }
 }

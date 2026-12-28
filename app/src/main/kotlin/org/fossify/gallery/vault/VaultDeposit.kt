@@ -381,6 +381,8 @@ internal class VaultDeposit(
                         }
                         if (!source.exists()) {
                             platform.onRemoved(source.path)
+                        } else {
+                            platform.onRestored(source.path)
                         }
                     }
 

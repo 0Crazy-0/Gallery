@@ -46,7 +46,7 @@ internal class VaultRecovery(private val operation: VaultOperation) {
         }
 
         val contents = if (needsPrune) {
-            val storedItems = operation.catalog.items().filter { it.state == VaultItemState.STORED }
+            val storedItems = operation.catalog.items().filter { it.isAvailable }
             VaultContents(operation.catalog.albums(), storedItems)
         } else {
             VaultContents(albums, items)
