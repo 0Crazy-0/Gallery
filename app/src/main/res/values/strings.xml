@@ -438,6 +438,8 @@
     <string name="vault_unavailable">Vault keys are unavailable. Use your recovery code.</string>
     <string name="vault_biometric_failed">Fingerprint authentication failed.</string>
     <string name="vault_biometric_enabled">Fingerprint unlock enabled.</string>
+    <string name="vault_biometric_invalidated">Biometrics changed on this device (a fingerprint or face was added or removed). Use your recovery code to unlock the vault and enable your current biometrics again.</string>
+    <string name="vault_biometric_invalidated_with_pin">Biometrics changed on this device (a fingerprint or face was added or removed). Unlock with your PIN or recovery code to enable your current biometrics again.</string>
     <string name="vault_biometric_prompt_enable">Enable fingerprint unlock</string>
     <string name="vault_biometric_use_pin">Use PIN</string>
     <string name="vault_recover_title">Recover vault access</string>

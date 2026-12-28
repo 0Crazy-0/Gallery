@@ -71,6 +71,21 @@ internal class VaultEnrollment(private val environment: VaultEnvironment) {
         } != null
     }
 
+    /** Removes the fingerprint slot from an open vault that has a PIN. */
+    @Synchronized
+    fun clearBiometric(): Boolean {
+        val keys = environment.store.loadOrNull()?.takeIf { environment.session.isUnlocked && it.pin != null }
+            ?: return false
+        if (keys.biometric == null) {
+            return true
+        }
+        val saveStatus = environment.store.saveWithDurability(keys.withBiometric(null))
+        if (saveStatus == VaultKeyStore.KeySaveStatus.DURABLE) {
+            environment.hardware.delete(keys.biometricKeyAlias)
+        }
+        return true
+    }
+
     private fun prepare(masterKey: ByteArray, pin: CharArray?, replaced: VaultKeys?): PendingVaultKeys {
         // a new id means new hardware keys, which leaves the ones in use untouched until the change is committed
         val id = UUID.randomUUID().toString()

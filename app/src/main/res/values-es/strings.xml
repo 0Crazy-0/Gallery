@@ -418,6 +418,8 @@
     <string name="vault_unavailable">Las llaves de la bóveda no están disponibles. Usa tu código de recuperación.</string>
     <string name="vault_biometric_failed">No se pudo verificar la huella.</string>
     <string name="vault_biometric_enabled">Desbloqueo con huella activado.</string>
+    <string name="vault_biometric_invalidated">Se detectó un cambio en la biometría del teléfono (se agregó o eliminó una huella o rostro). Usa tu código de recuperación para desbloquear la bóveda y volver a habilitar tus huellas actuales.</string>
+    <string name="vault_biometric_invalidated_with_pin">Se detectó un cambio en la biometría del teléfono (se agregó o eliminó una huella o rostro). Desbloquea con tu PIN o código de recuperación para volver a habilitar tus huellas actuales.</string>
     <string name="vault_biometric_prompt_enable">Activar desbloqueo con huella</string>
     <string name="vault_biometric_use_pin">Usar PIN</string>
     <string name="vault_recover_title">Recuperar acceso</string>

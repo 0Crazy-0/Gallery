@@ -16,6 +16,13 @@ internal sealed interface VaultUnlockResult {
     data object Unavailable : VaultUnlockResult
 }
 
+internal sealed interface VaultBiometricCipherResult {
+    class Available(val cipher: Cipher) : VaultBiometricCipherResult
+    data object None : VaultBiometricCipherResult
+    data object Invalidated : VaultBiometricCipherResult
+    data object Unavailable : VaultBiometricCipherResult
+}
+
 /** Opens the vault. All of its functions do slow work and must be called off the main thread. */
 internal class VaultUnlocker(private val environment: VaultEnvironment) {
 
@@ -39,26 +46,29 @@ internal class VaultUnlocker(private val environment: VaultEnvironment) {
     }
 
     /**
-     * The cipher to hand to BiometricPrompt, or null if the fingerprint cannot open the vault. When the fingerprints
-     * of the device have changed, the fingerprint access is removed here and has to be enabled again with the PIN.
+     * The cipher to hand to BiometricPrompt, or why the fingerprint cannot open the vault. When the fingerprints of
+     * the device have changed or the hardware key is gone, the fingerprint access is removed here and has to be
+     * enabled again after unlocking with the PIN or recovery code.
      */
     @Synchronized
-    fun biometricCipher(): Cipher? {
-        val keys = environment.store.loadOrNull() ?: return null
-        val box = keys.biometric ?: return null
+    fun biometricCipher(): VaultBiometricCipherResult {
+        val keys = environment.store.loadOrNull() ?: return VaultBiometricCipherResult.None
+        val box = keys.biometric ?: return VaultBiometricCipherResult.None
         return try {
-            environment.hardware.biometricDecryptCipher(keys.biometricKeyAlias, box.iv).also { cipher ->
-                if (cipher == null) {
-                    val saveStatus = environment.store.saveWithDurability(keys.withBiometric(null))
-                    if (saveStatus == VaultKeyStore.KeySaveStatus.DURABLE) {
-                        environment.hardware.delete(keys.biometricKeyAlias)
-                    }
+            val cipher = environment.hardware.biometricDecryptCipher(keys.biometricKeyAlias, box.iv)
+            if (cipher != null) {
+                VaultBiometricCipherResult.Available(cipher)
+            } else {
+                val saveStatus = environment.store.saveWithDurability(keys.withBiometric(null))
+                if (saveStatus == VaultKeyStore.KeySaveStatus.DURABLE) {
+                    environment.hardware.delete(keys.biometricKeyAlias)
                 }
+                VaultBiometricCipherResult.Invalidated
             }
         } catch (ignored: GeneralSecurityException) {
-            null
+            VaultBiometricCipherResult.Unavailable
         } catch (ignored: ProviderException) {
-            null
+            VaultBiometricCipherResult.Unavailable
         }
     }
 

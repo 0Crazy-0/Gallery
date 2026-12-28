@@ -17,6 +17,12 @@ internal object VaultBiometrics {
             BiometricManager.BIOMETRIC_SUCCESS
     }
 
+    fun isNoneEnrolled(context: Context): Boolean {
+        val manager = BiometricManager.from(context)
+        return manager.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) ==
+            BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED
+    }
+
     fun authenticate(
         activity: FragmentActivity,
         cipher: Cipher,
@@ -24,6 +30,7 @@ internal object VaultBiometrics {
         negativeText: String,
         onBeforeShow: () -> Unit = {},
         onFinished: () -> Unit = {},
+        onNegativeButton: (() -> Unit)? = null,
         onSuccess: (Cipher) -> Unit,
         onCancelledOrFailed: (String?) -> Unit
     ) {
@@ -41,6 +48,10 @@ internal object VaultBiometrics {
 
             override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
                 onFinished()
+                if (errorCode == BiometricPrompt.ERROR_NEGATIVE_BUTTON && onNegativeButton != null) {
+                    onNegativeButton()
+                    return
+                }
                 val userCancelled = errorCode == BiometricPrompt.ERROR_NEGATIVE_BUTTON ||
                     errorCode == BiometricPrompt.ERROR_USER_CANCELED ||
                     errorCode == BiometricPrompt.ERROR_CANCELED

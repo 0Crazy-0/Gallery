@@ -59,6 +59,7 @@ import org.fossify.gallery.vault.PendingVaultKeys
 import org.fossify.gallery.vault.Vault
 import org.fossify.gallery.vault.VaultAlbum
 import org.fossify.gallery.vault.VaultAlbumRenameResult
+import org.fossify.gallery.vault.VaultBiometricCipherResult
 import org.fossify.gallery.vault.VaultBiometrics
 import org.fossify.gallery.vault.VaultConflictWaits
 import org.fossify.gallery.vault.VaultContents
@@ -90,6 +91,7 @@ class VaultActivity : SimpleActivity() {
         private const val VAULT_ROOT_PREF_KEY = "vault/"
         private const val VAULT_GROUP_SUBFOLDERS_KEY = "vault_group_direct_subfolders"
         private const val VAULT_SHOW_ALL_KEY = "vault_show_all"
+        private const val VAULT_BIOMETRIC_INVALIDATED_KEY = "vault_biometric_invalidated"
         private const val VAULT_PATH_PREFIX = "vault/"
     }
 
@@ -178,6 +180,14 @@ class VaultActivity : SimpleActivity() {
 
     private fun setVaultShowAllEnabled(enabled: Boolean) {
         getSharedPreferences("Prefs", MODE_PRIVATE).edit { putBoolean(VAULT_SHOW_ALL_KEY, enabled) }
+    }
+
+    private fun isBiometricInvalidated(): Boolean {
+        return getSharedPreferences("Prefs", MODE_PRIVATE).getBoolean(VAULT_BIOMETRIC_INVALIDATED_KEY, false)
+    }
+
+    private fun setBiometricInvalidated(invalidated: Boolean) {
+        getSharedPreferences("Prefs", MODE_PRIVATE).edit { putBoolean(VAULT_BIOMETRIC_INVALIDATED_KEY, invalidated) }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -368,9 +378,24 @@ class VaultActivity : SimpleActivity() {
     private fun setupLockScreen() {
         binding.vaultLockScreen.setBackgroundColor(getProperBackgroundColor())
         binding.vaultLockTitle.setTextColor(getProperTextColor())
+        binding.vaultLockNotice.setTextColor(getProperTextColor())
         binding.vaultUnlockBiometric.setOnClickListener { tryBiometricUnlock() }
         binding.vaultUnlockPin.setOnClickListener { promptPinUnlock() }
         binding.vaultForgotPin.setOnClickListener { startRecoveryFlow() }
+    }
+
+    private fun showBiometricInvalidatedNotice(visible: Boolean, hasPin: Boolean) {
+        if (visible) {
+            val messageRes = if (hasPin) {
+                R.string.vault_biometric_invalidated_with_pin
+            } else {
+                R.string.vault_biometric_invalidated
+            }
+            binding.vaultLockNotice.text = getString(messageRes)
+            binding.vaultLockNotice.beVisible()
+        } else {
+            binding.vaultLockNotice.beGone()
+        }
     }
 
     private fun showLockScreen(tryBiometric: Boolean) {
@@ -384,19 +409,56 @@ class VaultActivity : SimpleActivity() {
         binding.vaultLockScreen.beVisible()
         binding.vaultUnlockBiometric.beGone()
         binding.vaultUnlockPin.beGone()
+        binding.vaultLockNotice.beGone()
         val canUseBiometric = VaultBiometrics.isAvailable(this)
+        val noneEnrolled = !canUseBiometric && VaultBiometrics.isNoneEnrolled(this)
         ensureBackgroundThread {
             val hasPin = vault.hasPin
-            val cipher = if (canUseBiometric) vault.unlocker.biometricCipher() else null
+            val hasBiometric = vault.hasBiometric
+            val biometricResult = if (canUseBiometric) vault.unlocker.biometricCipher() else null
             runOnUiThread {
                 if (isFinishing || isDestroyed) {
                     return@runOnUiThread
                 }
                 binding.vaultUnlockPin.beVisibleIf(hasPin)
                 binding.vaultForgotPin.text = getString(if (hasPin) R.string.vault_forgot_pin else R.string.vault_recover_access)
-                binding.vaultUnlockBiometric.beVisibleIf(cipher != null)
-                if (tryBiometric && cipher != null) {
-                    runBiometricUnlock(cipher, hasPin)
+                when (biometricResult) {
+                    is VaultBiometricCipherResult.Available -> {
+                        setBiometricInvalidated(false)
+                        showBiometricInvalidatedNotice(false, hasPin)
+                        binding.vaultUnlockBiometric.beVisible()
+                        if (tryBiometric) {
+                            runBiometricUnlock(biometricResult.cipher, hasPin)
+                        }
+                    }
+                    VaultBiometricCipherResult.Invalidated -> {
+                        setBiometricInvalidated(true)
+                        showBiometricInvalidatedNotice(true, hasPin)
+                    }
+                    VaultBiometricCipherResult.None -> {
+                        val showNotice = isBiometricInvalidated()
+                        showBiometricInvalidatedNotice(showNotice, hasPin)
+                        if (tryBiometric && hasPin && !showNotice) {
+                            promptPinUnlock()
+                        }
+                    }
+                    VaultBiometricCipherResult.Unavailable -> {
+                        showBiometricInvalidatedNotice(false, hasPin)
+                        if (tryBiometric && hasPin) {
+                            promptPinUnlock()
+                        }
+                    }
+                    null -> {
+                        val invalidatedNow = noneEnrolled && hasBiometric
+                        if (invalidatedNow) {
+                            setBiometricInvalidated(true)
+                        }
+                        val showNotice = invalidatedNow || isBiometricInvalidated()
+                        showBiometricInvalidatedNotice(showNotice, hasPin)
+                        if (tryBiometric && hasPin && !showNotice) {
+                            promptPinUnlock()
+                        }
+                    }
                 }
             }
         }
@@ -405,19 +467,30 @@ class VaultActivity : SimpleActivity() {
     private fun tryBiometricUnlock() {
         ensureBackgroundThread {
             val hasPin = vault.hasPin
-            val cipher = vault.unlocker.biometricCipher()
+            val biometricResult = vault.unlocker.biometricCipher()
             runOnUiThread {
                 if (isFinishing || isDestroyed) {
                     return@runOnUiThread
                 }
-                if (cipher != null) {
-                    runBiometricUnlock(cipher, hasPin)
-                } else {
-                    binding.vaultUnlockBiometric.beGone()
-                    if (hasPin) {
-                        promptPinUnlock()
-                    } else {
-                        toast(R.string.vault_unavailable)
+                when (biometricResult) {
+                    is VaultBiometricCipherResult.Available -> {
+                        setBiometricInvalidated(false)
+                        showBiometricInvalidatedNotice(false, hasPin)
+                        runBiometricUnlock(biometricResult.cipher, hasPin)
+                    }
+                    VaultBiometricCipherResult.Invalidated -> {
+                        setBiometricInvalidated(true)
+                        binding.vaultUnlockBiometric.beGone()
+                        showBiometricInvalidatedNotice(true, hasPin)
+                    }
+                    VaultBiometricCipherResult.None,
+                    VaultBiometricCipherResult.Unavailable -> {
+                        binding.vaultUnlockBiometric.beGone()
+                        if (hasPin) {
+                            promptPinUnlock()
+                        } else {
+                            toast(R.string.vault_unavailable)
+                        }
                     }
                 }
             }
@@ -434,10 +507,11 @@ class VaultActivity : SimpleActivity() {
             negativeText = negativeText,
             onBeforeShow = { sessionGuard.suppressNextLock() },
             onFinished = { sessionGuard.clearSuppressLock() },
+            onNegativeButton = if (hasPin) ({ promptPinUnlock() }) else null,
             onSuccess = { authenticated ->
                 ensureBackgroundThread {
                     val result = vault.unlocker.unlockWithBiometric(authenticated, generation)
-                    runOnUiThread { handleUnlockResult(result) }
+                    runOnUiThread { handleUnlockResult(result, fromPin = false) }
                 }
             },
             onCancelledOrFailed = { error ->
@@ -460,16 +534,29 @@ class VaultActivity : SimpleActivity() {
                     } finally {
                         pin.fill('\u0000')
                     }
-                    runOnUiThread { handleUnlockResult(result) }
+                    runOnUiThread { handleUnlockResult(result, fromPin = true) }
                 }
             },
             onForgotPin = { startRecoveryFlow() }
         )
     }
 
-    private fun handleUnlockResult(result: VaultUnlockResult) {
+    private fun handleUnlockResult(result: VaultUnlockResult, fromPin: Boolean) {
         when (result) {
-            VaultUnlockResult.Success -> onVaultUnlocked()
+            VaultUnlockResult.Success -> {
+                val wasBiometricInvalidated = fromPin && isBiometricInvalidated()
+                if (wasBiometricInvalidated) {
+                    setBiometricInvalidated(false)
+                }
+                onVaultUnlocked()
+                if (wasBiometricInvalidated) {
+                    if (VaultBiometrics.isAvailable(this)) {
+                        startEnableBiometric()
+                    } else {
+                        ensureBackgroundThread { vault.enrollment.clearBiometric() }
+                    }
+                }
+            }
             // leaving already closed this screen, or left it showing the lock screen
             VaultUnlockResult.Interrupted -> Unit
             VaultUnlockResult.WrongPin -> promptPinUnlock(getString(R.string.vault_pin_wrong))
@@ -593,6 +680,7 @@ class VaultActivity : SimpleActivity() {
                 pendingKeys = null
                 ensureBackgroundThread {
                     val isOpen = pending.commit(generation)
+                    setBiometricInvalidated(false)
                     runOnUiThread {
                         when {
                             isOpen -> onVaultUnlocked()
@@ -715,6 +803,9 @@ class VaultActivity : SimpleActivity() {
                     onSuccess = { authenticated ->
                         ensureBackgroundThread {
                             val ok = vault.enrollment.addBiometric(authenticated)
+                            if (ok) {
+                                setBiometricInvalidated(false)
+                            }
                             runOnUiThread {
                                 toast(if (ok) R.string.vault_biometric_enabled else R.string.vault_biometric_failed)
                             }
