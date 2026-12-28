@@ -274,7 +274,7 @@ class VaultActivity : SimpleActivity() {
         super.onResume()
         // if the share sheet was dismissed we never left the vault
         isSharing = false
-        VaultDialogs.clearExpiredRecoveryCodeClip(this)
+        VaultDialogs.clearExpiredRecoveryCodeClip(this, hasWindowFocus = hasWindowFocus())
         binding.vaultMenu.updateColors()
         binding.vaultFastscroller.updateColors(getProperPrimaryColor())
         binding.vaultEmptyPlaceholder.setTextColor(getProperTextColor())
@@ -292,7 +292,7 @@ class VaultActivity : SimpleActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
-            VaultDialogs.clearExpiredRecoveryCodeClip(this)
+            VaultDialogs.clearExpiredRecoveryCodeClip(this, hasWindowFocus = true)
         }
     }
 

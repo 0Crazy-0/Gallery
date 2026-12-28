@@ -1,6 +1,7 @@
 package org.fossify.gallery.vault
 
 import android.app.Activity
+import android.app.KeyguardManager
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
@@ -543,7 +544,7 @@ internal object VaultDialogs {
     }
 
     /** Clears a previously copied recovery code if its deadline has passed and it is still the active clip. */
-    fun clearExpiredRecoveryCodeClip(context: Context) {
+    fun clearExpiredRecoveryCodeClip(context: Context, hasWindowFocus: Boolean = false) {
         val appContext = context.applicationContext
         val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val deadline = prefs.getLong(PREF_RECOVERY_CLIP_DEADLINE, 0L)
@@ -558,7 +559,7 @@ internal object VaultDialogs {
             }
             return
         }
-        clearRecoveryCodeClipIfCurrent(appContext, expectedHash)
+        clearRecoveryCodeClipIfCurrent(appContext, expectedHash, hasWindowFocus)
     }
 
     private fun scheduleClipboardClear(appContext: Context, delayMs: Long) {
@@ -573,16 +574,20 @@ internal object VaultDialogs {
                 scheduleClipboardClear(appContext, remaining)
                 return@Runnable
             }
-            clearRecoveryCodeClipIfCurrent(appContext, expectedHash)
+            clearRecoveryCodeClipIfCurrent(appContext, expectedHash, hasWindowFocus = false)
         }
         pendingClipboardClear = clearTask
         clipboardHandler.postDelayed(clearTask, delayMs)
     }
 
-    private fun clearRecoveryCodeClipIfCurrent(context: Context, expectedHash: String) {
+    private fun clearRecoveryCodeClipIfCurrent(context: Context, expectedHash: String, hasWindowFocus: Boolean) {
         val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
+        val keyguard = context.getSystemService(KeyguardManager::class.java)
+        val canConfirmEmpty = hasWindowFocus && keyguard?.isKeyguardLocked != true
         if (!clipboard.hasPrimaryClip()) {
-            clearStoredClipMetadata(context)
+            if (canConfirmEmpty) {
+                clearStoredClipMetadata(context)
+            }
             return
         }
         val clip = try {
