@@ -49,6 +49,11 @@
         android:title="@string/vault_enable_fingerprint"
         app:showAsAction="never" />
     <item
+        android:id="@+id/vault_regenerate_recovery_code"
+        android:showAsAction="never"
+        android:title="@string/vault_regenerate_recovery_code"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/vault_lock"
         android:icon="@drawable/ic_lock_vector"
         android:showAsAction="never"

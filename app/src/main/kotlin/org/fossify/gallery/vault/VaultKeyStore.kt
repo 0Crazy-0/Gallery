@@ -26,6 +26,8 @@ internal class VaultKeys(
 
     fun withPin(slot: VaultPinSlot?) = VaultKeys(id, slot, recovery, biometric)
 
+    fun withRecovery(slot: VaultRecoverySlot) = VaultKeys(id, pin, slot, biometric)
+
     fun withBiometric(box: VaultSealedBox?) = VaultKeys(id, pin, recovery, box)
 }
 

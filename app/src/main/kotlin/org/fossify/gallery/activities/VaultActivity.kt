@@ -329,6 +329,7 @@ class VaultActivity : SimpleActivity() {
                     R.id.vault_column_count -> cycleColumnCount()
                     R.id.vault_change_pin -> startChangePin()
                     R.id.vault_enable_biometric -> startEnableBiometric()
+                    R.id.vault_regenerate_recovery_code -> startRegenerateRecoveryCode()
                     R.id.vault_lock -> {
                         vault.lock(this@VaultActivity)
                         finish()
@@ -588,6 +589,7 @@ class VaultActivity : SimpleActivity() {
             val created = vault.enrollment.create(pin = null)
             enrollBiometricOnly(
                 pending = created,
+                showRecoveryCode = true,
                 onUnavailable = { startPinSetup() },
                 onCancelled = { finish() }
             )
@@ -615,6 +617,7 @@ class VaultActivity : SimpleActivity() {
 
     private fun enrollBiometricOnly(
         pending: PendingVaultKeys,
+        showRecoveryCode: Boolean,
         onUnavailable: () -> Unit,
         onCancelled: () -> Unit
     ) {
@@ -647,7 +650,11 @@ class VaultActivity : SimpleActivity() {
                                 return@runOnUiThread
                             }
                             if (added) {
-                                showRecoveryCodeAndCommit(pending)
+                                if (showRecoveryCode) {
+                                    showRecoveryCodeAndCommit(pending)
+                                } else {
+                                    commitPending(pending)
+                                }
                             } else {
                                 pending.discard()
                                 pendingKeys = null
@@ -674,27 +681,29 @@ class VaultActivity : SimpleActivity() {
             activity = this,
             code = pending.recoveryCode,
             hasPin = pending.hasPin,
-            onConfirmed = {
-                val generation = vault.session.generation
-                // confirmed keys get saved even if the screen goes away, so it must not discard them anymore
-                pendingKeys = null
-                ensureBackgroundThread {
-                    val isOpen = pending.commit(generation)
-                    setBiometricInvalidated(false)
-                    runOnUiThread {
-                        when {
-                            isOpen -> onVaultUnlocked()
-                            !isFinishing && !isDestroyed -> showLockScreen(tryBiometric = false)
-                        }
-                    }
-                }
-            },
+            onConfirmed = { commitPending(pending) },
             onCancel = {
                 pending.discard()
                 pendingKeys = null
                 finish()
             }
         )
+    }
+
+    private fun commitPending(pending: PendingVaultKeys) {
+        val generation = vault.session.generation
+        // confirmed keys get saved even if the screen goes away, so it must not discard them anymore
+        pendingKeys = null
+        ensureBackgroundThread {
+            val isOpen = pending.commit(generation)
+            setBiometricInvalidated(false)
+            runOnUiThread {
+                when {
+                    isOpen -> onVaultUnlocked()
+                    !isFinishing && !isDestroyed -> showLockScreen(tryBiometric = false)
+                }
+            }
+        }
     }
 
     private fun startRecoveryFlow(errorMessage: String? = null) {
@@ -714,6 +723,7 @@ class VaultActivity : SimpleActivity() {
                         } else {
                             enrollBiometricOnly(
                                 pending = recovered,
+                                showRecoveryCode = false,
                                 onUnavailable = { startPinRecovery(rawCode) },
                                 onCancelled = {}
                             )
@@ -741,13 +751,38 @@ class VaultActivity : SimpleActivity() {
                         if (recovered == null) {
                             startRecoveryFlow(getString(R.string.vault_recovery_code_invalid))
                         } else {
-                            pendingKeys = recovered
-                            showRecoveryCodeAndCommit(recovered)
+                            commitPending(recovered)
                         }
                     }
                 }
             }
         )
+    }
+
+    private fun startRegenerateRecoveryCode() {
+        val newCode = vault.enrollment.generateRecoveryCode()
+        ensureBackgroundThread {
+            val hasPin = vault.hasPin
+            runOnUiThread {
+                if (isFinishing || isDestroyed) {
+                    return@runOnUiThread
+                }
+                VaultDialogs.showRecoveryCodeWarningDialog(
+                    activity = this,
+                    code = newCode,
+                    hasPin = hasPin,
+                    onConfirmed = {
+                        ensureBackgroundThread {
+                            val updated = vault.enrollment.replaceRecoveryCode(newCode)
+                            runOnUiThread {
+                                toast(if (updated) R.string.vault_recovery_code_regenerated else R.string.vault_locked_toast)
+                            }
+                        }
+                    },
+                    onCancel = {}
+                )
+            }
+        }
     }
 
     private fun startChangePin() {

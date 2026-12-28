@@ -449,6 +449,8 @@
     <string name="vault_recovery_code_warning">If you forget your PIN and fingerprint fails, or if you add or remove a fingerprint or face or disable biometric lock on your phone, this code is the only way to recover your vault.\n\nWrite it down outside your phone. It will not be shown again.\n\nIf you uninstall the app or clear its data, not even this code can recover it.</string>
     <string name="vault_recovery_code_warning_biometric">Since no PIN is set, if you add or remove a fingerprint or face on your phone, disable biometric lock, or biometrics stop working, this code is the only way to recover your vault.\n\nWrite it down outside your phone. It will not be shown again.\n\nIf you uninstall the app or clear its data, not even this code can recover it.</string>
     <string name="vault_recovery_code_confirm">I wrote it down</string>
+    <string name="vault_regenerate_recovery_code">Regenerate recovery code</string>
+    <string name="vault_recovery_code_regenerated">Recovery code updated. The previous code is no longer valid.</string>
     <string name="vault_conflict_title">File already exists</string>
     <string name="vault_conflict_message">A file named %s already exists at the destination.</string>
     <string name="vault_conflict_keep_both">Keep both</string>

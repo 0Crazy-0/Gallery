@@ -21,7 +21,7 @@ internal class VaultEnrollment(private val environment: VaultEnvironment) {
 
     /**
      * For a forgotten PIN or invalidated biometrics. Returns null if the code is not the right one. Committing the
-     * result replaces the unlock methods and sets a new recovery code.
+     * result replaces the unlock methods while keeping the same recovery code.
      */
     @Synchronized
     fun recover(recoveryCode: String, newPin: CharArray? = null): PendingVaultKeys? {
@@ -32,7 +32,23 @@ internal class VaultEnrollment(private val environment: VaultEnvironment) {
         val keys = environment.store.loadOrNull() ?: return null
         val masterKey = environment.wrapper.unwrapWithRecoveryCode(keys, code) ?: return null
         pending?.discard()
-        return prepare(masterKey, newPin, replaced = keys)
+        return prepare(masterKey, newPin, replaced = keys, recoveryCode = code)
+    }
+
+    fun generateRecoveryCode(): String = VaultRecoveryCode.generate()
+
+    /**
+     * Replaces the recovery code of an open vault, invalidating the previous one while keeping PIN and biometrics
+     * intact. Returns false if the vault is locked or the code is invalid.
+     */
+    @Synchronized
+    fun replaceRecoveryCode(newCode: String): Boolean {
+        val code = VaultRecoveryCode.normalize(newCode) ?: return false
+        val keys = environment.store.loadOrNull() ?: return false
+        return environment.session.withMasterKey { masterKey ->
+            val slot = environment.wrapper.wrapWithRecoveryCode(code, keys.id, masterKey)
+            environment.store.saveWithDurability(keys.withRecovery(slot))
+        } != null
     }
 
     /** Sets or changes the PIN of an open vault. Returns false if it is locked. */
@@ -86,11 +102,15 @@ internal class VaultEnrollment(private val environment: VaultEnvironment) {
         return true
     }
 
-    private fun prepare(masterKey: ByteArray, pin: CharArray?, replaced: VaultKeys?): PendingVaultKeys {
+    private fun prepare(
+        masterKey: ByteArray,
+        pin: CharArray?,
+        replaced: VaultKeys?,
+        recoveryCode: String = VaultRecoveryCode.generate()
+    ): PendingVaultKeys {
         // a new id means new hardware keys, which leaves the ones in use untouched until the change is committed
         val id = UUID.randomUUID().toString()
-        val code = VaultRecoveryCode.generate()
-        val recovery = environment.wrapper.wrapWithRecoveryCode(code, id, masterKey)
+        val recovery = environment.wrapper.wrapWithRecoveryCode(recoveryCode, id, masterKey)
         val pinSlot = pin?.let {
             val pinKeyAlias = "${VAULT_KEY_ALIAS_PREFIX}pin_$id"
             environment.hardware.createPinKey(pinKeyAlias)
@@ -98,6 +118,6 @@ internal class VaultEnrollment(private val environment: VaultEnvironment) {
         }
         val keys = VaultKeys(id, pinSlot, recovery, biometric = null)
 
-        return PendingVaultKeys(environment, keys, replaced, masterKey, code).also { pending = it }
+        return PendingVaultKeys(environment, keys, replaced, masterKey, recoveryCode).also { pending = it }
     }
 }
