@@ -17,6 +17,7 @@ internal class PendingVaultKeys(
     val recoveryCode: String
 ) {
     private var isFinished = false
+    val hasPin: Boolean get() = keys.pin != null
 
     /** The cipher to hand to BiometricPrompt to also open the vault by fingerprint, or null if that is not possible. */
     @Synchronized
@@ -40,6 +41,7 @@ internal class PendingVaultKeys(
     @Synchronized
     fun commit(generation: Long): Boolean {
         check(!isFinished)
+        check(keys.pin != null || keys.biometric != null) { "Vault requires at least one unlock method" }
         check(replaced != null || !environment.store.exists()) { "There is a vault already" }
         val saveStatus = try {
             environment.store.saveWithDurability(keys)

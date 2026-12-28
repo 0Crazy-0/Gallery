@@ -344,6 +344,15 @@ class VaultActivity : SimpleActivity() {
             findItem(R.id.vault_toggle_filename)?.isVisible = !showingAlbums && viewType == VIEW_TYPE_GRID
             findItem(R.id.vault_enable_biometric)?.isVisible = VaultBiometrics.isAvailable(this@VaultActivity)
         }
+        ensureBackgroundThread {
+            val hasPin = vault.hasPin
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    binding.vaultMenu.requireToolbar().menu.findItem(R.id.vault_change_pin)?.title =
+                        getString(if (hasPin) R.string.vault_change_pin else R.string.vault_set_pin)
+                }
+            }
+        }
         updateMenuItemColors(binding.vaultMenu.requireToolbar().menu)
 
         val hintText = when {
@@ -373,43 +382,56 @@ class VaultActivity : SimpleActivity() {
         binding.vaultRefreshLayout.beGone()
         binding.vaultEmptyPlaceholder.beGone()
         binding.vaultLockScreen.beVisible()
+        binding.vaultUnlockBiometric.beGone()
+        binding.vaultUnlockPin.beGone()
         val canUseBiometric = VaultBiometrics.isAvailable(this)
-        if (canUseBiometric) {
-            ensureBackgroundThread {
-                val cipher = vault.unlocker.biometricCipher()
-                runOnUiThread {
-                    binding.vaultUnlockBiometric.beVisibleIf(cipher != null)
-                    if (tryBiometric && cipher != null) {
-                        runBiometricUnlock(cipher)
-                    }
+        ensureBackgroundThread {
+            val hasPin = vault.hasPin
+            val cipher = if (canUseBiometric) vault.unlocker.biometricCipher() else null
+            runOnUiThread {
+                if (isFinishing || isDestroyed) {
+                    return@runOnUiThread
+                }
+                binding.vaultUnlockPin.beVisibleIf(hasPin)
+                binding.vaultForgotPin.text = getString(if (hasPin) R.string.vault_forgot_pin else R.string.vault_recover_access)
+                binding.vaultUnlockBiometric.beVisibleIf(cipher != null)
+                if (tryBiometric && cipher != null) {
+                    runBiometricUnlock(cipher, hasPin)
                 }
             }
-        } else {
-            binding.vaultUnlockBiometric.beGone()
         }
     }
 
     private fun tryBiometricUnlock() {
         ensureBackgroundThread {
+            val hasPin = vault.hasPin
             val cipher = vault.unlocker.biometricCipher()
             runOnUiThread {
+                if (isFinishing || isDestroyed) {
+                    return@runOnUiThread
+                }
                 if (cipher != null) {
-                    runBiometricUnlock(cipher)
+                    runBiometricUnlock(cipher, hasPin)
                 } else {
                     binding.vaultUnlockBiometric.beGone()
-                    promptPinUnlock()
+                    if (hasPin) {
+                        promptPinUnlock()
+                    } else {
+                        toast(R.string.vault_unavailable)
+                    }
                 }
             }
         }
     }
 
-    private fun runBiometricUnlock(cipher: javax.crypto.Cipher) {
+    private fun runBiometricUnlock(cipher: javax.crypto.Cipher, hasPin: Boolean) {
         val generation = vault.session.generation
+        val negativeText = getString(if (hasPin) R.string.vault_biometric_use_pin else org.fossify.commons.R.string.cancel)
         VaultBiometrics.authenticate(
             activity = this,
             cipher = cipher,
             title = getString(R.string.vault_unlock_title),
-            negativeText = getString(R.string.vault_biometric_use_pin),
+            negativeText = negativeText,
             onBeforeShow = { sessionGuard.suppressNextLock() },
             onFinished = { sessionGuard.clearSuppressLock() },
             onSuccess = { authenticated ->
@@ -467,6 +489,25 @@ class VaultActivity : SimpleActivity() {
         binding.vaultMenu.beGone()
         binding.vaultRefreshLayout.beGone()
         binding.vaultLockScreen.beGone()
+        if (VaultBiometrics.isAvailable(this)) {
+            startBiometricOnlySetup()
+        } else {
+            startPinSetup()
+        }
+    }
+
+    private fun startBiometricOnlySetup() {
+        ensureBackgroundThread {
+            val created = vault.enrollment.create(pin = null)
+            enrollBiometricOnly(
+                pending = created,
+                onUnavailable = { startPinSetup() },
+                onCancelled = { finish() }
+            )
+        }
+    }
+
+    private fun startPinSetup() {
         VaultDialogs.showCreatePinDialog(
             activity = this,
             title = getString(R.string.vault_setup_pin_title),
@@ -478,43 +519,66 @@ class VaultActivity : SimpleActivity() {
                         pin.fill('\u0000')
                     }
                     pendingKeys = created
-                    runOnUiThread { offerBiometricForPending(created) }
+                    runOnUiThread { showRecoveryCodeAndCommit(created) }
                 }
             },
             onCancel = { finish() }
         )
     }
 
-    private fun offerBiometricForPending(pending: PendingVaultKeys) {
-        if (!VaultBiometrics.isAvailable(this)) {
-            showRecoveryCodeAndCommit(pending)
-            return
-        }
-        ensureBackgroundThread {
-            val cipher = pending.biometricCipher()
-            runOnUiThread {
-                if (cipher == null) {
-                    showRecoveryCodeAndCommit(pending)
-                    return@runOnUiThread
-                }
-                VaultBiometrics.authenticate(
-                    activity = this,
-                    cipher = cipher,
-                    title = getString(R.string.vault_biometric_prompt_enable),
-                    negativeText = getString(org.fossify.commons.R.string.skip),
-                    onBeforeShow = { sessionGuard.suppressNextLock() },
-                    onFinished = { sessionGuard.clearSuppressLock() },
-                    onSuccess = { authenticated ->
-                        ensureBackgroundThread {
-                            pending.addBiometric(authenticated)
-                            runOnUiThread { showRecoveryCodeAndCommit(pending) }
-                        }
-                    },
-                    onCancelledOrFailed = {
-                        showRecoveryCodeAndCommit(pending)
-                    }
-                )
+    private fun enrollBiometricOnly(
+        pending: PendingVaultKeys,
+        onUnavailable: () -> Unit,
+        onCancelled: () -> Unit
+    ) {
+        val cipher = pending.biometricCipher()
+        runOnUiThread {
+            if (isFinishing || isDestroyed) {
+                pending.discard()
+                return@runOnUiThread
             }
+            if (cipher == null) {
+                pending.discard()
+                onUnavailable()
+                return@runOnUiThread
+            }
+            pendingKeys = pending
+            VaultBiometrics.authenticate(
+                activity = this,
+                cipher = cipher,
+                title = getString(R.string.vault_biometric_prompt_enable),
+                negativeText = getString(org.fossify.commons.R.string.cancel),
+                onBeforeShow = { sessionGuard.suppressNextLock() },
+                onFinished = { sessionGuard.clearSuppressLock() },
+                onSuccess = { authenticated ->
+                    ensureBackgroundThread {
+                        val added = pending.addBiometric(authenticated)
+                        runOnUiThread {
+                            if (isFinishing || isDestroyed) {
+                                pending.discard()
+                                pendingKeys = null
+                                return@runOnUiThread
+                            }
+                            if (added) {
+                                showRecoveryCodeAndCommit(pending)
+                            } else {
+                                pending.discard()
+                                pendingKeys = null
+                                toast(R.string.vault_biometric_failed)
+                                onUnavailable()
+                            }
+                        }
+                    }
+                },
+                onCancelledOrFailed = { error ->
+                    pending.discard()
+                    pendingKeys = null
+                    if (!error.isNullOrEmpty()) {
+                        toast(error)
+                    }
+                    onCancelled()
+                }
+            )
         }
     }
 
@@ -522,6 +586,7 @@ class VaultActivity : SimpleActivity() {
         VaultDialogs.showRecoveryCodeWarningDialog(
             activity = this,
             code = pending.recoveryCode,
+            hasPin = pending.hasPin,
             onConfirmed = {
                 val generation = vault.session.generation
                 // confirmed keys get saved even if the screen goes away, so it must not discard them anymore
@@ -549,52 +614,84 @@ class VaultActivity : SimpleActivity() {
             activity = this,
             errorMessage = errorMessage,
             onSubmitted = { rawCode ->
+                if (VaultBiometrics.isAvailable(this)) {
+                    ensureBackgroundThread {
+                        val recovered = vault.enrollment.recover(rawCode, newPin = null)
+                        if (recovered == null) {
+                            runOnUiThread {
+                                if (!isFinishing && !isDestroyed) {
+                                    startRecoveryFlow(getString(R.string.vault_recovery_code_invalid))
+                                }
+                            }
+                        } else {
+                            enrollBiometricOnly(
+                                pending = recovered,
+                                onUnavailable = { startPinRecovery(rawCode) },
+                                onCancelled = {}
+                            )
+                        }
+                    }
+                } else {
+                    startPinRecovery(rawCode)
+                }
+            }
+        )
+    }
+
+    private fun startPinRecovery(rawCode: String) {
+        VaultDialogs.showCreatePinDialog(
+            activity = this,
+            title = getString(R.string.vault_set_pin),
+            onPinConfirmed = { newPin ->
+                ensureBackgroundThread {
+                    val recovered = try {
+                        vault.enrollment.recover(rawCode, newPin)
+                    } finally {
+                        newPin.fill('\u0000')
+                    }
+                    runOnUiThread {
+                        if (recovered == null) {
+                            startRecoveryFlow(getString(R.string.vault_recovery_code_invalid))
+                        } else {
+                            pendingKeys = recovered
+                            showRecoveryCodeAndCommit(recovered)
+                        }
+                    }
+                }
+            }
+        )
+    }
+
+    private fun startChangePin() {
+        ensureBackgroundThread {
+            val hasPin = vault.hasPin
+            runOnUiThread {
+                if (isFinishing || isDestroyed) {
+                    return@runOnUiThread
+                }
                 VaultDialogs.showCreatePinDialog(
                     activity = this,
-                    title = getString(R.string.vault_change_pin),
+                    title = getString(if (hasPin) R.string.vault_change_pin else R.string.vault_set_pin),
                     onPinConfirmed = { newPin ->
                         ensureBackgroundThread {
-                            val recovered = try {
-                                vault.enrollment.recover(rawCode, newPin)
+                            val changed = try {
+                                vault.enrollment.changePin(newPin)
                             } finally {
                                 newPin.fill('\u0000')
                             }
                             runOnUiThread {
-                                if (recovered == null) {
-                                    startRecoveryFlow(getString(R.string.vault_recovery_code_invalid))
+                                if (changed) {
+                                    toast(R.string.vault_pin_changed)
+                                    updateMenuState()
                                 } else {
-                                    pendingKeys = recovered
-                                    offerBiometricForPending(recovered)
+                                    toast(R.string.vault_locked_toast)
                                 }
                             }
                         }
                     }
                 )
             }
-        )
-    }
-
-    private fun startChangePin() {
-        VaultDialogs.showCreatePinDialog(
-            activity = this,
-            title = getString(R.string.vault_change_pin),
-            onPinConfirmed = { newPin ->
-                ensureBackgroundThread {
-                    val changed = try {
-                        vault.enrollment.changePin(newPin)
-                    } finally {
-                        newPin.fill('\u0000')
-                    }
-                    runOnUiThread {
-                        if (changed) {
-                            toast(R.string.vault_pin_changed)
-                        } else {
-                            toast(R.string.vault_locked_toast)
-                        }
-                    }
-                }
-            }
-        )
+        }
     }
 
     private fun startEnableBiometric() {

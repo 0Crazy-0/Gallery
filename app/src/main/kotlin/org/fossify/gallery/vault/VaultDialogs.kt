@@ -211,6 +211,7 @@ internal object VaultDialogs {
     fun showRecoveryCodeWarningDialog(
         activity: Activity,
         code: String,
+        hasPin: Boolean = true,
         onConfirmed: () -> Unit,
         onCancel: () -> Unit
     ) {
@@ -227,8 +228,13 @@ internal object VaultDialogs {
             setTextIsSelectable(false)
             setPadding(0, margin / 2, 0, margin / 2)
         }
+        val warningRes = if (hasPin) {
+            R.string.vault_recovery_code_warning
+        } else {
+            R.string.vault_recovery_code_warning_biometric
+        }
         val warningView = TextView(activity).apply {
-            text = activity.getString(R.string.vault_recovery_code_warning)
+            text = activity.getString(warningRes)
         }
 
         container.addView(codeView)

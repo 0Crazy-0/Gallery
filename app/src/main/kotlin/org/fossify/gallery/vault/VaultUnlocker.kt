@@ -22,6 +22,9 @@ internal class VaultUnlocker(private val environment: VaultEnvironment) {
     @Synchronized
     fun unlockWithPin(pin: CharArray, generation: Long): VaultUnlockResult {
         val keys = environment.store.loadOrNull() ?: return VaultUnlockResult.Unavailable
+        if (keys.pin == null) {
+            return VaultUnlockResult.Unavailable
+        }
         val wait = environment.limiter.remainingWaitMillis()
         if (wait > 0) {
             return VaultUnlockResult.Throttled(wait)

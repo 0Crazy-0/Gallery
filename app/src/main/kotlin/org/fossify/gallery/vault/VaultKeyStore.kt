@@ -6,7 +6,8 @@ import java.io.File
 import java.io.IOException
 
 private const val KEY_FILE_NAME = "keys"
-private const val KEY_FILE_VERSION = 1
+private const val LEGACY_KEY_FILE_VERSION = 1
+private const val KEY_FILE_VERSION = 2
 private const val MAX_FIELD_SIZE_BYTES = 1024
 
 internal class VaultPinSlot(val salt: ByteArray, val iterations: Int, val box: VaultSealedBox)
@@ -16,14 +17,14 @@ internal class VaultRecoverySlot(val salt: ByteArray, val box: VaultSealedBox)
 /** The master key, wrapped once for every way of opening the vault. Nothing here is usable on its own. */
 internal class VaultKeys(
     val id: String,
-    val pin: VaultPinSlot,
+    val pin: VaultPinSlot?,
     val recovery: VaultRecoverySlot,
     val biometric: VaultSealedBox?
 ) {
     val pinKeyAlias get() = "${VAULT_KEY_ALIAS_PREFIX}pin_$id"
     val biometricKeyAlias get() = "${VAULT_KEY_ALIAS_PREFIX}bio_$id"
 
-    fun withPin(slot: VaultPinSlot) = VaultKeys(id, slot, recovery, biometric)
+    fun withPin(slot: VaultPinSlot?) = VaultKeys(id, slot, recovery, biometric)
 
     fun withBiometric(box: VaultSealedBox?) = VaultKeys(id, pin, recovery, box)
 }
@@ -40,13 +41,20 @@ internal class VaultKeyStore(directory: File) {
         }
 
         return file.readData { input ->
-            if (input.readInt() != KEY_FILE_VERSION) {
+            val version = input.readInt()
+            if (version != LEGACY_KEY_FILE_VERSION && version != KEY_FILE_VERSION) {
                 throw IOException("Unsupported vault key file")
             }
 
+            val id = input.readUTF()
+            val pin = if (version == LEGACY_KEY_FILE_VERSION || input.readBoolean()) {
+                VaultPinSlot(input.readField(), input.readInt(), input.readBox())
+            } else {
+                null
+            }
             VaultKeys(
-                id = input.readUTF(),
-                pin = VaultPinSlot(input.readField(), input.readInt(), input.readBox()),
+                id = id,
+                pin = pin,
                 recovery = VaultRecoverySlot(input.readField(), input.readBox()),
                 biometric = if (input.readBoolean()) input.readBox() else null
             )
@@ -94,9 +102,12 @@ internal class VaultKeyStore(directory: File) {
     private fun writeKeys(output: DataOutputStream, keys: VaultKeys) {
         output.writeInt(KEY_FILE_VERSION)
         output.writeUTF(keys.id)
-        output.writeField(keys.pin.salt)
-        output.writeInt(keys.pin.iterations)
-        output.writeBox(keys.pin.box)
+        output.writeBoolean(keys.pin != null)
+        keys.pin?.let { pin ->
+            output.writeField(pin.salt)
+            output.writeInt(pin.iterations)
+            output.writeBox(pin.box)
+        }
         output.writeField(keys.recovery.salt)
         output.writeBox(keys.recovery.box)
         output.writeBoolean(keys.biometric != null)

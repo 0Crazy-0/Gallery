@@ -422,7 +422,9 @@
     <string name="vault_unlock_with_fingerprint">Unlock with fingerprint</string>
     <string name="vault_unlock_with_pin">Unlock with PIN</string>
     <string name="vault_forgot_pin">Forgot my PIN</string>
+    <string name="vault_recover_access">Use recovery code</string>
     <string name="vault_setup_pin_title">Create vault PIN</string>
+    <string name="vault_set_pin">Set PIN</string>
     <string name="vault_change_pin">Change PIN</string>
     <string name="vault_enable_fingerprint">Enable fingerprint</string>
     <string name="vault_pin_requirements">Choose a PIN between 4 and 6 digits.</string>
@@ -442,7 +444,8 @@
     <string name="vault_recovery_code_hint">Recovery code</string>
     <string name="vault_recovery_code_invalid">Invalid recovery code.</string>
     <string name="vault_recovery_code_title">Save your recovery code</string>
-    <string name="vault_recovery_code_warning">If you forget your PIN and fingerprint fails, this code is the only way to recover your vault.\n\nWrite it down outside your phone. It will not be shown again.\n\nIf you uninstall the app or clear its data, not even this code can recover it.</string>
+    <string name="vault_recovery_code_warning">If you forget your PIN and fingerprint fails, or if you add or remove a fingerprint or face or disable biometric lock on your phone, this code is the only way to recover your vault.\n\nWrite it down outside your phone. It will not be shown again.\n\nIf you uninstall the app or clear its data, not even this code can recover it.</string>
+    <string name="vault_recovery_code_warning_biometric">Since no PIN is set, if you add or remove a fingerprint or face on your phone, disable biometric lock, or biometrics stop working, this code is the only way to recover your vault.\n\nWrite it down outside your phone. It will not be shown again.\n\nIf you uninstall the app or clear its data, not even this code can recover it.</string>
     <string name="vault_recovery_code_confirm">I wrote it down</string>
     <string name="vault_conflict_title">File already exists</string>
     <string name="vault_conflict_message">A file named %s already exists at the destination.</string>
