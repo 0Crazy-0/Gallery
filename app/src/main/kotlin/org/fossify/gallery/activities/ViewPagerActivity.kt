@@ -63,7 +63,6 @@ import org.fossify.commons.extensions.getProperBackgroundColor
 import org.fossify.commons.extensions.getResolution
 import org.fossify.commons.extensions.getUriMimeType
 import org.fossify.commons.extensions.handleDeletePasswordProtection
-import org.fossify.commons.extensions.handleLockedFolderOpening
 import org.fossify.commons.extensions.hasPermission
 import org.fossify.commons.extensions.hideKeyboard
 import org.fossify.commons.extensions.internalStoragePath
@@ -133,7 +132,6 @@ import org.fossify.gallery.extensions.tryCopyMoveFilesTo
 import org.fossify.gallery.extensions.tryDeleteFileDirItem
 import org.fossify.gallery.extensions.updateDBMediaPath
 import org.fossify.gallery.extensions.updateFavorite
-import org.fossify.gallery.extensions.updateFavoritePaths
 import org.fossify.gallery.fragments.PhotoFragment
 import org.fossify.gallery.fragments.VideoFragment
 import org.fossify.gallery.fragments.ViewPagerFragment
@@ -172,7 +170,6 @@ import org.fossify.gallery.helpers.SHOW_FAVORITES
 import org.fossify.gallery.helpers.SHOW_NEXT_ITEM
 import org.fossify.gallery.helpers.SHOW_PREV_ITEM
 import org.fossify.gallery.helpers.SHOW_RECYCLE_BIN
-import org.fossify.gallery.helpers.SKIP_AUTHENTICATION
 import org.fossify.gallery.helpers.SLIDESHOW_ANIMATION_FADE
 import org.fossify.gallery.helpers.SLIDESHOW_ANIMATION_NONE
 import org.fossify.gallery.helpers.SLIDESHOW_ANIMATION_SLIDE
@@ -317,6 +314,7 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
                 findItem(R.id.menu_copy_to_clipboard).isVisible = currentMedium.isImage()
                 findItem(R.id.menu_copy_to).isVisible = visibleBottomActions and BOTTOM_ACTION_COPY == 0
                 findItem(R.id.menu_move_to).isVisible = visibleBottomActions and BOTTOM_ACTION_MOVE == 0
+                findItem(R.id.menu_move_to_vault)?.isVisible = !isExternalIntent() && !currentMedium.getIsInRecycleBin()
                 findItem(R.id.menu_save_as).isVisible = rotationDegrees != 0
                 findItem(R.id.menu_print).isVisible = currentMedium.isImage() || currentMedium.isRaw()
                 findItem(R.id.menu_resize).isVisible = visibleBottomActions and BOTTOM_ACTION_RESIZE == 0 && currentMedium.isImage()
@@ -372,6 +370,11 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
                 R.id.menu_slideshow -> initSlideshow()
                 R.id.menu_copy_to -> checkMediaManagementAndCopy(true)
                 R.id.menu_move_to -> moveFileTo()
+                R.id.menu_move_to_vault -> org.fossify.gallery.vault.VaultTransferHelper.moveFilesToVault(
+                    activity = this,
+                    filePaths = listOf(getCurrentPath()),
+                    onComplete = ::handleVaultMoveCompleted
+                )
                 R.id.menu_open_with -> openPath(getCurrentPath(), true)
                 R.id.menu_hide -> toggleFileVisibility(true)
                 R.id.menu_unhide -> toggleFileVisibility(false)
@@ -475,17 +478,7 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
 
         showSystemUI()
 
-        if (intent.getBooleanExtra(SKIP_AUTHENTICATION, false)) {
-            initContinue()
-        } else {
-            handleLockedFolderOpening(mPath.getParentPath()) { success ->
-                if (success) {
-                    initContinue()
-                } else {
-                    finish()
-                }
-            }
-        }
+        initContinue()
     }
 
     private fun initContinue() {
@@ -800,9 +793,10 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
     override fun onCopyMoveCompleted(
         fileDirItems: ArrayList<FileDirItem>,
         destinationPath: String,
-        isCopyOperation: Boolean
+        isCopyOperation: Boolean,
+        movedPaths: Map<String, String>?
     ) {
-        super.onCopyMoveCompleted(fileDirItems, destinationPath, isCopyOperation)
+        super.onCopyMoveCompleted(fileDirItems, destinationPath, isCopyOperation, movedPaths)
         if (!isCopyOperation) {
             refreshViewPager()
         }
@@ -816,16 +810,21 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
         }
 
         val fileDirItems = arrayListOf(FileDirItem(currPath, currPath.getFilenameFromPath()))
-        tryCopyMoveFilesTo(fileDirItems, isCopyOperation) {
-            val newPath = "$it/${currPath.getFilenameFromPath()}"
-            rescanPaths(arrayListOf(newPath)) {
-                fixDateTaken(arrayListOf(newPath), false)
+        tryCopyMoveFilesTo(fileDirItems, isCopyOperation) { destinationPath, movedPaths ->
+            val newPath = if (movedPaths != null) {
+                movedPaths[currPath]
+            } else {
+                "$destinationPath/${currPath.getFilenameFromPath()}"
+            }
+            if (newPath != null) {
+                rescanPaths(arrayListOf(newPath)) {
+                    fixDateTaken(arrayListOf(newPath), false)
+                }
             }
 
             config.tempFolderPath = ""
             if (!isCopyOperation) {
                 refreshViewPager()
-                updateFavoritePaths(fileDirItems, it)
             }
         }
     }
@@ -1374,7 +1373,38 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
         }
     }
 
+    private fun handleVaultMoveCompleted(summary: org.fossify.gallery.vault.VaultMoveSummary) {
+        if (isFinishing || isDestroyed) {
+            return
+        }
+        val moved = summary.movedFiles.filterTo(HashSet()) { !File(it).exists() }
+        if (moved.isEmpty()) {
+            return
+        }
+
+        val remaining = mMediaFiles.filterTo(ArrayList()) { it.path !in moved }
+        if (remaining.isEmpty()) {
+            deleteDirectoryIfEmpty()
+            finish()
+            return
+        }
+
+        mRandomSlideshowStopped = false
+        mPos = mPos.coerceIn(0, remaining.lastIndex)
+        refreshUI(remaining, refetchViewPagerPosition = false)
+        val isRandomSorting = config.getFolderSorting(mDirectory) and SORT_BY_RANDOM != 0
+        if (!isRandomSorting || isExternalIntent()) {
+            refreshViewPager()
+        }
+        deleteDirectoryIfEmpty()
+    }
+
     private fun refreshViewPager(refetchPosition: Boolean = false) {
+        // a transfer can report back after its activity is gone
+        if (isFinishing || isDestroyed) {
+            return
+        }
+
         val isRandomSorting = config.getFolderSorting(mDirectory) and SORT_BY_RANDOM != 0
         if (!isRandomSorting || isExternalIntent()) {
             GetMediaAsynctask(applicationContext, mDirectory, isPickImage = false, isPickVideo = false, showAll = mShowAll) {

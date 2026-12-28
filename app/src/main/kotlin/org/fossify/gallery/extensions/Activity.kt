@@ -42,9 +42,11 @@ import org.fossify.gallery.activities.SettingsActivity
 import org.fossify.gallery.activities.SimpleActivity
 import org.fossify.gallery.activities.VideoPlayerActivity
 import org.fossify.gallery.dialogs.AllFilesPermissionDialog
+import org.fossify.gallery.dialogs.BusyOverlay
 import org.fossify.gallery.dialogs.PickDirectoryDialog
 import org.fossify.gallery.dialogs.ResizeMultipleImagesDialog
 import org.fossify.gallery.dialogs.ResizeWithPathDialog
+import org.fossify.gallery.dialogs.isBulkOperation
 import org.fossify.gallery.helpers.DIRECTORY
 import org.fossify.gallery.helpers.RECYCLE_BIN
 import org.fossify.gallery.helpers.TEMP_FOLDER_NAME
@@ -316,7 +318,9 @@ fun BaseSimpleActivity.performCopyMoveTo(
     fileDirItems: ArrayList<FileDirItem>,
     destination: String,
     isCopyOperation: Boolean,
-    callback: (destinationPath: String) -> Unit
+    includesAlbums: Boolean = false,
+    keepDeferredSpaceCleanup: Boolean = false,
+    callback: (destinationPath: String, movedPaths: Map<String, String>?) -> Unit
 ) {
     if (fileDirItems.isEmpty()) {
         toast(org.fossify.commons.R.string.unknown_error_occurred)
@@ -332,14 +336,27 @@ fun BaseSimpleActivity.performCopyMoveTo(
         return
     }
 
-    if (this is SimpleActivity) {
+    if (this is SimpleActivity && !keepDeferredSpaceCleanup) {
         clearDeferredMovedFilesSpaceCleanup()
+        // a new transfer can't be started under an open dialog, whatever is left of one never got its answer
+        forgetDeletionDialog()
     }
 
     val source = itemsToTransfer[0].getParentPath()
     handleSAFDialog(source) { granted ->
-        if (granted) {
-            copyMoveFilesTo(itemsToTransfer, source.trimEnd('/'), destination, isCopyOperation, true, config.shouldShowHidden, callback)
+        if (!granted) {
+            return@handleSAFDialog
+        }
+
+        val sourcePath = source.trimEnd('/')
+        // moves always take the overlay path, Commons doesn't say which files it moved
+        if (!isCopyOperation || includesAlbums || isBulkOperation(itemsToTransfer.map { it.path })) {
+            copyMoveFilesWithOverlay(itemsToTransfer, sourcePath, destination, isCopyOperation, callback)
+        } else {
+            val showHidden = config.shouldShowHidden
+            copyMoveFilesTo(itemsToTransfer, sourcePath, destination, isCopyOperation, true, showHidden) { destinationPath ->
+                callback(destinationPath, null)
+            }
         }
     }
 }
@@ -347,20 +364,27 @@ fun BaseSimpleActivity.performCopyMoveTo(
 fun BaseSimpleActivity.removeMovedFilesFromSpace(
     spaceId: String?,
     spaceMediaPaths: Collection<String>,
-    isCopyOperation: Boolean
+    isCopyOperation: Boolean,
+    destinationPath: String? = null,
+    movedPaths: Map<String, String>? = null
 ) {
     if (isCopyOperation || spaceId.isNullOrEmpty() || spaceMediaPaths.isEmpty()) {
         return
     }
 
-    val (movedSpaceMediaPaths, remainingSpaceMediaPaths) = spaceMediaPaths.partition {
-        !getDoesFilePathExist(it, config.OTGPath)
+    val normalizedDestination = destinationPath?.trimEnd('/')?.takeIf { it.isNotEmpty() }
+    fun expectedPathOf(sourcePath: String) = expectedPathAfterMove(sourcePath, normalizedDestination, movedPaths)
+
+    val (movedSpaceMediaPaths, remainingSpaceMediaPaths) = spaceMediaPaths.partition { sourcePath ->
+        val sourceMissing = !getDoesFilePathExist(sourcePath, config.OTGPath)
+        val destinationExists = expectedPathOf(sourcePath)?.let { getDoesFilePathExist(it, config.OTGPath) } ?: true
+        sourceMissing && destinationExists
     }
     if (movedSpaceMediaPaths.isNotEmpty()) {
         config.removeFilesFromSpace(spaceId, movedSpaceMediaPaths)
     }
     if (this is SimpleActivity && remainingSpaceMediaPaths.isNotEmpty() && isRPlus()) {
-        deferMovedFilesSpaceCleanup(spaceId, remainingSpaceMediaPaths)
+        deferMovedFilesSpaceCleanup(spaceId, remainingSpaceMediaPaths.associateWith(::expectedPathOf))
     }
 }
 
@@ -369,7 +393,8 @@ fun BaseSimpleActivity.tryCopyMoveFilesTo(
     isCopyOperation: Boolean,
     originatingSpaceId: String? = null,
     originatingSpaceMediaPaths: Collection<String> = emptyList(),
-    callback: (destinationPath: String) -> Unit
+    includesAlbums: Boolean = false,
+    callback: (destinationPath: String, movedPaths: Map<String, String>?) -> Unit
 ) {
     if (fileDirItems.isEmpty()) {
         toast(org.fossify.commons.R.string.unknown_error_occurred)
@@ -378,9 +403,11 @@ fun BaseSimpleActivity.tryCopyMoveFilesTo(
 
     val source = fileDirItems[0].getParentPath()
     val handleDestination: (String) -> Unit = { destination ->
-        performCopyMoveTo(fileDirItems, destination, isCopyOperation) { destinationPath ->
-            removeMovedFilesFromSpace(originatingSpaceId, originatingSpaceMediaPaths, isCopyOperation)
-            callback(destinationPath)
+        performCopyMoveTo(fileDirItems, destination, isCopyOperation, includesAlbums) { destinationPath, movedPaths ->
+            removeMovedFilesFromSpace(
+                originatingSpaceId, originatingSpaceMediaPaths, isCopyOperation, destinationPath, movedPaths
+            )
+            callback(destinationPath, movedPaths)
         }
     }
 
@@ -396,6 +423,7 @@ fun BaseSimpleActivity.tryCopyMoveFilesTo(
 fun BaseSimpleActivity.tryDeleteFileDirItem(
     fileDirItem: FileDirItem, allowDeleteFolder: Boolean = false, deleteFromDatabase: Boolean,
     isProtected: ((File) -> Boolean)? = null,
+    busy: BusyOverlay? = null,
     callback: ((wasSuccess: Boolean) -> Unit)? = null
 ) {
     // Commons' deleteFile stays silent after a successful recursive folder delete and when a SAF
@@ -449,6 +477,7 @@ fun BaseSimpleActivity.tryDeleteFileDirItem(
 
         // Still there: Commons falls back to SAF, where a declined permission dialog is not reported
         val onPermission = { granted: Boolean ->
+            busy?.show()
             if (granted) {
                 delegateToCommons()
             } else {
@@ -456,8 +485,10 @@ fun BaseSimpleActivity.tryDeleteFileDirItem(
             }
         }
         when {
-            needsStupidWritePermissions(path) -> handleSAFDialog(path, onPermission)
-            isAccessibleWithSAFSdk30(path) && !canManageMedia() -> handleSAFDialogSdk30(path, callback = onPermission)
+            needsStupidWritePermissions(path) -> if (handleSAFDialog(path, onPermission)) busy?.pause()
+            isAccessibleWithSAFSdk30(path) && !canManageMedia() -> {
+                if (handleSAFDialogSdk30(path, callback = onPermission)) busy?.pause()
+            }
             // a plain local folder that the delete above could not remove has nothing left that Commons could do
             isProtected != null -> report(false, false)
             else -> delegateToCommons()
@@ -741,6 +772,7 @@ fun BaseSimpleActivity.revertRecycleBinCopies(
 fun BaseSimpleActivity.checkRecycleBinAccepts(
     paths: List<String>,
     onCheckFailed: () -> Unit = { toast(org.fossify.commons.R.string.unknown_error_occurred) },
+    onNameClash: () -> Unit = {},
     onAccepted: () -> Unit
 ) {
     ensureBackgroundThread {
@@ -755,7 +787,10 @@ fun BaseSimpleActivity.checkRecycleBinAccepts(
         val clashingPath = refusedPath
         when {
             checkFailed -> runOnUiThread { onCheckFailed() }
-            clashingPath != null -> runOnUiThread { showRecycleBinNameClashDialog(clashingPath.getFilenameFromPath()) }
+            clashingPath != null -> runOnUiThread {
+                onNameClash()
+                showRecycleBinNameClashDialog(clashingPath.getFilenameFromPath())
+            }
             else -> runOnUiThread { onAccepted() }
         }
     }
@@ -1055,15 +1090,6 @@ fun BaseSimpleActivity.showRestoreConfirmationDialog(count: Int, callback: () ->
         negative = org.fossify.commons.R.string.no
     ) {
         callback()
-    }
-}
-
-fun BaseSimpleActivity.updateFavoritePaths(fileDirItems: ArrayList<FileDirItem>, destination: String) {
-    ensureBackgroundThread {
-        fileDirItems.forEach {
-            val newPath = "$destination/${it.name}"
-            updateDBMediaPath(it.path, newPath)
-        }
     }
 }
 
@@ -1632,4 +1658,12 @@ fun Activity.suppressNextTransition(isClose: Boolean = false) {
 
 fun Activity.noAnimationBundle(): android.os.Bundle {
     return android.app.ActivityOptions.makeCustomAnimation(this, 0, 0).toBundle()
+}
+
+// null skips the destination check: Commons already verified the copy it saved under an unknown name
+private fun expectedPathAfterMove(sourcePath: String, destination: String?, movedPaths: Map<String, String>?): String? {
+    if (movedPaths is MovedPaths && sourcePath in movedPaths.unnamedSources) {
+        return null
+    }
+    return movedPaths?.get(sourcePath) ?: destination?.let { "$it/${sourcePath.getFilenameFromPath()}" }
 }

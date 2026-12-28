@@ -66,6 +66,11 @@
         android:title="@string/move_to"
         app:showAsAction="never" />
     <item
+        android:id="@+id/cab_move_to_vault"
+        android:showAsAction="never"
+        android:title="@string/move_to_vault"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/cab_create_shortcut"
         android:showAsAction="never"
         android:title="@string/create_shortcut"
@@ -94,16 +99,6 @@
         android:id="@+id/cab_exclude"
         android:showAsAction="never"
         android:title="@string/exclude"
-        app:showAsAction="never" />
-    <item
-        android:id="@+id/cab_lock"
-        android:showAsAction="never"
-        android:title="@string/lock_folder"
-        app:showAsAction="never" />
-    <item
-        android:id="@+id/cab_unlock"
-        android:showAsAction="never"
-        android:title="@string/unlock_folder"
         app:showAsAction="never" />
     <item
         android:id="@+id/cab_change_cover_image"

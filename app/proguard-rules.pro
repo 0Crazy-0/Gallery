@@ -3,6 +3,9 @@
 -dontwarn org.fossify.**
 -dontwarn org.apache.**
 
+# Tink refers to annotations that only matter at compile time
+-dontwarn com.google.errorprone.annotations.**
+
 # Picasso
 -dontwarn javax.annotation.**
 -keepnames class okhttp3.internal.publicsuffix.PublicSuffixDatabase

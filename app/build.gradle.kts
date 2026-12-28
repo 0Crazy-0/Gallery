@@ -198,6 +198,7 @@ dependencies {
     implementation(libs.android.image.cropper)
     implementation(libs.exif)
     implementation(libs.android.gif.drawable)
+    implementation(libs.androidx.biometric)
     implementation(libs.androidx.lifecycle.runtime)
     implementation(libs.androidx.constraintlayout)
     implementation(libs.androidx.documentfile)
@@ -222,6 +223,8 @@ dependencies {
     ksp(libs.glide.compiler)
     implementation(libs.zjupure.webpdecoder)
     coreLibraryDesugaring(libs.desugar.jdk.libs)
+
+    implementation(libs.tink.android)
 
     implementation(libs.bundles.room)
     ksp(libs.androidx.room.compiler)

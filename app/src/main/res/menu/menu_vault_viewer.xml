@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    tools:ignore="AppCompatResource">
+    <item
+        android:id="@+id/menu_vault_share"
+        android:icon="@drawable/ic_share_vector"
+        android:title="@string/share"
+        app:showAsAction="always" />
+    <item
+        android:id="@+id/menu_vault_edit"
+        android:icon="@drawable/ic_edit_vector"
+        android:title="@string/edit"
+        app:showAsAction="ifRoom" />
+    <item
+        android:id="@+id/menu_vault_rotate"
+        android:icon="@drawable/ic_rotate_right_vector"
+        android:title="@string/rotate_right"
+        app:showAsAction="ifRoom" />
+    <item
+        android:id="@+id/menu_vault_delete"
+        android:icon="@drawable/ic_delete_vector"
+        android:title="@string/delete"
+        app:showAsAction="always" />
+    <item
+        android:id="@+id/menu_vault_properties"
+        android:icon="@drawable/ic_info_vector"
+        android:title="@string/properties"
+        app:showAsAction="ifRoom" />
+    <item
+        android:id="@+id/menu_vault_retrieve"
+        android:title="@string/vault_retrieve"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/menu_vault_rename"
+        android:title="@string/rename"
+        app:showAsAction="never" />
+</menu>

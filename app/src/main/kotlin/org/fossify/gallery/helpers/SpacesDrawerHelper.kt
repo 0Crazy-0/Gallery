@@ -81,6 +81,10 @@ class SpacesDrawerHelper(
             }
         }
 
+        drawerLayout.onDrawerOpened = {
+            refresh()
+        }
+
         ViewCompat.setOnApplyWindowInsetsListener(drawerBinding.spacesDrawerContainer) { view, insets ->
             val bars = insets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
@@ -150,7 +154,6 @@ class SpacesDrawerHelper(
 
     fun openDrawer() {
         activity.hideKeyboard()
-        refresh()
         drawerLayout.openDrawer()
     }
 

@@ -1,6 +1,7 @@
 package org.fossify.gallery.activities
 
 import android.content.Intent
+import android.content.IntentSender
 import android.database.ContentObserver
 import android.net.Uri
 import android.os.Bundle
@@ -17,14 +18,15 @@ import org.fossify.commons.helpers.isPiePlus
 import org.fossify.commons.models.FileDirItem
 import org.fossify.gallery.R
 import org.fossify.gallery.dialogs.StoragePermissionRequiredDialog
+import org.fossify.gallery.extensions.MovedPaths
 import org.fossify.gallery.extensions.addPathToDB
 import org.fossify.gallery.extensions.config
 import org.fossify.gallery.extensions.fixDateTaken
 import org.fossify.gallery.extensions.performCopyMoveTo
 import org.fossify.gallery.extensions.removeMovedFilesFromSpace
 import org.fossify.gallery.extensions.rescanFolderMedia
+import org.fossify.gallery.extensions.updateDBMediaPath
 import org.fossify.gallery.extensions.updateDirectoryPath
-import org.fossify.gallery.extensions.updateFavoritePaths
 import org.fossify.gallery.helpers.DESTINATION_SOURCE_PATH
 import org.fossify.gallery.helpers.IS_COPY_OPERATION
 import org.fossify.gallery.helpers.IS_PICK_DESTINATION_INTENT
@@ -42,7 +44,22 @@ open class SimpleActivity : BaseSimpleActivity() {
         private const val SAVED_PENDING_SPACE_MOVE_CLEANUP_BY_SPACE = "saved_pending_space_move_cleanup_by_space"
         // Matches BaseSimpleActivity.DELETE_FILE_SDK_30_HANDLER used by deleteSDK30Uris.
         private const val DELETE_FILE_SDK_30_REQUEST_CODE = 300
+        // Old path to new path of moved files whose original isn't confirmed as gone, main thread only. Kept here to
+        // survive recreation: a big move would be too large for the saved instance state.
+        private val pendingMovedPathUpdates = LinkedHashMap<String, PendingPathUpdate>()
+
+        // Android's delete dialog: whether one is open, which originals a move left waiting on it and what has to wait
+        // until it's answered. Commons holds a single callback for it, so batches never open a second one on top.
+        private var isDeletionDialogOpen = false
+        private var originalsInDeletionDialog = emptySet<String>()
+        private var afterDeletionDialog: ((SimpleActivity) -> Unit)? = null
     }
+
+    // deliberately not a data class: a later move between the same two paths must not equal this one
+    private class PendingPathUpdate(val newPath: String)
+
+    // set while the callback of a transfer that never reported back runs
+    var isTransferInterrupted = false
 
     private var dialog: AlertDialog? = null
     private var pendingCopyMoveDestinationCallback: ((String) -> Unit)? = null
@@ -50,7 +67,8 @@ open class SimpleActivity : BaseSimpleActivity() {
     private var pendingCopyMoveIsCopy = false
     private var pendingCopyMoveOriginatingSpaceId: String? = null
     private var pendingCopyMoveOriginatingSpaceMediaPaths: ArrayList<String>? = null
-    private val pendingSpaceMoveCleanupBySpace = LinkedHashMap<String, LinkedHashSet<String>>()
+    // space id to (source path to expected destination path, null if the destination is unknown)
+    private val pendingSpaceMoveCleanupBySpace = LinkedHashMap<String, LinkedHashMap<String, String?>>()
     private val copyMoveDestinationLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -74,9 +92,15 @@ open class SimpleActivity : BaseSimpleActivity() {
                     val fileDirItems = pendingPaths.mapTo(ArrayList()) {
                         FileDirItem(it, it.getFilenameFromPath())
                     }
-                    performCopyMoveTo(fileDirItems, destination, isCopyOperation) { destinationPath ->
-                        removeMovedFilesFromSpace(originatingSpaceId, originatingSpaceMediaPaths.orEmpty(), isCopyOperation)
-                        onCopyMoveCompleted(fileDirItems, destinationPath, isCopyOperation)
+                    performCopyMoveTo(fileDirItems, destination, isCopyOperation) { destinationPath, movedPaths ->
+                        removeMovedFilesFromSpace(
+                            originatingSpaceId,
+                            originatingSpaceMediaPaths.orEmpty(),
+                            isCopyOperation,
+                            destinationPath,
+                            movedPaths
+                        )
+                        onCopyMoveCompleted(fileDirItems, destinationPath, isCopyOperation, movedPaths)
                     }
                 }
             }
@@ -92,10 +116,9 @@ open class SimpleActivity : BaseSimpleActivity() {
             savedInstanceState?.getStringArrayList(SAVED_PENDING_COPY_MOVE_ORIGINATING_SPACE_MEDIA_PATHS)
         savedInstanceState?.getBundle(SAVED_PENDING_SPACE_MOVE_CLEANUP_BY_SPACE)?.let { cleanupBundle ->
             for (spaceId in cleanupBundle.keySet()) {
-                val paths = cleanupBundle.getStringArrayList(spaceId)
-                if (!paths.isNullOrEmpty()) {
-                    pendingSpaceMoveCleanupBySpace[spaceId] = LinkedHashSet(paths)
-                }
+                val pathsBundle = cleanupBundle.getBundle(spaceId) ?: continue
+                pendingSpaceMoveCleanupBySpace[spaceId] =
+                    pathsBundle.keySet().associateWithTo(LinkedHashMap()) { pathsBundle.getString(it) }
             }
         }
     }
@@ -114,44 +137,110 @@ open class SimpleActivity : BaseSimpleActivity() {
         }
         if (pendingSpaceMoveCleanupBySpace.isNotEmpty()) {
             val cleanupBundle = Bundle()
-            pendingSpaceMoveCleanupBySpace.forEach { (spaceId, paths) ->
-                cleanupBundle.putStringArrayList(spaceId, ArrayList(paths))
+            pendingSpaceMoveCleanupBySpace.forEach { (spaceId, expectedPaths) ->
+                val pathsBundle = Bundle()
+                expectedPaths.forEach { (sourcePath, expectedPath) ->
+                    pathsBundle.putString(sourcePath, expectedPath)
+                }
+                cleanupBundle.putBundle(spaceId, pathsBundle)
             }
             outState.putBundle(SAVED_PENDING_SPACE_MOVE_CLEANUP_BY_SPACE, cleanupBundle)
+        }
+    }
+
+    // Commons opens the delete dialog through here, super throws if it can't so nothing waits for a missing dialog
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+    override fun startIntentSenderForResult(
+        intent: IntentSender,
+        requestCode: Int,
+        fillInIntent: Intent?,
+        flagsMask: Int,
+        flagsValues: Int,
+        extraFlags: Int
+    ) {
+        super.startIntentSenderForResult(intent, requestCode, fillInIntent, flagsMask, flagsValues, extraFlags)
+        if (requestCode == DELETE_FILE_SDK_30_REQUEST_CODE) {
+            forgetDeletionDialog()
+            isDeletionDialogOpen = true
         }
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, resultData: Intent?) {
         super.onActivityResult(requestCode, resultCode, resultData)
         if (requestCode == DELETE_FILE_SDK_30_REQUEST_CODE) {
-            val pendingBySpace = pendingSpaceMoveCleanupBySpace.mapValues { ArrayList(it.value) }
+            // the originals of a denied move stay, so deleting them some other day must not apply its updates
+            if (resultCode != RESULT_OK) {
+                pendingMovedPathUpdates.keys.removeAll(originalsInDeletionDialog)
+            }
+            val next = afterDeletionDialog
+            forgetDeletionDialog()
+            applyFinishedPathUpdates()
+
+            val pendingBySpace = pendingSpaceMoveCleanupBySpace.mapValues { LinkedHashMap(it.value) }
             clearDeferredMovedFilesSpaceCleanup()
             if (resultCode == RESULT_OK && pendingBySpace.isNotEmpty()) {
-                val deletedCache = HashMap<String, Boolean>()
-                pendingBySpace.forEach { (spaceId, pendingPaths) ->
-                    val deletedPaths = pendingPaths.filter { path ->
-                        deletedCache.getOrPut(path) {
-                            !getDoesFilePathExist(path, config.OTGPath)
-                        }
-                    }
-                    if (deletedPaths.isNotEmpty()) {
-                        config.removeFilesFromSpace(spaceId, deletedPaths)
+                val existsCache = HashMap<String, Boolean>()
+                val exists = { path: String ->
+                    existsCache.getOrPut(path) { getDoesFilePathExist(path, config.OTGPath) }
+                }
+                pendingBySpace.forEach { (spaceId, expectedPaths) ->
+                    val movedPaths = expectedPaths.filter { (sourcePath, expectedPath) ->
+                        !exists(sourcePath) && (expectedPath == null || exists(expectedPath))
+                    }.keys
+                    if (movedPaths.isNotEmpty()) {
+                        config.removeFilesFromSpace(spaceId, movedPaths)
                     }
                 }
             }
+            next?.invoke(this)
         }
     }
 
-    fun deferMovedFilesSpaceCleanup(spaceId: String, spaceMediaPaths: Collection<String>) {
-        if (spaceId.isEmpty() || spaceMediaPaths.isEmpty()) {
+    fun trackDeletionDialog(originals: Set<String>) {
+        if (isDeletionDialogOpen) {
+            originalsInDeletionDialog = originals
+        }
+    }
+
+    // the action gets the activity that is alive by then, the one that asked for it may have been recreated
+    fun runAfterDeletionDialog(action: (SimpleActivity) -> Unit) {
+        if (isDeletionDialogOpen) {
+            afterDeletionDialog = action
+        } else {
+            action(this)
+        }
+    }
+
+    fun forgetDeletionDialog() {
+        isDeletionDialogOpen = false
+        originalsInDeletionDialog = emptySet()
+        afterDeletionDialog = null
+    }
+
+    fun deferMovedFilesSpaceCleanup(spaceId: String, expectedPathsBySource: Map<String, String?>) {
+        if (spaceId.isEmpty() || expectedPathsBySource.isEmpty()) {
             return
         }
-        val paths = pendingSpaceMoveCleanupBySpace.getOrPut(spaceId) { LinkedHashSet() }
-        paths.addAll(spaceMediaPaths)
+        val expectedPaths = pendingSpaceMoveCleanupBySpace.getOrPut(spaceId) { LinkedHashMap() }
+        expectedPaths.putAll(expectedPathsBySource)
     }
 
     fun clearDeferredMovedFilesSpaceCleanup() {
         pendingSpaceMoveCleanupBySpace.clear()
+    }
+
+    // Favorites and cached rows only follow a file once its original is gone, Android may still be asking to delete it
+    fun updateMovedMediaPaths(movedPaths: MovedPaths) {
+        dropSupersededPathUpdates(movedPaths.keys + movedPaths.unnamedSources, movedPaths.values)
+        movedPaths.forEach { (oldPath, newPath) -> pendingMovedPathUpdates[oldPath] = PendingPathUpdate(newPath) }
+        applyFinishedPathUpdates()
+    }
+
+    // a newer move supersedes what was pending for the same original, or for a file it has now replaced
+    fun dropSupersededPathUpdates(sources: Collection<String>, destinations: Collection<String>) {
+        val written = destinations.toHashSet()
+        pendingMovedPathUpdates.keys.removeAll(sources.toHashSet() + written)
+        pendingMovedPathUpdates.values.removeAll { it.newPath in written }
     }
 
     fun pickCopyMoveDestination(
@@ -178,7 +267,8 @@ open class SimpleActivity : BaseSimpleActivity() {
     protected open fun onCopyMoveCompleted(
         fileDirItems: ArrayList<FileDirItem>,
         destinationPath: String,
-        isCopyOperation: Boolean
+        isCopyOperation: Boolean,
+        movedPaths: Map<String, String>? = null
     ) {
         config.tempFolderPath = ""
         applicationContext.rescanFolderMedia(destinationPath)
@@ -186,13 +276,15 @@ open class SimpleActivity : BaseSimpleActivity() {
             applicationContext.rescanFolderMedia(sourcePath)
         }
 
-        val newPaths = fileDirItems.mapTo(ArrayList()) { "$destinationPath/${it.name}" }
-        rescanPaths(newPaths) {
-            fixDateTaken(newPaths, false)
+        val newPaths = if (movedPaths != null) {
+            ArrayList(movedPaths.values)
+        } else {
+            fileDirItems.mapTo(ArrayList()) { "$destinationPath/${it.name}" }
         }
-
-        if (!isCopyOperation) {
-            updateFavoritePaths(fileDirItems, destinationPath)
+        if (newPaths.isNotEmpty()) {
+            rescanPaths(newPaths) {
+                fixDateTaken(newPaths, false)
+            }
         }
     }
 
@@ -313,5 +405,25 @@ open class SimpleActivity : BaseSimpleActivity() {
     private fun onPermissionDenied() {
         toast(org.fossify.commons.R.string.no_storage_permissions)
         finish()
+    }
+
+    private fun applyFinishedPathUpdates() {
+        if (pendingMovedPathUpdates.isEmpty()) {
+            return
+        }
+
+        val candidates = LinkedHashMap(pendingMovedPathUpdates)
+        ensureBackgroundThread {
+            val finished = candidates.filter { (oldPath, update) ->
+                !getDoesFilePathExist(oldPath, config.OTGPath) && getDoesFilePathExist(update.newPath, config.OTGPath)
+            }
+            finished.forEach { (oldPath, update) ->
+                applicationContext.updateDBMediaPath(oldPath, update.newPath)
+            }
+            runOnUiThread {
+                // only the exact updates applied here, a newer move of the same file may have queued meanwhile
+                finished.forEach { (oldPath, update) -> pendingMovedPathUpdates.remove(oldPath, update) }
+            }
+        }
     }
 }

@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    tools:ignore="AppCompatResource,AlwaysShowAction">
+    <item
+        android:id="@+id/cab_vault_retrieve"
+        android:showAsAction="never"
+        android:title="@string/vault_retrieve"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/cab_delete"
+        android:icon="@drawable/ic_delete_vector"
+        android:showAsAction="always"
+        android:title="@string/delete"
+        app:showAsAction="always" />
+    <item
+        android:id="@+id/cab_share"
+        android:icon="@drawable/ic_share_vector"
+        android:showAsAction="always"
+        android:title="@string/share"
+        app:showAsAction="always" />
+    <item
+        android:id="@+id/cab_edit"
+        android:icon="@drawable/ic_edit_vector"
+        android:title="@string/edit"
+        app:showAsAction="ifRoom" />
+    <item
+        android:id="@+id/cab_pin"
+        android:icon="@drawable/ic_pin_filled_vector"
+        android:showAsAction="always"
+        android:title="@string/pin_to_the_top"
+        app:showAsAction="always" />
+    <item
+        android:id="@+id/cab_unpin"
+        android:icon="@drawable/ic_pin_vector"
+        android:showAsAction="never"
+        android:title="@string/unpin_folder"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/cab_move_to_top"
+        android:icon="@drawable/ic_move_to_top_vector"
+        android:showAsAction="never"
+        android:title="@string/move_to_top"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/cab_move_to_bottom"
+        android:icon="@drawable/ic_move_to_bottom_vector"
+        android:showAsAction="never"
+        android:title="@string/move_to_bottom"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/cab_change_order"
+        android:icon="@drawable/ic_drag_handle_vector"
+        android:showAsAction="never"
+        android:title="@string/reorder_by_dragging"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/cab_properties"
+        android:icon="@drawable/ic_info_vector"
+        android:title="@string/properties"
+        app:showAsAction="ifRoom" />
+    <item
+        android:id="@+id/cab_rename"
+        android:showAsAction="never"
+        android:title="@string/rename"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/cab_open_with"
+        android:showAsAction="never"
+        android:title="@string/open_with"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/cab_set_as"
+        android:showAsAction="never"
+        android:title="@string/set_as"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/cab_select_all"
+        android:icon="@drawable/ic_select_all_vector"
+        android:title="@string/select_all"
+        app:showAsAction="ifRoom" />
+</menu>

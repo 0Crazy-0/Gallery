@@ -46,6 +46,7 @@ class SpacesDrawerLayout @JvmOverloads constructor(
     private var animator: ValueAnimator? = null
     private var velocityTracker: VelocityTracker? = null
     var onDrawerClosed: (() -> Unit)? = null
+    var onDrawerOpened: (() -> Unit)? = null
 
     private var downX = 0f
     private var downY = 0f
@@ -276,7 +277,9 @@ class SpacesDrawerLayout @JvmOverloads constructor(
             alpha = clamped * MAX_SCRIM_ALPHA
             visibility = if (clamped > 0f) VISIBLE else GONE
         }
-        if (wasOpen && clamped == 0f) {
+        if (!wasOpen && clamped > 0f) {
+            onDrawerOpened?.invoke()
+        } else if (wasOpen && clamped == 0f) {
             onDrawerClosed?.invoke()
         }
     }

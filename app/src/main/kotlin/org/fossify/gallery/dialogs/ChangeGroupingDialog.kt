@@ -10,7 +10,12 @@ import org.fossify.gallery.databinding.DialogChangeGroupingBinding
 import org.fossify.gallery.extensions.config
 import org.fossify.gallery.helpers.*
 
-class ChangeGroupingDialog(val activity: BaseSimpleActivity, val path: String = "", val callback: () -> Unit) :
+class ChangeGroupingDialog(
+    val activity: BaseSimpleActivity,
+    val path: String = "",
+    val allowGroupByFolder: Boolean = path.isEmpty(),
+    val callback: () -> Unit
+) :
     DialogInterface.OnClickListener {
     private var currGrouping = 0
     private var config = activity.config
@@ -21,7 +26,7 @@ class ChangeGroupingDialog(val activity: BaseSimpleActivity, val path: String = 
         currGrouping = config.getFolderGrouping(pathToUse)
         binding = DialogChangeGroupingBinding.inflate(activity.layoutInflater).apply {
             groupingDialogUseForThisFolder.isChecked = config.hasCustomGrouping(pathToUse)
-            groupingDialogRadioFolder.beVisibleIf(path.isEmpty())
+            groupingDialogRadioFolder.beVisibleIf(allowGroupByFolder)
         }
 
         activity.getAlertDialogBuilder()

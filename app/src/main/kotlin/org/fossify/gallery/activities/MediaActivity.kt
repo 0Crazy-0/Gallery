@@ -42,7 +42,6 @@ import org.fossify.commons.extensions.getProperPrimaryColor
 import org.fossify.commons.extensions.getProperTextColor
 import org.fossify.commons.extensions.getTimeFormat
 import org.fossify.commons.extensions.handleHiddenFolderPasswordProtection
-import org.fossify.commons.extensions.handleLockedFolderOpening
 import org.fossify.commons.extensions.hideKeyboard
 import org.fossify.commons.extensions.humanizePath
 import org.fossify.commons.extensions.isExternalStorageManager
@@ -141,7 +140,6 @@ import org.fossify.gallery.helpers.RESULT_PICK_SOURCE_NAVIGATE_BACK
 import org.fossify.gallery.helpers.SAVED_PICKED_SOURCE_PATHS
 import org.fossify.gallery.helpers.SHOW_RECYCLE_BIN
 import org.fossify.gallery.helpers.SHOW_TEMP_HIDDEN_DURATION
-import org.fossify.gallery.helpers.SKIP_AUTHENTICATION
 import org.fossify.gallery.helpers.SLIDESHOW_START_ON_ENTER
 import org.fossify.gallery.helpers.SPACE_PARENT_SUBFOLDERS
 import org.fossify.gallery.helpers.SPACE_SCROLL_OFFSET
@@ -334,6 +332,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     override fun onResume() {
         super.onResume()
         updateMenuColors()
+        mSpacesDrawerHelper?.refresh()
         if (mStoredAnimateGifs != config.animateGifs) {
             getMediaAdapter()?.updateAnimateGifs(config.animateGifs)
         }
@@ -387,24 +386,9 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         // do not refresh Random sorted files after opening a fullscreen image and going Back
         val isRandomSorting = config.getFolderSorting(mPath) and SORT_BY_RANDOM != 0
         if (mMedia.isEmpty() || !isRandomSorting || !mWasFullscreenViewOpen) {
-            loadDirectoryWithLockCheck()
-        } else {
-            saveLastOpenedDirectoryIfNeeded()
-        }
-    }
-
-    private fun loadDirectoryWithLockCheck(skipAuthentication: Boolean = shouldSkipAuthentication()) {
-        if (skipAuthentication) {
             tryLoadGallery()
         } else {
-            handleLockedFolderOpening(mPath) { success ->
-                if (success) {
-                    tryLoadGallery()
-                } else {
-                    clearLastOpenedDirectoryIfNeeded()
-                    finish()
-                }
-            }
+            saveLastOpenedDirectoryIfNeeded()
         }
     }
 
@@ -512,6 +496,8 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             findItem(R.id.create_new_folder).isVisible =
                 !mShowAll && !mIsPickSourceMode && mPath != RECYCLE_BIN && mPath != FAVORITES
             findItem(R.id.open_recycle_bin).isVisible = config.useRecycleBin && mPath != RECYCLE_BIN
+            findItem(R.id.open_vault)?.isVisible =
+                !mIsGetImageIntent && !mIsGetVideoIntent && !mIsGetAnyIntent && !mIsPickSourceMode && mPath != RECYCLE_BIN
 
             findItem(R.id.temporarily_show_hidden).isVisible = !config.shouldShowHidden
             findItem(R.id.stop_showing_hidden).isVisible =
@@ -559,6 +545,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
                 R.id.group -> showGroupByDialog()
                 R.id.create_new_folder -> createNewFolder()
                 R.id.open_recycle_bin -> openRecycleBin()
+                R.id.open_vault -> startActivity(Intent(this, VaultActivity::class.java))
                 R.id.temporarily_show_hidden -> tryToggleTemporarilyShowHidden()
                 R.id.stop_showing_hidden -> tryToggleTemporarilyShowHidden()
                 R.id.column_count -> changeColumnCount()
@@ -578,7 +565,6 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             hideKeyboard()
             Intent(this, ViewPagerActivity::class.java).apply {
                 val item = mMedia.firstOrNull { it is Medium } as? Medium ?: return
-                putExtra(SKIP_AUTHENTICATION, shouldSkipAuthentication())
                 putExtra(PATH, item.path)
                 putExtra(SHOW_ALL, mShowAll)
                 putExtra(SLIDESHOW_START_ON_ENTER, true)
@@ -892,31 +878,51 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         }
 
         val batch = batches[index]
-        performCopyMoveTo(batch, mPath, isCopyOperation) { destinationPath ->
+        // later batches must not drop the cleanup still waiting for an earlier batch's delete dialog
+        performCopyMoveTo(
+            batch, mPath, isCopyOperation, keepDeferredSpaceCleanup = index > 0
+        ) { destinationPath, movedPaths ->
             if (!isCopyOperation && sourceSpaceMemberships.isNotEmpty()) {
                 val batchPaths = batch.mapTo(HashSet()) { it.path }
                 sourceSpaceMemberships.forEach { (spaceId, memberPaths) ->
                     val batchMemberPaths = batchPaths.filter { it in memberPaths }
                     if (batchMemberPaths.isNotEmpty()) {
-                        removeMovedFilesFromSpace(spaceId, batchMemberPaths, isCopyOperation)
+                        removeMovedFilesFromSpace(
+                            spaceId, batchMemberPaths, isCopyOperation, destinationPath, movedPaths
+                        )
                     }
                 }
             }
-            onCopyMoveCompleted(batch, destinationPath, isCopyOperation)
+            onCopyMoveCompleted(batch, destinationPath, isCopyOperation, movedPaths)
 
             // refresh again once the new files were scanned, so they show up in this folder for sure
-            val newPaths = batch.mapTo(ArrayList()) { "${destinationPath.trimEnd('/')}/${it.name}" }
-            rescanPaths(newPaths) {
-                runOnUiThread {
-                    if (!isFinishing && !isDestroyed) {
-                        refreshItems()
+            val newPaths = if (movedPaths != null) {
+                ArrayList(movedPaths.values)
+            } else {
+                batch.mapTo(ArrayList()) { "${destinationPath.trimEnd('/')}/${it.name}" }
+            }
+            if (newPaths.isNotEmpty()) {
+                rescanPaths(newPaths) {
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) {
+                            refreshItems()
+                        }
                     }
                 }
             }
 
-            Handler(Looper.getMainLooper()).post {
-                if (!isFinishing && !isDestroyed) {
-                    transferPickedMediaBatches(batches, index + 1, isCopyOperation, sourceSpaceMemberships)
+            if (isTransferInterrupted) {
+                return@performCopyMoveTo
+            }
+
+            // the next batch could open a second delete dialog, so it waits for the answer to this one
+            runAfterDeletionDialog { activity ->
+                Handler(Looper.getMainLooper()).post {
+                    if (activity is MediaActivity && !activity.isFinishing && !activity.isDestroyed) {
+                        activity.transferPickedMediaBatches(
+                            batches, index + 1, isCopyOperation, sourceSpaceMemberships
+                        )
+                    }
                 }
             }
         }
@@ -1066,8 +1072,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
 
         mSpacesDrawerHelper?.refresh()
         refreshMenuItems()
-        // Always check the target folder's lock on an in-place switch, even if the launch intent skipped authentication
-        loadDirectoryWithLockCheck(skipAuthentication = false)
+        tryLoadGallery()
     }
 
     private fun saveSpaceStateBeforeSwitch(previousSpaceId: String, targetSpaceId: String) {
@@ -1920,7 +1925,6 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
 
     private fun openInViewPager(path: String) {
         Intent(this, ViewPagerActivity::class.java).apply {
-            putExtra(SKIP_AUTHENTICATION, shouldSkipAuthentication())
             putExtra(PATH, path)
             putExtra(SHOW_ALL, mShowAll)
             putExtra(SHOW_FAVORITES, mPath == FAVORITES)
@@ -1939,7 +1943,6 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             forceChooser = false,
             extras = hashMapOf(SHOW_FAVORITES to (mPath == FAVORITES)).apply {
                 if (path.startsWith(recycleBinPath)) put(IS_IN_RECYCLE_BIN, true)
-                if (shouldSkipAuthentication()) put(SKIP_AUTHENTICATION, true)
             }
         )
     }
@@ -2016,10 +2019,6 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             toast(deletingItems)
             deleteFilteredFiles(filtered)
         }
-    }
-
-    private fun shouldSkipAuthentication(): Boolean {
-        return intent.getBooleanExtra(SKIP_AUTHENTICATION, false)
     }
 
     private fun deleteFilteredFiles(filtered: ArrayList<FileDirItem>, copiedToBin: Boolean = false) {
@@ -2130,6 +2129,12 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     }
 
     override fun refreshItems() {
+        // a transfer can report back after its activity is gone
+        if (isFinishing || isDestroyed) {
+            return
+        }
+
+        mSpacesDrawerHelper?.refresh()
         cancelActiveMediaFetch()
         getMedia()
     }
@@ -2137,9 +2142,10 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     override fun onCopyMoveCompleted(
         fileDirItems: ArrayList<FileDirItem>,
         destinationPath: String,
-        isCopyOperation: Boolean
+        isCopyOperation: Boolean,
+        movedPaths: Map<String, String>?
     ) {
-        super.onCopyMoveCompleted(fileDirItems, destinationPath, isCopyOperation)
+        super.onCopyMoveCompleted(fileDirItems, destinationPath, isCopyOperation, movedPaths)
         // media copied into this folder, like the ones added to an empty folder, have to show up too
         if (!isCopyOperation || destinationPath.trimEnd('/') == mPath.trimEnd('/')) {
             refreshItems()
