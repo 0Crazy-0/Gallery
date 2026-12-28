@@ -366,6 +366,10 @@ class VaultActivity : SimpleActivity() {
 
     private fun showLockScreen(tryBiometric: Boolean) {
         showingVaultContent = false
+        if (binding.vaultMenu.isSearchOpen) {
+            binding.vaultMenu.closeSearch()
+        }
+        binding.vaultMenu.beGone()
         binding.vaultRefreshLayout.beGone()
         binding.vaultEmptyPlaceholder.beGone()
         binding.vaultLockScreen.beVisible()
@@ -457,6 +461,10 @@ class VaultActivity : SimpleActivity() {
 
     private fun startFirstAccessSetup() {
         showingVaultContent = false
+        if (binding.vaultMenu.isSearchOpen) {
+            binding.vaultMenu.closeSearch()
+        }
+        binding.vaultMenu.beGone()
         binding.vaultRefreshLayout.beGone()
         binding.vaultLockScreen.beGone()
         VaultDialogs.showCreatePinDialog(
@@ -628,6 +636,7 @@ class VaultActivity : SimpleActivity() {
     private fun onVaultUnlocked() {
         showingVaultContent = true
         binding.vaultLockScreen.beGone()
+        binding.vaultMenu.beVisible()
         binding.vaultRefreshLayout.beVisible()
         ensureBackgroundThread {
             val openResult = vault.engine.open()
@@ -726,6 +735,10 @@ class VaultActivity : SimpleActivity() {
         showingVaultContent = false
         pendingDepositRefresh = false
         finishSelectionMode()
+        if (binding.vaultMenu.isSearchOpen) {
+            binding.vaultMenu.closeSearch()
+        }
+        binding.vaultMenu.beGone()
         contents = VaultContents(emptyList(), emptyList())
         binding.vaultGrid.adapter = null
         binding.vaultRefreshLayout.beGone()
