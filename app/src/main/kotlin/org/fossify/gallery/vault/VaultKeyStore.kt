@@ -6,8 +6,7 @@ import java.io.File
 import java.io.IOException
 
 private const val KEY_FILE_NAME = "keys"
-private const val LEGACY_KEY_FILE_VERSION = 1
-private const val KEY_FILE_VERSION = 2
+private const val KEY_FILE_VERSION = 1
 private const val MAX_FIELD_SIZE_BYTES = 1024
 
 internal class VaultPinSlot(val salt: ByteArray, val iterations: Int, val box: VaultSealedBox)
@@ -43,20 +42,17 @@ internal class VaultKeyStore(directory: File) {
         }
 
         return file.readData { input ->
-            val version = input.readInt()
-            if (version != LEGACY_KEY_FILE_VERSION && version != KEY_FILE_VERSION) {
+            if (input.readInt() != KEY_FILE_VERSION) {
                 throw IOException("Unsupported vault key file")
             }
 
-            val id = input.readUTF()
-            val pin = if (version == LEGACY_KEY_FILE_VERSION || input.readBoolean()) {
-                VaultPinSlot(input.readField(), input.readInt(), input.readBox())
-            } else {
-                null
-            }
             VaultKeys(
-                id = id,
-                pin = pin,
+                id = input.readUTF(),
+                pin = if (input.readBoolean()) {
+                    VaultPinSlot(input.readField(), input.readInt(), input.readBox())
+                } else {
+                    null
+                },
                 recovery = VaultRecoverySlot(input.readField(), input.readBox()),
                 biometric = if (input.readBoolean()) input.readBox() else null
             )
