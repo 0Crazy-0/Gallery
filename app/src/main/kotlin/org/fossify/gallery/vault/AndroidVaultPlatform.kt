@@ -130,13 +130,13 @@ internal class AndroidVaultPlatform(private val context: Context) : VaultPlatfor
     }
 
     override fun onRemoved(path: String) {
+        // deleting the row deletes the file too, which by now could be a new one that was never copied
+        if (File(path).exists()) {
+            scan(path)
+            return
+        }
         try {
-            // deleting the row deletes the file too, which by now could be a new one that was never copied
-            if (File(path).exists()) {
-                scan(path)
-            } else {
-                context.contentResolver.delete(mediaStoreFiles, PATH_SELECTION, arrayOf(path))
-            }
+            context.contentResolver.delete(mediaStoreFiles, PATH_SELECTION, arrayOf(path))
         } catch (ignored: IllegalArgumentException) {
             scan(path)
         } catch (ignored: SecurityException) {

@@ -374,18 +374,23 @@ internal class VaultDeposit(
             }
             if (sourceExisted) {
                 when (val retirement = original.retire(depositId, meta.sha256, meta.size, platform)) {
-                    Retirement.Retired -> {
+                    Retirement.Retired, Retirement.Gone -> {
                         // a name it was given is only looked at again, as removing by path could take a later file
                         if (original != source) {
                             platform.onRestored(original.path)
                         }
-                        platform.onRemoved(source.path)
+                        if (!source.exists()) {
+                            platform.onRemoved(source.path)
+                        } else {
+                            platform.onRestored(source.path)
+                        }
                     }
 
                     is Retirement.Changed -> duplicatePaths.add(retirement.path)
                     is Retirement.NotDeleted, Retirement.Stranded -> return null
-                    Retirement.Gone -> Unit
                 }
+            } else if (!source.exists()) {
+                platform.onRemoved(source.path)
             }
 
             // Seal the per-item key atomically under the master key; directory sync is batched by ingestBatch

@@ -22,7 +22,7 @@
         android:layout_width="@dimen/play_outline_size_big"
         android:layout_height="@dimen/play_outline_size_big"
         android:layout_centerInParent="true"
-        android:contentDescription="@null"
+        android:contentDescription="@string/play"
         android:padding="20dp"
         android:src="@drawable/ic_play_outline_vector" />
 

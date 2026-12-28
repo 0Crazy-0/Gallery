@@ -69,7 +69,10 @@ internal object VaultThumbnailLoader {
                     target: Target<Drawable>,
                     isFirstResource: Boolean
                 ): Boolean {
-                    onError?.invoke()
+                    if (onError != null) {
+                        onError()
+                        return true
+                    }
                     return false
                 }
 

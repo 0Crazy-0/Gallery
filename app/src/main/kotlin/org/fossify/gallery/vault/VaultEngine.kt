@@ -28,7 +28,7 @@ internal class VaultEngine(
     private val depositIngesting = AtomicBoolean(false)
 
     fun contents(): VaultContents? = withVault { operation ->
-        val items = operation.catalog.items().filter { it.state == VaultItemState.STORED }
+        val items = operation.catalog.items().filter { it.isAvailable }
         VaultContents(operation.catalog.albums(), items)
     }
 

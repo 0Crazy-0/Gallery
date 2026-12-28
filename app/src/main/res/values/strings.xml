@@ -263,6 +263,7 @@
     <string name="unsupported_format">Unsupported format.</string>
 
     <!-- Player-->
+    <string name="play">Play</string>
     <string name="video_no_sound">This video has no audio</string>
 
     <!-- FAQ -->

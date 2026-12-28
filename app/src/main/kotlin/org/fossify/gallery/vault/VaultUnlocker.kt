@@ -46,8 +46,10 @@ internal class VaultUnlocker(private val environment: VaultEnvironment) {
         return try {
             environment.hardware.biometricDecryptCipher(keys.biometricKeyAlias, box.iv).also { cipher ->
                 if (cipher == null) {
-                    environment.store.save(keys.withBiometric(null))
-                    environment.hardware.delete(keys.biometricKeyAlias)
+                    val saveStatus = environment.store.saveWithDurability(keys.withBiometric(null))
+                    if (saveStatus == VaultKeyStore.KeySaveStatus.DURABLE) {
+                        environment.hardware.delete(keys.biometricKeyAlias)
+                    }
                 }
             }
         } catch (ignored: GeneralSecurityException) {

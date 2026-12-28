@@ -14,7 +14,11 @@ import java.io.File
  * What a move into the vault managed to take: the folders that were gone through and have nothing left now, and the
  * files still outside.
  */
-internal class VaultMoveSummary(private val clearedFolders: Set<String>, private val leftBehind: List<String>) {
+internal class VaultMoveSummary(
+    private val clearedFolders: Set<String>,
+    private val leftBehind: List<String>,
+    val movedFiles: Set<String> = emptySet()
+) {
     /** Whether all of [path] was part of the move and no photo or video of it is left outside. */
     fun hasMoved(path: String): Boolean {
         return path in clearedFolders && leftBehind.none { it.startsWith("$path/") }
@@ -142,6 +146,7 @@ internal object VaultTransferHelper {
             var completedPlans = 0
             val readFolders = HashSet<String>()
             val leftBehind = ArrayList<String>()
+            val movedFiles = HashSet<String>()
             val renamed = ArrayList<String>()
             for (plan in plans) {
                 val report = if (depositMode) {
@@ -155,7 +160,7 @@ internal object VaultTransferHelper {
                         activity.toast(R.string.vault_locked_toast)
                         if (completedPlans > 0) {
                             tellRenamed(activity, renamed) {
-                                complete(activity, readFolders, leftBehind, onComplete, onFinished)
+                                complete(activity, readFolders, leftBehind, movedFiles, onComplete, onFinished)
                             }
                         } else {
                             onFinished()
@@ -168,7 +173,13 @@ internal object VaultTransferHelper {
                 completedPlans++
                 readFolders.addAll(plan.readFolders)
                 renamed.addAll(report.renamed)
-                report.results.filter { it.outcome != VaultOutcome.MOVED }.mapTo(leftBehind) { it.path }
+                for (result in report.results) {
+                    if (result.outcome == VaultOutcome.MOVED) {
+                        movedFiles.add(result.path)
+                    } else {
+                        leftBehind.add(result.path)
+                    }
+                }
             }
 
             activity.runOnUiThread {
@@ -179,7 +190,7 @@ internal object VaultTransferHelper {
                     activity.toast(activity.resources.getQuantityString(R.plurals.vault_moved_count, moved, moved))
                 }
                 tellRenamed(activity, renamed) {
-                    complete(activity, readFolders, leftBehind, onComplete, onFinished)
+                    complete(activity, readFolders, leftBehind, movedFiles, onComplete, onFinished)
                 }
             }
         }
@@ -210,6 +221,7 @@ internal object VaultTransferHelper {
         activity: Activity,
         readFolders: Set<String>,
         leftBehind: List<String>,
+        movedFiles: Set<String>,
         onComplete: (VaultMoveSummary) -> Unit,
         onFinished: () -> Unit
     ) {
@@ -217,7 +229,7 @@ internal object VaultTransferHelper {
             val cleared = Vault.getInstance(activity).planner.cleared(readFolders)
             activity.runOnUiThread {
                 try {
-                    onComplete(VaultMoveSummary(cleared, leftBehind))
+                    onComplete(VaultMoveSummary(cleared, leftBehind, movedFiles))
                 } finally {
                     onFinished()
                 }

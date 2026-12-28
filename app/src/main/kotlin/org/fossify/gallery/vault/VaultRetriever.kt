@@ -92,8 +92,12 @@ internal class VaultRetriever(private val operation: VaultOperation, private val
         }
 
         if (!isRestored) {
-            temporary.delete()
-            operation.catalog.save(item)
+            if (temporary.delete() || !temporary.exists()) {
+                operation.catalog.save(item)
+            } else {
+                // publication failed, so only the temporary file remains to be cleaned up
+                operation.catalog.save(journaled.copy(restoreTargetPath = ""))
+            }
             return VaultOutcome.COPY_FAILED
         }
 

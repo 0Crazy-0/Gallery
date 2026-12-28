@@ -51,6 +51,10 @@ internal data class VaultItem(
 
 internal class VaultContents(val albums: List<VaultAlbum>, val items: List<VaultItem>)
 
+/** Whether the encrypted copy is intact and available to show; a failed restore awaiting temp cleanup stays visible. */
+internal val VaultItem.isAvailable: Boolean
+    get() = state == VaultItemState.STORED || (state == VaultItemState.RESTORING && restoreTargetPath.isEmpty())
+
 /** What the user picked inside the vault. An album stands for everything under it. */
 internal class VaultSelection(val albumIds: Set<String> = emptySet(), val itemIds: Set<String> = emptySet())
 

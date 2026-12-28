@@ -38,7 +38,7 @@ internal class VaultEnrollment(private val environment: VaultEnvironment) {
         val keys = environment.store.loadOrNull() ?: return false
         return environment.session.withMasterKey { masterKey ->
             val slot = environment.wrapper.wrapWithPin(keys.pinKeyAlias, keys.id, newPin, masterKey)
-            environment.store.save(keys.withPin(slot))
+            environment.store.saveWithDurability(keys.withPin(slot))
             environment.limiter.reset()
         } != null
     }
@@ -50,7 +50,7 @@ internal class VaultEnrollment(private val environment: VaultEnvironment) {
     @Synchronized
     fun biometricCipher(): Cipher? {
         val keys = environment.store.loadOrNull()?.takeIf { environment.session.isUnlocked } ?: return null
-        environment.store.save(keys.withBiometric(null))
+        environment.store.saveWithDurability(keys.withBiometric(null))
         return environment.createBiometricCipher(keys.biometricKeyAlias)
     }
 
@@ -59,7 +59,7 @@ internal class VaultEnrollment(private val environment: VaultEnvironment) {
         val keys = environment.store.loadOrNull() ?: return false
         return environment.session.withMasterKey { masterKey ->
             environment.wrapWithBiometric(cipher, keys.id, masterKey)?.let {
-                environment.store.save(keys.withBiometric(it))
+                environment.store.saveWithDurability(keys.withBiometric(it))
             }
         } != null
     }

@@ -134,7 +134,9 @@ open class EditActivity : BaseCropActivity() {
     /** Vault images are never written out in plain form, so saving, sharing and caching work differently. */
     protected open val isVaultEdit = false
 
-    protected open fun saveToVault(bitmap: Bitmap, overwrite: Boolean) = Unit
+    protected open fun saveToVault(bitmap: Bitmap, overwrite: Boolean, saveName: String? = null) = Unit
+
+    protected open fun resolveVaultSaveAs(onConfirmed: (String) -> Unit) = Unit
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -461,12 +463,16 @@ open class EditActivity : BaseCropActivity() {
     }
 
     private fun saveFilteredImage(overwrite: Boolean) {
-        if (overwrite || isVaultEdit) {
-            withFilteredImage {
-                saveBitmap(overwrite, it)
+        when {
+            overwrite -> withFilteredImage {
+                saveBitmap(overwrite = true, it)
             }
-        } else {
-            resolveSaveAsPath { path ->
+            isVaultEdit -> resolveVaultSaveAs { name ->
+                withFilteredImage {
+                    saveBitmap(overwrite = false, it, vaultSaveName = name)
+                }
+            }
+            else -> resolveSaveAsPath { path ->
                 withFilteredImage {
                     saveBitmapToPath(it, path, showSavingToast = true)
                 }
@@ -885,10 +891,15 @@ open class EditActivity : BaseCropActivity() {
         }
     }
 
-    private fun saveBitmap(overwrite: Boolean, bitmap: Bitmap, showSavingToast: Boolean = true) {
+    private fun saveBitmap(
+        overwrite: Boolean,
+        bitmap: Bitmap,
+        showSavingToast: Boolean = true,
+        vaultSaveName: String? = null
+    ) {
         if (isVaultEdit) {
             val resize = resizeWidth > 0 && resizeHeight > 0
-            saveToVault(if (resize) bitmap.scale(resizeWidth, resizeHeight, false) else bitmap, overwrite)
+            saveToVault(if (resize) bitmap.scale(resizeWidth, resizeHeight, false) else bitmap, overwrite, vaultSaveName)
         } else if (overwrite) {
             resolveUriScheme(
                 uri = saveUri,

@@ -54,17 +54,20 @@ internal class VaultOperation(
 
     /** Drops the copy in the vault of a file that was never taken away from where it was. */
     fun discard(item: VaultItem) {
-        blobs.delete(item.id)
-        catalog.removeItem(item.id)
+        catalog.save(item.copy(state = VaultItemState.REMOVING))
+        if (blobs.delete(item.id)) {
+            catalog.removeItem(item.id)
+        }
     }
 
     /** Deletes [item] from the vault, in a way that is finished later if it gets interrupted. */
     fun remove(item: VaultItem) {
         catalog.save(item.copy(state = VaultItemState.REMOVING))
         checkpoint(VaultStep.REMOVAL_JOURNALED)
-        blobs.delete(item.id)
-        checkpoint(VaultStep.FILES_REMOVED)
-        catalog.removeItem(item.id)
+        if (blobs.delete(item.id)) {
+            checkpoint(VaultStep.FILES_REMOVED)
+            catalog.removeItem(item.id)
+        }
     }
 
     private fun File.holdsMedia(): Boolean {

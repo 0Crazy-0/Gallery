@@ -46,7 +46,7 @@ internal class VaultRecovery(private val operation: VaultOperation) {
         }
 
         val contents = if (needsPrune) {
-            val storedItems = operation.catalog.items().filter { it.state == VaultItemState.STORED }
+            val storedItems = operation.catalog.items().filter { it.isAvailable }
             VaultContents(operation.catalog.albums(), storedItems)
         } else {
             VaultContents(albums, items)
@@ -200,11 +200,11 @@ internal class VaultRecovery(private val operation: VaultOperation) {
         }
 
         val temporary = File(item.restoreTemporaryPath)
-        val target = File(item.restoreTargetPath)
+        val target = item.restoreTargetPath.takeIf { it.isNotEmpty() }?.let(::File)
         val stored = item.copy(state = VaultItemState.STORED, restoreTemporaryPath = "", restoreTargetPath = "")
         when {
             temporary.exists() -> if (temporary.delete()) operation.catalog.save(stored)
-            target.holds(item.sha256) -> {
+            target != null && target.holds(item.sha256) -> {
                 val isDurable = target.parentFile?.trySyncDirectory() == true
                 operation.platform.onRestored(target.path)
                 // the copy outside may not survive a power loss, so the one in the vault stays

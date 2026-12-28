@@ -273,7 +273,7 @@ internal class VaultPhotoPage(
                 override fun onReady() {
                     val color = if (config.blackBackground) Color.BLACK else activity.getProperBackgroundColor()
                     background = color.toDrawable()
-                    val isSideways = rotation == 90 || rotation == 270
+                    val isSideways = isSideways(rotation + rotationDegrees)
                     doubleTapZoomScale = getDoubleTapZoomScale(
                         width = if (isSideways) sHeight else sWidth,
                         height = if (isSideways) sWidth else sHeight
@@ -282,14 +282,14 @@ internal class VaultPhotoPage(
 
                 // formats that cannot be tiled keep the zoom of the view underneath
                 override fun onImageLoadError(e: Exception) {
+                    isZoomViewAdded = false
                     binding.gesturesView.controller.settings.isZoomEnabled = true
                     background = Color.TRANSPARENT.toDrawable()
                     beGone()
                 }
 
                 override fun onImageRotation(degrees: Int) {
-                    val fullRotation = (rotation + degrees) % 360
-                    val isSideways = fullRotation == 90 || fullRotation == 270
+                    val isSideways = isSideways(rotation + rotationDegrees + degrees)
                     doubleTapZoomScale = getDoubleTapZoomScale(
                         width = if (isSideways) sHeight else sWidth,
                         height = if (isSideways) sWidth else sHeight
@@ -301,6 +301,11 @@ internal class VaultPhotoPage(
                 override fun onUpEvent() = Unit
             }
         }
+    }
+
+    private fun isSideways(totalDegrees: Int): Boolean {
+        val normalized = ((totalDegrees % 360) + 360) % 360
+        return normalized == 90 || normalized == 270
     }
 
     private fun hideZoomView() {

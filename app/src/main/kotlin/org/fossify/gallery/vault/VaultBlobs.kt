@@ -1,6 +1,7 @@
 package org.fossify.gallery.vault
 
 import com.google.crypto.tink.subtle.AesGcmHkdfStreaming
+import java.io.Closeable
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -51,7 +52,7 @@ internal class VaultBlobs(directory: File, private val masterKey: ByteArray) {
     fun saveItemKey(id: String, itemKey: ByteArray, syncDirectory: Boolean = true) {
         require(itemKey.size == VAULT_KEY_SIZE_BYTES) { "Invalid item key size" }
         val box = VaultCrypto.seal(itemKeyWrapKey, itemKey, itemKeyAad(id))
-        itemKeyFile(id).writeAtomically { output ->
+        itemKeyFile(id).writeAtomically(syncDirectory = false) { output ->
             output.writeInt(box.iv.size)
             output.write(box.iv)
             output.writeInt(box.data.size)
@@ -184,16 +185,18 @@ internal class VaultBlobs(directory: File, private val masterKey: ByteArray) {
         return try {
             streamingFor(id).newSeekableDecryptingChannel(channel, id.toByteArray())
         } catch (error: GeneralSecurityException) {
-            channel.close()
+            closeSuppressing(channel, error)
             throw IOException("Could not decrypt", error)
+        } catch (error: Throwable) {
+            closeSuppressing(channel, error)
+            throw error
         }
     }
 
-    fun delete(id: String) {
-        temporaryBlob(id).delete()
-        blob(id).delete()
-        thumbnail(id).delete()
-        itemKeyFile(id).delete()
+    /** Deletes all vault files for [id]. Returns false if any file still exists afterward. */
+    fun delete(id: String): Boolean {
+        return listOf(temporaryBlob(id), blob(id), thumbnail(id), itemKeyFile(id))
+            .count { file -> !file.delete() && file.exists() } == 0
     }
 
     private fun <T> seal(itemId: String, target: File, associatedData: String, write: (OutputStream) -> T): T {
@@ -219,8 +222,19 @@ internal class VaultBlobs(directory: File, private val masterKey: ByteArray) {
         return try {
             cipher.newDecryptingStream(input, associatedData.toByteArray())
         } catch (error: GeneralSecurityException) {
-            input.close()
+            closeSuppressing(input, error)
             throw IOException("Could not decrypt", error)
+        } catch (error: Throwable) {
+            closeSuppressing(input, error)
+            throw error
+        }
+    }
+
+    private fun closeSuppressing(closeable: Closeable, cause: Throwable) {
+        try {
+            closeable.close()
+        } catch (closeError: Throwable) {
+            cause.addSuppressed(closeError)
         }
     }
 
