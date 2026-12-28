@@ -27,11 +27,12 @@ internal class VaultKeyWrapper(private val hardware: VaultHardwareKeys, private 
     }
 
     fun unwrapWithPin(keys: VaultKeys, pin: CharArray): VaultPinOpening {
-        val wrappingKey = derivePinKey(keys.pinKeyAlias, pin, keys.pin.salt, keys.pin.iterations)
+        val slot = keys.pin ?: return VaultPinOpening.KeyMissing
+        val wrappingKey = derivePinKey(keys.pinKeyAlias, pin, slot.salt, slot.iterations)
             ?: return VaultPinOpening.KeyMissing
 
         return try {
-            VaultCrypto.open(wrappingKey, keys.pin.box, context(PIN_PURPOSE, keys.id))
+            VaultCrypto.open(wrappingKey, slot.box, context(PIN_PURPOSE, keys.id))
                 ?.let { VaultPinOpening.Opened(it) }
                 ?: VaultPinOpening.WrongPin
         } finally {

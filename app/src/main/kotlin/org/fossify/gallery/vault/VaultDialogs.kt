@@ -1,19 +1,38 @@
 package org.fossify.gallery.vault
 
 import android.app.Activity
+import android.app.KeyguardManager
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.DialogInterface
+import android.content.res.ColorStateList
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.PersistableBundle
 import android.text.InputFilter
 import android.text.InputType
+import android.util.TypedValue
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
-import androidx.appcompat.widget.AppCompatEditText
+import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.widget.AppCompatEditText
+import androidx.core.content.edit
+import androidx.core.view.AccessibilityDelegateCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
+import androidx.core.widget.TextViewCompat
 import org.fossify.commons.extensions.formatDate
 import org.fossify.commons.extensions.formatSize
 import org.fossify.commons.extensions.getAlertDialogBuilder
+import org.fossify.commons.extensions.getProperPrimaryColor
 import org.fossify.commons.extensions.getTimeFormat
 import org.fossify.commons.extensions.isAValidFilename
 import org.fossify.commons.extensions.toast
@@ -27,9 +46,18 @@ import org.fossify.gallery.helpers.TYPE_RAWS
 import org.fossify.gallery.helpers.TYPE_SVGS
 import org.fossify.gallery.helpers.TYPE_VIDEOS
 import java.io.File
+import java.security.MessageDigest
+import java.util.Base64
 
 /** All dialogs used by the vault. Every dialog sets FLAG_SECURE to prevent screenshots and recents previews. */
 internal object VaultDialogs {
+
+    private const val RECOVERY_CODE_CLIPBOARD_TTL_MS = 60_000L
+    private const val PREFS_NAME = "Prefs"
+    private const val PREF_RECOVERY_CLIP_HASH = "vault_recovery_clip_hash"
+    private const val PREF_RECOVERY_CLIP_DEADLINE = "vault_recovery_clip_deadline"
+    private val clipboardHandler = Handler(Looper.getMainLooper())
+    private var pendingClipboardClear: Runnable? = null
 
     private fun secure(dialog: AlertDialog): AlertDialog {
         dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -211,6 +239,7 @@ internal object VaultDialogs {
     fun showRecoveryCodeWarningDialog(
         activity: Activity,
         code: String,
+        hasPin: Boolean = true,
         onConfirmed: () -> Unit,
         onCancel: () -> Unit
     ) {
@@ -220,18 +249,27 @@ internal object VaultDialogs {
             setPadding(margin, margin / 2, margin, 0)
         }
 
+        val formattedCode = VaultRecoveryCode.format(code)
         val codeView = TextView(activity).apply {
-            text = VaultRecoveryCode.format(code)
+            text = formattedCode
             textSize = 18f
             gravity = Gravity.CENTER
             setTextIsSelectable(false)
-            setPadding(0, margin / 2, 0, margin / 2)
+            setPadding(0, margin / 2, 0, margin / 4)
+        }
+        val copyButton = createCopyCodeButton(activity, formattedCode, margin)
+        val warningRes = if (hasPin) {
+            R.string.vault_recovery_code_warning
+        } else {
+            R.string.vault_recovery_code_warning_biometric
         }
         val warningView = TextView(activity).apply {
-            text = activity.getString(R.string.vault_recovery_code_warning)
+            text = activity.getString(warningRes)
+            setPadding(0, margin / 2, 0, 0)
         }
 
         container.addView(codeView)
+        container.addView(copyButton)
         container.addView(warningView)
 
         var confirmed = false
@@ -442,6 +480,146 @@ internal object VaultDialogs {
         activity.setupDialogStuff(view, builder, titleText = title) { dialog ->
             secure(dialog)
         }
+    }
+
+    private fun createCopyCodeButton(activity: Activity, formattedCode: String, margin: Int): TextView {
+        val primaryColor = activity.getProperPrimaryColor()
+        val selectableBg = TypedValue().also {
+            activity.theme.resolveAttribute(android.R.attr.selectableItemBackground, it, true)
+        }
+        return TextView(activity).apply {
+            text = activity.getString(R.string.vault_recovery_code_copy)
+            setTextColor(primaryColor)
+            gravity = Gravity.CENTER
+            isClickable = true
+            isFocusable = true
+            minHeight = TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_DIP,
+                48f,
+                activity.resources.displayMetrics
+            ).toInt()
+            compoundDrawablePadding = margin / 2
+            setCompoundDrawablesRelativeWithIntrinsicBounds(org.fossify.commons.R.drawable.ic_copy_vector, 0, 0, 0)
+            TextViewCompat.setCompoundDrawableTintList(this, ColorStateList.valueOf(primaryColor))
+            setBackgroundResource(selectableBg.resourceId)
+            val verticalPadding = margin / 2
+            val horizontalPadding = margin
+            setPadding(horizontalPadding, verticalPadding, horizontalPadding, verticalPadding)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+            }
+            ViewCompat.setAccessibilityDelegate(this, object : AccessibilityDelegateCompat() {
+                override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfoCompat) {
+                    super.onInitializeAccessibilityNodeInfo(host, info)
+                    info.className = Button::class.java.name
+                }
+            })
+            setOnClickListener {
+                copySensitiveText(activity, activity.getString(R.string.vault_recovery_code_hint), formattedCode)
+            }
+        }
+    }
+
+    private fun copySensitiveText(activity: Activity, label: String, text: String) {
+        val appContext = activity.applicationContext
+        val clipboard = appContext.getSystemService(ClipboardManager::class.java) ?: return
+        val clip = ClipData.newPlainText(label, text)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            clip.description.extras = PersistableBundle().apply {
+                putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+            }
+        }
+        val expectedHash = sha256(text)
+        val deadline = System.currentTimeMillis() + RECOVERY_CODE_CLIPBOARD_TTL_MS
+        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+            putString(PREF_RECOVERY_CLIP_HASH, expectedHash)
+            putLong(PREF_RECOVERY_CLIP_DEADLINE, deadline)
+        }
+        clipboard.setPrimaryClip(clip)
+        scheduleClipboardClear(appContext, RECOVERY_CODE_CLIPBOARD_TTL_MS)
+        activity.toast(R.string.vault_recovery_code_copied)
+    }
+
+    /** Clears a previously copied recovery code if its deadline has passed and it is still the active clip. */
+    fun clearExpiredRecoveryCodeClip(context: Context, hasWindowFocus: Boolean = false) {
+        val appContext = context.applicationContext
+        val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val deadline = prefs.getLong(PREF_RECOVERY_CLIP_DEADLINE, 0L)
+        val expectedHash = prefs.getString(PREF_RECOVERY_CLIP_HASH, null)
+        if (deadline == 0L || expectedHash == null) {
+            return
+        }
+        val remaining = deadline - System.currentTimeMillis()
+        if (remaining > 0L) {
+            if (pendingClipboardClear == null) {
+                scheduleClipboardClear(appContext, remaining)
+            }
+            return
+        }
+        clearRecoveryCodeClipIfCurrent(appContext, expectedHash, hasWindowFocus)
+    }
+
+    private fun scheduleClipboardClear(appContext: Context, delayMs: Long) {
+        pendingClipboardClear?.let(clipboardHandler::removeCallbacks)
+        val clearTask = Runnable {
+            pendingClipboardClear = null
+            val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val expectedHash = prefs.getString(PREF_RECOVERY_CLIP_HASH, null) ?: return@Runnable
+            val deadline = prefs.getLong(PREF_RECOVERY_CLIP_DEADLINE, 0L)
+            val remaining = deadline - System.currentTimeMillis()
+            if (remaining > 0L) {
+                scheduleClipboardClear(appContext, remaining)
+                return@Runnable
+            }
+            clearRecoveryCodeClipIfCurrent(appContext, expectedHash, hasWindowFocus = false)
+        }
+        pendingClipboardClear = clearTask
+        clipboardHandler.postDelayed(clearTask, delayMs)
+    }
+
+    private fun clearRecoveryCodeClipIfCurrent(context: Context, expectedHash: String, hasWindowFocus: Boolean) {
+        val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
+        val keyguard = context.getSystemService(KeyguardManager::class.java)
+        val canConfirmEmpty = hasWindowFocus && keyguard?.isKeyguardLocked != true
+        if (!clipboard.hasPrimaryClip()) {
+            if (canConfirmEmpty) {
+                clearStoredClipMetadata(context)
+            }
+            return
+        }
+        val clip = try {
+            clipboard.primaryClip
+        } catch (ignored: SecurityException) {
+            return
+        } ?: return
+        val currentText = if (clip.itemCount > 0) clip.getItemAt(0)?.text?.toString() else null
+        if (currentText != null && sha256(currentText) == expectedHash) {
+            clearClipboard(clipboard)
+        }
+        clearStoredClipMetadata(context)
+    }
+
+    private fun clearStoredClipMetadata(context: Context) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+            remove(PREF_RECOVERY_CLIP_HASH)
+            remove(PREF_RECOVERY_CLIP_DEADLINE)
+        }
+    }
+
+    private fun clearClipboard(clipboard: ClipboardManager) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            clipboard.clearPrimaryClip()
+        } else {
+            clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
+        }
+    }
+
+    private fun sha256(value: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
+        return Base64.getEncoder().encodeToString(digest)
     }
 
     private fun createPinInput(activity: Activity, hintText: String): AppCompatEditText {

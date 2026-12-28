@@ -68,6 +68,13 @@ internal object VaultTransferHelper {
         }
 
         ensureBackgroundThread {
+            if (depositMode && (!vault.hasReadableKeys || !vault.canDepositWhileLocked)) {
+                activity.runOnUiThread {
+                    activity.toast(R.string.vault_unavailable)
+                    onFinished()
+                }
+                return@ensureBackgroundThread
+            }
             val folderPlans = folderPaths.mapNotNull { vault.planner.planAlbum(File(it)) }
             val filePlan = if (filePaths.isNotEmpty()) vault.planner.planFiles(filePaths.map(::File)) else null
             val plans = folderPlans + listOfNotNull(filePlan)
@@ -150,6 +157,20 @@ internal object VaultTransferHelper {
             val renamed = ArrayList<String>()
             for (plan in plans) {
                 val report = if (depositMode) {
+                    if (!vault.hasReadableKeys || !vault.canDepositWhileLocked) {
+                        activity.runOnUiThread {
+                            busy.dismiss()
+                            activity.toast(R.string.vault_unavailable)
+                            if (completedPlans > 0) {
+                                tellRenamed(activity, renamed) {
+                                    complete(activity, readFolders, leftBehind, movedFiles, onComplete, onFinished)
+                                }
+                            } else {
+                                onFinished()
+                            }
+                        }
+                        return@ensureBackgroundThread
+                    }
                     vault.deposit.deposit(plan)
                 } else {
                     vault.engine.import(plan)

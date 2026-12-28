@@ -45,6 +45,9 @@ internal class Vault private constructor(context: Context) {
     )
 
     val exists: Boolean get() = environment.store.exists()
+    val hasReadableKeys: Boolean get() = environment.store.loadOrNull() != null
+    val hasPin: Boolean get() = environment.store.loadOrNull()?.pin != null
+    val hasBiometric: Boolean get() = environment.store.loadOrNull()?.biometric != null
     val canDepositWhileLocked: Boolean get() = deposit.hasPublicKey()
 
     /** Set when sharing took the user out of the vault, so that coming back asks to unlock it again. */
