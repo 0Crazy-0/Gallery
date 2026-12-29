@@ -304,14 +304,27 @@ open class SimpleActivity : BaseSimpleActivity() {
         originatingSpaceFolders: Collection<String>,
         spaceCallback: ((String) -> Unit)?
     ) {
-        val targetSpace = config.getSpaces().firstOrNull { it.id == targetSpaceId }
+        val spaces = config.getSpaces()
+        val targetSpace = spaces.firstOrNull { it.id == targetSpaceId }
         if (targetSpace == null) {
             toast(org.fossify.commons.R.string.unknown_error_occurred)
             return
         }
 
-        val originSpace = if (!isCopyOperation && !originatingSpaceId.isNullOrEmpty() && originatingSpaceId != targetSpace.id) {
-            config.getSpaces().firstOrNull { it.id == originatingSpaceId }
+        val sameDestinationToast = if (isCopyOperation) {
+            R.string.space_folder_already_added
+        } else {
+            org.fossify.commons.R.string.source_and_destination_same
+        }
+
+        if (!originatingSpaceId.isNullOrEmpty() && originatingSpaceId == targetSpace.id) {
+            toast(sameDestinationToast)
+            spaceCallback?.invoke(targetSpace.id)
+            return
+        }
+
+        val originSpace = if (!isCopyOperation && !originatingSpaceId.isNullOrEmpty()) {
+            spaces.firstOrNull { it.id == originatingSpaceId }
         } else {
             null
         }
@@ -374,10 +387,7 @@ open class SimpleActivity : BaseSimpleActivity() {
                 )
             }
             removedAny -> toast(org.fossify.commons.R.string.moving_success)
-            else -> toast(
-                if (isCopyOperation) R.string.space_folder_already_added
-                else org.fossify.commons.R.string.source_and_destination_same
-            )
+            else -> toast(sameDestinationToast)
         }
 
         spaceCallback?.invoke(targetSpace.id)
