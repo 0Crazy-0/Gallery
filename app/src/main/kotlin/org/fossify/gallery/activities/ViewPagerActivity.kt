@@ -807,7 +807,7 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
         isCopyOperation: Boolean
     ) {
         if (!isCopyOperation) {
-            refreshViewPager()
+            refreshViewPagerAfterSpaceMove()
         }
     }
 
@@ -1425,6 +1425,68 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
                 gotMedia(it, refetchViewPagerPosition = refetchPosition)
             }.execute()
         }
+    }
+
+    private fun refreshViewPagerAfterSpaceMove() {
+        if (isFinishing || isDestroyed) {
+            return
+        }
+
+        val isRandomSorting = config.getFolderSorting(mDirectory) and SORT_BY_RANDOM != 0
+        if (!isRandomSorting || isExternalIntent()) {
+            refreshViewPager()
+            return
+        }
+
+        // keep the existing random order while dropping items removed from the source space
+        GetMediaAsynctask(applicationContext, mDirectory, isPickImage = false, isPickVideo = false, showAll = mShowAll) { items ->
+            if (isFinishing || isDestroyed) {
+                return@GetMediaAsynctask
+            }
+
+            val currentPaths = items.asSequence()
+                .filterIsInstance<Medium>()
+                .filter { !mIgnoredPaths.contains(it.path) }
+                .mapTo(HashSet()) { it.path }
+
+            val remaining = mMediaFiles.filterTo(ArrayList()) { it.path in currentPaths }
+            if (remaining.isEmpty()) {
+                finish()
+                return@GetMediaAsynctask
+            }
+
+            val mediaChanged = remaining.size != mMediaFiles.size
+            val isShowingSlideshow = mAreSlideShowMediaVisible || mRandomSlideshowStopped
+            val remainingSlideshow = mSlideshowMedia.filterTo(ArrayList()) { it.path in currentPaths }
+            val slideshowChanged = remainingSlideshow.size != mSlideshowMedia.size
+
+            mSlideshowMedia = remainingSlideshow
+            if (isShowingSlideshow && mSlideshowMedia.isEmpty()) {
+                mAreSlideShowMediaVisible = false
+                mRandomSlideshowStopped = false
+                mPos = mPos.coerceIn(0, remaining.lastIndex)
+                refreshUI(remaining, refetchViewPagerPosition = false)
+                return@GetMediaAsynctask
+            }
+
+            if (isShowingSlideshow) {
+                if (mediaChanged) {
+                    mMediaFiles = remaining
+                    mPrevHashcode = remaining.hashCode()
+                }
+                if (slideshowChanged) {
+                    mPos = mPos.coerceIn(0, mSlideshowMedia.lastIndex)
+                    updateActionbarTitle()
+                    updatePagerItems(mSlideshowMedia)
+                    refreshMenuItems()
+                    checkOrientation()
+                    initBottomActions()
+                }
+            } else if (mediaChanged) {
+                mPos = mPos.coerceIn(0, remaining.lastIndex)
+                refreshUI(remaining, refetchViewPagerPosition = false)
+            }
+        }.execute()
     }
 
     private fun gotMedia(thumbnailItems: ArrayList<ThumbnailItem>, ignorePlayingVideos: Boolean = false, refetchViewPagerPosition: Boolean = false) {
