@@ -3282,7 +3282,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             allDirs = mDirs,
             currentPathPrefix = targetPathPrefix,
             activeSpace = activeSpace,
-            includeCurrentFolder = !showFolderMedia
+            includeCurrentFolder = !showFolderMedia && !mIsPickDestinationIntent
         ))
         var spaceMediaToShow = when {
             mIsPickDestinationIntent -> ArrayList()
