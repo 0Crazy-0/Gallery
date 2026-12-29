@@ -112,19 +112,14 @@ internal class VaultEngine(
 
     /** Deletes for good. There is no recycle bin in the vault. */
     fun delete(selection: VaultSelection): Boolean = withVault { operation ->
-        val albums = operation.catalog.albums().subtreesOf(selection.albumIds)
+        val allAlbums = operation.catalog.albums()
+        val albums = allAlbums.subtreesOf(selection.albumIds)
+        allAlbums
+            .filter { it.id in albums && it.keepWhenEmpty }
+            .forEach { operation.catalog.save(it.copy(keepWhenEmpty = false)) }
         operation.catalog.items()
             .filter { it.state == VaultItemState.STORED && (it.id in selection.itemIds || it.albumId in albums) }
             .forEach(operation::remove)
-        if (albums.isNotEmpty()) {
-            do {
-                val remainingAlbums = operation.catalog.albums()
-                val used = operation.catalog.items().mapNotNullTo(HashSet()) { it.albumId }
-                remainingAlbums.mapNotNullTo(used) { it.parentId }
-                val toRemove = remainingAlbums.filter { it.id in albums && it.id !in used }
-                toRemove.forEach { operation.catalog.removeAlbum(it.id) }
-            } while (toRemove.isNotEmpty())
-        }
         operation.catalog.pruneEmptyAlbums()
     } != null
 

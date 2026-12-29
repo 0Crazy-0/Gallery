@@ -91,6 +91,49 @@ class VaultAlbumAndTransferTest {
     }
 
     @Test
+    fun deletePersistsAlbumDeletionIntentSoRecoveryRemovesSelectedSubtreeAndKeepsParent() {
+        val dir = trackedDir()
+        val index = FakeVaultIndex()
+        val session = newUnlockedSession()
+        var failOnRemovalJournal = false
+        val engine = newEngine(dir, session, index) { step ->
+            if (failOnRemovalJournal && step == VaultStep.REMOVAL_JOURNALED) {
+                throw IllegalStateException("simulated crash after journaling removal")
+            }
+        }
+
+        val parent = (engine.createAlbum(null, "Parent") as VaultAlbumCreateResult.Created).album
+        val child = (engine.createAlbum(parent.id, "Child") as VaultAlbumCreateResult.Created).album
+        val grandChild = (engine.createAlbum(child.id, "GrandChild") as VaultAlbumCreateResult.Created).album
+        val item = seedItem(dir, session, index, grandChild.id, "a.jpg", "secret-photo".toByteArray())
+
+        failOnRemovalJournal = true
+        val thrown = runCatching { engine.delete(VaultSelection(albumIds = setOf(child.id))) }.exceptionOrNull()
+        assertTrue(thrown is IllegalStateException)
+
+        session.withMasterKey { key ->
+            VaultCatalog(index, key).use { catalog ->
+                val albumsById = catalog.albums().associateBy { it.id }
+                assertTrue(albumsById.getValue(parent.id).keepWhenEmpty)
+                assertFalse(albumsById.getValue(child.id).keepWhenEmpty)
+                assertFalse(albumsById.getValue(grandChild.id).keepWhenEmpty)
+                assertEquals(VaultItemState.REMOVING, catalog.item(item.id)!!.state)
+            }
+        }
+
+        failOnRemovalJournal = false
+        val recovered = engine.open()!!
+        assertEquals(listOf(parent.id), recovered.contents.albums.map { it.id })
+        assertTrue(recovered.contents.albums.single().keepWhenEmpty)
+        assertTrue(recovered.contents.items.isEmpty())
+        session.withMasterKey { key ->
+            val blobs = VaultBlobs(dir, key)
+            assertFalse(blobs.blob(item.id).exists())
+            assertFalse(blobs.thumbnail(item.id).exists())
+        }
+    }
+
+    @Test
     fun deleteExplicitlyRemovesKeptEmptyAlbumWhilePreservingKeptParent() {
         val dir = trackedDir()
         val index = FakeVaultIndex()
@@ -309,12 +352,18 @@ class VaultAlbumAndTransferTest {
         open(newMasterKey(), generation)
     }
 
-    private fun newEngine(dir: File, session: VaultSession, index: VaultIndex): VaultEngine {
+    private fun newEngine(
+        dir: File,
+        session: VaultSession,
+        index: VaultIndex,
+        checkpoint: (VaultStep) -> Unit = {}
+    ): VaultEngine {
         return VaultEngine(
             directory = dir,
             session = session,
             index = index,
             platform = FakeVaultPlatform(dir),
+            checkpoint = checkpoint,
             usableSpace = { 10L * 1024L * 1024L * 1024L },
             directorySync = {}
         )
