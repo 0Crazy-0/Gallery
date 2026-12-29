@@ -202,7 +202,7 @@ fun Context.getSortedDirectories(source: ArrayList<Directory>): ArrayList<Direct
         }
 
         dirs.mapTo(newDirsOrdered) { it }
-        return newDirsOrdered
+        return movePinnedDirectoriesToFront(newDirsOrdered)
     }
 
     dirs.sortWith { o1, o2 ->
