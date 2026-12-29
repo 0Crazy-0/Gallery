@@ -406,11 +406,15 @@ fun BaseSimpleActivity.tryCopyMoveFilesTo(
 
     val source = fileDirItems.firstOrNull()?.getParentPath().orEmpty()
     val handleDestination: (String) -> Unit = { destination ->
-        performCopyMoveTo(fileDirItems, destination, isCopyOperation, includesAlbums) { destinationPath, movedPaths ->
-            removeMovedFilesFromSpace(
-                originatingSpaceId, originatingSpaceMediaPaths, isCopyOperation, destinationPath, movedPaths
-            )
-            callback(destinationPath, movedPaths)
+        if (fileDirItems.isEmpty() && originatingSpaceFolders.isNotEmpty()) {
+            toast(if (isCopyOperation) R.string.no_direct_files_to_copy else R.string.no_direct_files_to_move)
+        } else {
+            performCopyMoveTo(fileDirItems, destination, isCopyOperation, includesAlbums) { destinationPath, movedPaths ->
+                removeMovedFilesFromSpace(
+                    originatingSpaceId, originatingSpaceMediaPaths, isCopyOperation, destinationPath, movedPaths
+                )
+                callback(destinationPath, movedPaths)
+            }
         }
     }
 

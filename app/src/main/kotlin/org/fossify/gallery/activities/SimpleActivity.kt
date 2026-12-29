@@ -124,7 +124,7 @@ open class SimpleActivity : BaseSimpleActivity() {
                         onCopyMoveCompleted(fileDirItems, destinationPath, isCopyOperation, movedPaths)
                     }
                 } else if (!originatingSpaceFolders.isNullOrEmpty()) {
-                    toast(org.fossify.commons.R.string.unknown_error_occurred)
+                    toast(if (isCopyOperation) R.string.no_direct_files_to_copy else R.string.no_direct_files_to_move)
                 }
             }
         }
