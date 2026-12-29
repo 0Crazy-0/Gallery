@@ -175,6 +175,7 @@ import org.fossify.gallery.helpers.MONTH_MILLISECONDS
 import org.fossify.gallery.helpers.MediaFetcher
 import org.fossify.gallery.helpers.PATH
 import org.fossify.gallery.helpers.PICKED_DESTINATION_PATH
+import org.fossify.gallery.helpers.PICKED_DESTINATION_SPACE_ID
 import org.fossify.gallery.helpers.PICKED_PATHS
 import org.fossify.gallery.helpers.PICK_SOURCE_TARGET_PATH
 import org.fossify.gallery.helpers.RECYCLE_BIN
@@ -3829,6 +3830,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 setOnClickListener {
                     if (mCurrentPathPrefix.isNotEmpty()) {
                         confirmDestination(mCurrentPathPrefix)
+                    } else {
+                        config.getActiveSpace()?.let { finishWithSpaceDestination(it.id) }
                     }
                 }
             }
@@ -3841,13 +3844,15 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         if (!mIsPickDestinationIntent) {
             return
         }
+        val activeSpace = config.getActiveSpace()
         val hasCurrentPath = mCurrentPathPrefix.isNotEmpty()
-        binding.destinationCurrentPath.text = if (hasCurrentPath) {
-            humanizePath(mCurrentPathPrefix)
-        } else {
-            getString(R.string.choose_destination_folder)
+        val canConfirmHere = hasCurrentPath || activeSpace != null
+        binding.destinationCurrentPath.text = when {
+            hasCurrentPath -> humanizePath(mCurrentPathPrefix)
+            activeSpace != null -> activeSpace.name
+            else -> getString(R.string.choose_destination_folder)
         }
-        binding.destinationConfirmFab.beVisibleIf(hasCurrentPath)
+        binding.destinationConfirmFab.beVisibleIf(canConfirmHere)
     }
 
     private fun confirmDestination(path: String) {
@@ -3922,6 +3927,15 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         restoreOriginalActiveSpace()
         Intent().apply {
             putExtra(PICKED_DESTINATION_PATH, path)
+            setResult(RESULT_OK, this)
+        }
+        finish()
+    }
+
+    private fun finishWithSpaceDestination(spaceId: String) {
+        restoreOriginalActiveSpace()
+        Intent().apply {
+            putExtra(PICKED_DESTINATION_SPACE_ID, spaceId)
             setResult(RESULT_OK, this)
         }
         finish()

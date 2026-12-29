@@ -393,7 +393,9 @@ fun BaseSimpleActivity.tryCopyMoveFilesTo(
     isCopyOperation: Boolean,
     originatingSpaceId: String? = null,
     originatingSpaceMediaPaths: Collection<String> = emptyList(),
+    originatingSpaceFolders: Collection<String> = emptyList(),
     includesAlbums: Boolean = false,
+    onSpaceDestination: ((spaceId: String) -> Unit)? = null,
     callback: (destinationPath: String, movedPaths: Map<String, String>?) -> Unit
 ) {
     if (fileDirItems.isEmpty()) {
@@ -412,7 +414,15 @@ fun BaseSimpleActivity.tryCopyMoveFilesTo(
     }
 
     if (this is SimpleActivity) {
-        pickCopyMoveDestination(fileDirItems, isCopyOperation, originatingSpaceId, originatingSpaceMediaPaths, handleDestination)
+        pickCopyMoveDestination(
+            fileDirItems = fileDirItems,
+            isCopyOperation = isCopyOperation,
+            originatingSpaceId = originatingSpaceId,
+            originatingSpaceMediaPaths = originatingSpaceMediaPaths,
+            originatingSpaceFolders = originatingSpaceFolders,
+            onSpaceDestination = onSpaceDestination,
+            callback = handleDestination
+        )
     } else {
         PickDirectoryDialog(this, source, true, false, true, false, handleDestination)
     }

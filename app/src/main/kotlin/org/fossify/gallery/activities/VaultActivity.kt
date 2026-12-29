@@ -47,6 +47,7 @@ import org.fossify.gallery.dialogs.ChangeSortingDialog
 import org.fossify.gallery.dialogs.ChangeViewTypeDialog
 import org.fossify.gallery.dialogs.FilterMediaDialog
 import org.fossify.gallery.dialogs.PickSourceActionDialog
+import org.fossify.gallery.dialogs.isBulkOperation
 import org.fossify.gallery.extensions.config
 import org.fossify.gallery.extensions.getDirectorySortingValue
 import org.fossify.gallery.extensions.getSortedDirectories
@@ -131,6 +132,8 @@ class VaultActivity : SimpleActivity() {
     private var pickDestinationIsCopy = false
     private var pickModeSavedAlbumId: String? = null
     private var pickModeSavedShowAll = false
+    private var pickConfirmStartPadding = 0
+    private var pickConfirmEndPadding = 0
     private val pickedSourceItemIds = LinkedHashSet<String>()
     private val screenTransition by lazy { VaultScreenTransition(this, binding.root) }
     private val conflictWaits = VaultConflictWaits()
@@ -1240,8 +1243,11 @@ class VaultActivity : SimpleActivity() {
             )
         }
 
-        val looseItems = ownItems(currentAlbumId)
-            .filter { query.isEmpty() || it.name.lowercase().contains(query) }
+        val looseItems = if (isPickDestinationMode()) {
+            emptyList()
+        } else {
+            ownItems(currentAlbumId).filter { query.isEmpty() || it.name.lowercase().contains(query) }
+        }
         val sortedLoose = sortItems(looseItems, VAULT_ROOT_PREF_KEY)
         val looseMedia = ArrayList<Medium>()
         for (item in sortedLoose) {
@@ -1297,8 +1303,15 @@ class VaultActivity : SimpleActivity() {
             vaultPinnedPaths = pinnedPaths
         ) { clicked ->
             when (clicked) {
-                is Directory -> navigate(isClosing = false) {
-                    currentAlbumId = clicked.path.removePrefix(VAULT_PATH_PREFIX)
+                is Directory -> {
+                    val clickedAlbumId = clicked.path.removePrefix(VAULT_PATH_PREFIX)
+                    if (isPickDestinationMode() && (clicked.subfoldersCount == 0 || !groupSubfolders)) {
+                        confirmPickDestination(clickedAlbumId)
+                    } else {
+                        navigate(isClosing = false) {
+                            currentAlbumId = clickedAlbumId
+                        }
+                    }
                 }
                 is Medium -> {
                     val itemId = clicked.path.removePrefix(VAULT_PATH_PREFIX)
@@ -1800,6 +1813,8 @@ class VaultActivity : SimpleActivity() {
 
     private fun setupPickUi() {
         updatePickOverlayColors()
+        pickConfirmStartPadding = binding.vaultPickConfirmFab.paddingStart
+        pickConfirmEndPadding = binding.vaultPickConfirmFab.paddingEnd
         val baseMargin = resources.getDimensionPixelSize(org.fossify.commons.R.dimen.activity_margin)
         ViewCompat.setOnApplyWindowInsetsListener(binding.vaultPickFabHolder) { view, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
@@ -1888,12 +1903,14 @@ class VaultActivity : SimpleActivity() {
                         lp.marginStart = resources.getDimensionPixelSize(org.fossify.commons.R.dimen.small_margin)
                         layoutParams = lp
                     }
+                    setPaddingRelative(pickConfirmStartPadding, paddingTop, pickConfirmEndPadding, paddingBottom)
                     setText(if (isCopy) R.string.copy_here else R.string.move_here)
                     iconPadding = resources.getDimensionPixelSize(org.fossify.commons.R.dimen.small_margin)
                     setIconResource(org.fossify.commons.R.drawable.ic_check_vector)
                     contentDescription = null
                     isEnabled = true
                     alpha = 1f
+                    beVisible()
                 }
                 binding.vaultPickFabHolder.beVisible()
                 ViewCompat.requestApplyInsets(binding.vaultPickFabHolder)
@@ -1915,6 +1932,7 @@ class VaultActivity : SimpleActivity() {
                     contentDescription = getString(R.string.pick_source_add_media)
                     isEnabled = true
                     alpha = 1f
+                    beVisible()
                 }
                 binding.vaultPickFabHolder.beVisible()
                 ViewCompat.requestApplyInsets(binding.vaultPickFabHolder)
@@ -1934,9 +1952,11 @@ class VaultActivity : SimpleActivity() {
                 lp.marginStart = resources.getDimensionPixelSize(org.fossify.commons.R.dimen.small_margin)
                 layoutParams = lp
             }
+            setPaddingRelative(pickConfirmStartPadding, paddingTop, pickConfirmEndPadding, paddingBottom)
             iconPadding = resources.getDimensionPixelSize(org.fossify.commons.R.dimen.small_margin)
             setIconResource(org.fossify.commons.R.drawable.ic_check_vector)
             contentDescription = null
+            beVisible()
         }
     }
 
@@ -2075,10 +2095,9 @@ class VaultActivity : SimpleActivity() {
         )
     }
 
-    private fun confirmPickDestination() {
+    private fun confirmPickDestination(destinationAlbumId: String? = currentAlbumId) {
         val selection = pickDestinationSelection ?: return
         val isCopy = pickDestinationIsCopy
-        val destinationAlbumId = currentAlbumId
         if (destinationAlbumId != null && selection.albumIds.isNotEmpty()) {
             val byId = contents.albums.associateBy { it.id }
             val ancestors = generateSequence(byId[destinationAlbumId]) { byId[it.parentId] }.mapTo(HashSet()) { it.id }
@@ -2114,7 +2133,8 @@ class VaultActivity : SimpleActivity() {
         destinationAlbumId: String?,
         isCopyOperation: Boolean
     ) {
-        val showBusy = isCopyOperation || selection.albumIds.isNotEmpty() || selection.itemIds.size >= BULK_VAULT_DELETE
+        val selectedSizes = contents.items.filter { it.id in selection.itemIds }.map { it.size }
+        val showBusy = selection.albumIds.isNotEmpty() || isBulkOperation(selectedSizes)
         val busy = if (showBusy) {
             BusyOverlay(this, if (isCopyOperation) R.string.busy_copying else R.string.busy_moving).apply { show() }
         } else {

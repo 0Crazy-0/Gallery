@@ -908,7 +908,12 @@ class DirectoryAdapter(
             isCopyOperation,
             originatingSpaceId = activeSpaceId,
             originatingSpaceMediaPaths = selectedMedia.map { it.path },
-            includesAlbums = selectedFolders.isNotEmpty()
+            originatingSpaceFolders = selectedFolders,
+            includesAlbums = selectedFolders.isNotEmpty(),
+            onSpaceDestination = {
+                listener?.refreshItems()
+                finishActMode()
+            }
         ) { destinationPath, movedPaths ->
             config.tempFolderPath = ""
             activity.applicationContext.rescanFolderMedia(destinationPath)

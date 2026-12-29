@@ -579,7 +579,18 @@ class MediaAdapter(
             return
         }
 
-        activity.tryCopyMoveFilesTo(fileDirItems, isCopyOperation) { destinationPath, movedPaths ->
+        activity.tryCopyMoveFilesTo(
+            fileDirItems = fileDirItems,
+            isCopyOperation = isCopyOperation,
+            originatingSpaceId = config.getActiveSpace()?.id,
+            originatingSpaceMediaPaths = paths,
+            onSpaceDestination = {
+                if (!isCopyOperation) {
+                    listener?.refreshItems()
+                }
+                finishActMode()
+            }
+        ) { destinationPath, movedPaths ->
             config.tempFolderPath = ""
             activity.applicationContext.rescanFolderMedia(destinationPath)
             activity.applicationContext.rescanFolderMedia(fileDirItems.first().getParentPath())

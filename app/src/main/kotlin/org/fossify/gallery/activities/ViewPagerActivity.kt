@@ -810,7 +810,17 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
         }
 
         val fileDirItems = arrayListOf(FileDirItem(currPath, currPath.getFilenameFromPath()))
-        tryCopyMoveFilesTo(fileDirItems, isCopyOperation) { destinationPath, movedPaths ->
+        tryCopyMoveFilesTo(
+            fileDirItems = fileDirItems,
+            isCopyOperation = isCopyOperation,
+            originatingSpaceId = config.getActiveSpace()?.id,
+            originatingSpaceMediaPaths = listOf(currPath),
+            onSpaceDestination = {
+                if (!isCopyOperation) {
+                    refreshViewPager()
+                }
+            }
+        ) { destinationPath, movedPaths ->
             val newPath = if (movedPaths != null) {
                 movedPaths[currPath]
             } else {
