@@ -14,10 +14,22 @@ import java.io.File
 import java.io.IOException
 import java.security.GeneralSecurityException
 import java.security.ProviderException
-import javax.crypto.Cipher
-import javax.crypto.Mac
-import javax.crypto.spec.GCMParameterSpec
-import javax.crypto.spec.SecretKeySpec
+
+// Frozen v1 `keys` file generated externally (PBKDF2-HMAC-SHA256, HKDF-SHA256, HMAC-SHA256, AES-256-GCM)
+// so compatibility tests cannot drift alongside production crypto changes.
+// Inputs: id="upgrade-fixture-001", pin="4829", iterations=1200, recoveryCode=TEST_RECOVERY_CODE,
+// masterKey=0x41.., pinHardwareKey=0x61.., bioHardwareKey=0x71..,
+// pinSalt=0x10.., recoverySalt=0x20.., pinIv=0x30.., recoveryIv=0x40.., bioIv=0x50..
+private const val FROZEN_V1_KEY_FILE_HEX =
+    "000000010013757067726164652d666978747572652d30303101000000101011" +
+        "12131415161718191a1b1c1d1e1f000004b00000000c30313233343536373839" +
+        "3a3b000000300e467097276c0de8cc2062a9e659d2d5247c633bd6c0a9361d7a" +
+        "a099c9ebc062e212392152ddf2700ac9aaf6681123bf00000010202122232425" +
+        "262728292a2b2c2d2e2f0000000c404142434445464748494a4b000000306cd3" +
+        "7215f6acd983d4c53e7876e27ae64ad60618ad61004d4f9930c566700b9f7bdd" +
+        "0793922df0939d53f8765bc90cf7010000000c505152535455565758595a5b00" +
+        "000030c6057955512f207a51770b8767f4f311857a3649f96e8173d4ae229fc4" +
+        "bef3a9a32b17a3323362c48517dd3a2cc7f389"
 
 class VaultUpgradeCompatibilityTest {
     private val tempDirs = ArrayList<File>()
@@ -100,47 +112,11 @@ class VaultUpgradeCompatibilityTest {
         val dir = trackedDir()
         val id = "upgrade-fixture-001"
         val pin = "4829".toCharArray()
-        val legacyIterations = 1_200
         val masterKey = newMasterKey(0x41)
         val pinHardwareKey = newMasterKey(0x61)
         val bioHardwareKey = newMasterKey(0x71)
-        val pinSalt = ByteArray(VAULT_SALT_SIZE_BYTES) { (0x10 + it).toByte() }
-        val recoverySalt = ByteArray(VAULT_SALT_SIZE_BYTES) { (0x20 + it).toByte() }
-        val pinIv = ByteArray(12) { (0x30 + it).toByte() }
-        val recoveryIv = ByteArray(12) { (0x40 + it).toByte() }
-        val bioIv = ByteArray(12) { (0x50 + it).toByte() }
 
-        val stretchedPin = VaultCrypto.stretchPin(pin, pinSalt, legacyIterations)
-        val pinWrappingKey = hmacSha256(pinHardwareKey, stretchedPin)
-        val pinBox = sealWithFixedIv(pinWrappingKey, pinIv, masterKey, "gallery.vault.v1:pin:$id".toByteArray())
-
-        val recoveryWrappingKey = VaultCrypto.hkdf(
-            TEST_RECOVERY_CODE.toByteArray(),
-            recoverySalt,
-            "gallery.vault.recovery".toByteArray()
-        )
-        val recoveryBox = sealWithFixedIv(
-            recoveryWrappingKey,
-            recoveryIv,
-            masterKey,
-            "gallery.vault.v1:recovery:$id".toByteArray()
-        )
-
-        val bioBox = sealWithFixedIv(
-            bioHardwareKey,
-            bioIv,
-            masterKey,
-            "gallery.vault.v1:biometric:$id".toByteArray()
-        )
-
-        val keys = VaultKeys(
-            id = id,
-            pin = VaultPinSlot(pinSalt, legacyIterations, pinBox),
-            recovery = VaultRecoverySlot(recoverySalt, recoveryBox),
-            biometric = bioBox
-        )
-        val store = VaultKeyStore(dir, directorySync = { true })
-        store.saveWithDurability(keys)
+        File(dir, "keys").writeBytes(hexToBytes(FROZEN_V1_KEY_FILE_HEX))
 
         // Simulate an app update that raises PIN_ITERATIONS while keeping persisted keys and keystore keys.
         val hardware = FakeVaultHardwareKeys().apply {
@@ -169,13 +145,19 @@ class VaultUpgradeCompatibilityTest {
         assertArrayEquals(masterKey, readCurrentMasterKey(upgradedEnv.session))
         upgradedEnv.session.lock()
 
+        val keys = upgradedEnv.store.load()!!
         val unwrappedByRecovery = upgradedEnv.wrapper.unwrapWithRecoveryCode(keys, TEST_RECOVERY_CODE)
         assertArrayEquals(masterKey, unwrappedByRecovery)
 
         // Purpose/ID swap must always fail due to AAD domain separation.
         val wrongIdKeys = VaultKeys("wrong-id", keys.pin, keys.recovery, keys.biometric)
         assertNull(upgradedEnv.wrapper.unwrapWithRecoveryCode(wrongIdKeys, TEST_RECOVERY_CODE))
-        val swappedPinToRecovery = VaultKeys(id, keys.pin, VaultRecoverySlot(pinSalt, pinBox), keys.biometric)
+        val swappedPinToRecovery = VaultKeys(
+            id,
+            keys.pin,
+            VaultRecoverySlot(keys.pin!!.salt, keys.pin.box),
+            keys.biometric
+        )
         assertNull(upgradedEnv.wrapper.unwrapWithRecoveryCode(swappedPinToRecovery, TEST_RECOVERY_CODE))
     }
 
@@ -324,17 +306,4 @@ class VaultUpgradeCompatibilityTest {
     }
 
     private fun trackedDir(): File = createTempVaultDir().also(tempDirs::add)
-
-    private fun hmacSha256(key: ByteArray, data: ByteArray): ByteArray {
-        val mac = Mac.getInstance("HmacSHA256")
-        mac.init(SecretKeySpec(key, "HmacSHA256"))
-        return mac.doFinal(data)
-    }
-
-    private fun sealWithFixedIv(key: ByteArray, iv: ByteArray, plain: ByteArray, aad: ByteArray): VaultSealedBox {
-        val cipher = Cipher.getInstance(VAULT_GCM_TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(VAULT_GCM_TAG_SIZE_BITS, iv))
-        cipher.updateAAD(aad)
-        return VaultSealedBox(iv, cipher.doFinal(plain))
-    }
 }

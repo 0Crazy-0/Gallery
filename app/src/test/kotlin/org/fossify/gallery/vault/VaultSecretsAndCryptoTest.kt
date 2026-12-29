@@ -105,6 +105,14 @@ class VaultSecretsAndCryptoTest {
     }
 
     @Test
+    fun cryptoStretchPinMatchesPbkdf2HmacSha256TestVector() {
+        val expected = hexToBytes("c5e478d59288c841aa530db6845c4c8d962893a001ce4e11a4963873aa98134a")
+        val actual = VaultCrypto.stretchPin("password".toCharArray(), "salt".toByteArray(), 4096)
+
+        assertArrayEquals(expected, actual)
+    }
+
+    @Test
     fun cryptoHkdfMatchesRfc5869TestVectorOneFirstBlock() {
         val ikm = ByteArray(22) { 0x0b }
         val salt = hexToBytes("000102030405060708090a0b0c")
