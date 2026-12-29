@@ -1,6 +1,7 @@
 package org.fossify.gallery.extensions
 
 import android.os.Environment
+import org.fossify.commons.extensions.getParentPath
 import org.fossify.commons.extensions.isExternalStorageManager
 import org.fossify.commons.helpers.NOMEDIA
 import org.fossify.commons.helpers.isRPlus
@@ -147,3 +148,5 @@ internal fun matchesSpaceFolder(candidatePath: String, spaceFolder: String): Boo
 }
 
 fun String.isFileInSpace(space: Space) = SpacePathMatcher(space).containsFile(this)
+
+fun String.isMediumInSpace(space: Space) = SpacePathMatcher(space).containsMedium(this, getParentPath())

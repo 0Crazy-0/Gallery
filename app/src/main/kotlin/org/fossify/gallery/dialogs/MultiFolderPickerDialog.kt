@@ -43,7 +43,7 @@ import org.fossify.commons.views.Breadcrumbs
 import org.fossify.gallery.R
 import org.fossify.gallery.databinding.DialogMultiFolderPickerBinding
 import org.fossify.gallery.databinding.ItemMultiFolderPickerBinding
-import org.fossify.gallery.extensions.isFileInSpace
+import org.fossify.gallery.extensions.isMediumInSpace
 import org.fossify.gallery.extensions.isPathInSpace
 import org.fossify.gallery.extensions.normalizeSpacePath
 import org.fossify.gallery.models.Space
@@ -56,6 +56,7 @@ class MultiFolderPickerDialog(
     existingFolders: Collection<String> = emptyList(),
     existingExcludedFolders: Collection<String> = emptyList(),
     existingFiles: Collection<String> = emptyList(),
+    existingExcludedFiles: Collection<String> = emptyList(),
     private var showHidden: Boolean = false,
     private val canAddShowHiddenButton: Boolean = true,
     private val allowFolderSelection: Boolean = true,
@@ -79,6 +80,11 @@ class MultiFolderPickerDialog(
             .ifEmpty { null }
             ?.let { ArrayList(it) },
         files = existingFiles
+            .map { it.normalizeSpacePath() }
+            .filter { it.isNotEmpty() }
+            .ifEmpty { null }
+            ?.let { ArrayList(it) },
+        excludedFiles = existingExcludedFiles
             .map { it.normalizeSpacePath() }
             .filter { it.isNotEmpty() }
             .ifEmpty { null }
@@ -275,15 +281,16 @@ class MultiFolderPickerDialog(
     }
 
     private fun hasExcludedDescendants(path: String): Boolean {
-        val excluded = existingSpace.excludedFolders ?: return false
-        return excluded.any { it.isPathInSpace(listOf(path)) }
+        val hasExcludedFolder = existingSpace.excludedFolders.orEmpty().any { it.isPathInSpace(listOf(path)) }
+        val hasExcludedFile = existingSpace.excludedFiles.orEmpty().any { it.isPathInSpace(listOf(path)) }
+        return hasExcludedFolder || hasExcludedFile
     }
 
     private fun isAlreadyInSpace(item: FileDirItem, normalizedPath: String): Boolean {
         return if (item.isDirectory) {
             normalizedPath.isPathInSpace(existingSpace) && !hasExcludedDescendants(normalizedPath)
         } else {
-            normalizedPath.isFileInSpace(existingSpace) || normalizedPath.getParentPath().isPathInSpace(existingSpace)
+            normalizedPath.isMediumInSpace(existingSpace)
         }
     }
 

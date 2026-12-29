@@ -22,7 +22,6 @@ import org.fossify.gallery.extensions.MovedPaths
 import org.fossify.gallery.extensions.addPathToDB
 import org.fossify.gallery.extensions.config
 import org.fossify.gallery.extensions.fixDateTaken
-import org.fossify.gallery.extensions.isFileInSpace
 import org.fossify.gallery.extensions.isPathInSpace
 import org.fossify.gallery.extensions.performCopyMoveTo
 import org.fossify.gallery.extensions.removeMovedFilesFromSpace
@@ -328,6 +327,11 @@ open class SimpleActivity : BaseSimpleActivity() {
         } else {
             null
         }
+        val selectedFiles = if (originatingSpaceFolders.isNotEmpty()) {
+            originatingSpaceMediaPaths
+        } else {
+            originatingSpaceMediaPaths.ifEmpty { pendingPaths }
+        }
         var addedFolders = emptyList<String>()
         var addedFiles = emptyList<String>()
         var removedAny = false
@@ -341,27 +345,13 @@ open class SimpleActivity : BaseSimpleActivity() {
                     removedAny = true
                 }
             }
-            if (originatingSpaceMediaPaths.isNotEmpty()) {
-                addedFiles = config.addFilesToSpace(targetSpace.id, originatingSpaceMediaPaths)
-                if (originSpace != null) {
-                    val hadFilesInOrigin = originatingSpaceMediaPaths.any { it.isFileInSpace(originSpace) }
-                    config.removeFilesFromSpace(originSpace.id, originatingSpaceMediaPaths)
-                    if (hadFilesInOrigin) {
-                        removedAny = true
-                    }
-                }
-            }
-        } else {
-            val filePaths = originatingSpaceMediaPaths.ifEmpty { pendingPaths }
-            if (filePaths.isNotEmpty()) {
-                addedFiles = config.addFilesToSpace(targetSpace.id, filePaths)
-                if (originSpace != null) {
-                    val hadFilesInOrigin = filePaths.any { it.isFileInSpace(originSpace) }
-                    config.removeFilesFromSpace(originSpace.id, filePaths)
-                    if (hadFilesInOrigin) {
-                        removedAny = true
-                    }
-                }
+        }
+        if (selectedFiles.isNotEmpty()) {
+            addedFiles = config.addFilesToSpace(targetSpace.id, selectedFiles)
+            if (originSpace != null &&
+                config.removeFilesFromSpace(originSpace.id, selectedFiles, excludeIfInFolder = true)
+            ) {
+                removedAny = true
             }
         }
 
