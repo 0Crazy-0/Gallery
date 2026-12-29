@@ -78,6 +78,7 @@ import org.fossify.gallery.vault.VaultConflictWaits
 import org.fossify.gallery.vault.VaultContents
 import org.fossify.gallery.vault.VaultDialogs
 import org.fossify.gallery.vault.VaultImageRef
+import org.fossify.gallery.vault.VaultInternalTransferReport
 import org.fossify.gallery.vault.VaultItem
 import org.fossify.gallery.vault.VaultRenameResult
 import org.fossify.gallery.vault.VaultScreenTransition
@@ -2161,9 +2162,23 @@ class VaultActivity : SimpleActivity() {
         }
         val resolver = vaultConflictResolver(conflictWaits, busy)
         ensureBackgroundThread {
-            val report = vault.engine.copyOrMove(selection, destinationAlbumId, isCopyOperation, resolver)
+            var report: VaultInternalTransferReport? = null
+            var failed = false
+            try {
+                report = vault.engine.copyOrMove(selection, destinationAlbumId, isCopyOperation, resolver)
+            } catch (_: Exception) {
+                failed = true
+            } finally {
+                runOnUiThread {
+                    busy?.dismiss()
+                }
+            }
             runOnUiThread {
-                busy?.dismiss()
+                if (failed) {
+                    toast(org.fossify.commons.R.string.unknown_error_occurred)
+                    loadContents()
+                    return@runOnUiThread
+                }
                 if (report == null) {
                     toast(R.string.vault_locked_toast)
                     return@runOnUiThread
