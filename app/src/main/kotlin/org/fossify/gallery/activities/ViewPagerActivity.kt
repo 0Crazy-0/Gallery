@@ -802,6 +802,15 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
         }
     }
 
+    override fun onSpaceCopyMoveCompleted(
+        destinationSpaceId: String,
+        isCopyOperation: Boolean
+    ) {
+        if (!isCopyOperation) {
+            refreshViewPager()
+        }
+    }
+
     private fun copyMoveTo(isCopyOperation: Boolean) {
         val currPath = getCurrentPath()
         if (!isCopyOperation && currPath.startsWith(recycleBinPath)) {
@@ -814,12 +823,7 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
             fileDirItems = fileDirItems,
             isCopyOperation = isCopyOperation,
             originatingSpaceId = config.getActiveSpace()?.id,
-            originatingSpaceMediaPaths = listOf(currPath),
-            onSpaceDestination = {
-                if (!isCopyOperation) {
-                    refreshViewPager()
-                }
-            }
+            originatingSpaceMediaPaths = listOf(currPath)
         ) { destinationPath, movedPaths ->
             val newPath = if (movedPaths != null) {
                 movedPaths[currPath]

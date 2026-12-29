@@ -355,6 +355,7 @@ open class SimpleActivity : BaseSimpleActivity() {
             }
         }
 
+        val didChangeMembership = addedFolders.isNotEmpty() || addedFiles.isNotEmpty() || removedAny
         when {
             addedFolders.isNotEmpty() && addedFiles.isEmpty() -> {
                 toast(
@@ -381,6 +382,15 @@ open class SimpleActivity : BaseSimpleActivity() {
         }
 
         spaceCallback?.invoke(targetSpace.id)
+        if (didChangeMembership) {
+            onSpaceCopyMoveCompleted(targetSpace.id, isCopyOperation)
+        }
+    }
+
+    protected open fun onSpaceCopyMoveCompleted(
+        destinationSpaceId: String,
+        isCopyOperation: Boolean
+    ) {
     }
 
     protected open fun onCopyMoveCompleted(
