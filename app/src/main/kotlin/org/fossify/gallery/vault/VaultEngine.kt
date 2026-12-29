@@ -19,7 +19,8 @@ internal class VaultEngine(
     private val platform: VaultPlatform,
     private val deposit: VaultDeposit? = null,
     private val checkpoint: (VaultStep) -> Unit = {},
-    private val usableSpace: (File) -> Long = File::getUsableSpace
+    private val usableSpace: (File) -> Long = File::getUsableSpace,
+    private val directorySync: (File) -> Unit = File::syncDirectory
 ) {
     private val lock = Any()
 
@@ -78,6 +79,22 @@ internal class VaultEngine(
         return withVault { VaultEditor(it, directory).renameAlbum(albumId, newName) }
     }
 
+    /** Creates a new empty album inside the encrypted catalog. Returns null if the vault is locked or parent is gone. */
+    fun createAlbum(parentId: String?, name: String): VaultAlbumCreateResult? {
+        return withVault { VaultEditor(it, directory).createAlbum(parentId, name) }
+    }
+
+    /** Copies or moves albums and/or loose items into [destinationAlbumId] (or vault root when null). */
+    fun copyOrMove(
+        selection: VaultSelection,
+        destinationAlbumId: String?,
+        isCopyOperation: Boolean,
+        resolver: VaultConflictResolver,
+        listener: VaultTransferListener = silent()
+    ): VaultInternalTransferReport? {
+        return withVault { VaultEditor(it, directory).copyOrMove(selection, destinationAlbumId, isCopyOperation, resolver, listener) }
+    }
+
     /** Persists the custom display order of albums inside the encrypted catalog. */
     fun reorderAlbums(orderedAlbumIds: List<String>): Boolean {
         return withVault { VaultEditor(it, directory).reorderAlbums(orderedAlbumIds) } != null
@@ -99,6 +116,15 @@ internal class VaultEngine(
         operation.catalog.items()
             .filter { it.state == VaultItemState.STORED && (it.id in selection.itemIds || it.albumId in albums) }
             .forEach(operation::remove)
+        if (albums.isNotEmpty()) {
+            do {
+                val remainingAlbums = operation.catalog.albums()
+                val used = operation.catalog.items().mapNotNullTo(HashSet()) { it.albumId }
+                remainingAlbums.mapNotNullTo(used) { it.parentId }
+                val toRemove = remainingAlbums.filter { it.id in albums && it.id !in used }
+                toRemove.forEach { operation.catalog.removeAlbum(it.id) }
+            } while (toRemove.isNotEmpty())
+        }
         operation.catalog.pruneEmptyAlbums()
     } != null
 
@@ -181,7 +207,7 @@ internal class VaultEngine(
     private fun <T> withVaultAndKey(block: (VaultOperation, ByteArray) -> T): T? = synchronized(lock) {
         session.withMasterKey { masterKey ->
             val catalog = VaultCatalog(index, masterKey)
-            val blobs = VaultBlobs(directory, masterKey)
+            val blobs = VaultBlobs(directory, masterKey, directorySync)
             VaultOperation(catalog, blobs, platform, usableSpace, checkpoint).use { block(it, masterKey) }
         }
     }

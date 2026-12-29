@@ -25,7 +25,11 @@ private const val ITEM_KEY_MIN_DATA_SIZE_BYTES = 16
 private const val ITEM_KEY_MAX_DATA_SIZE_BYTES = 256
 
 /** The encrypted files of the vault, named after ids so that they say nothing about their content. */
-internal class VaultBlobs(directory: File, private val masterKey: ByteArray) {
+internal class VaultBlobs(
+    directory: File,
+    private val masterKey: ByteArray,
+    private val directorySync: (File) -> Unit = File::syncDirectory
+) {
     private val blobDirectory = File(directory, "blobs")
     private val thumbnailDirectory = File(directory, "thumbs")
     private val itemKeyDirectory = File(directory, ITEM_KEYS_DIRECTORY)
@@ -65,7 +69,7 @@ internal class VaultBlobs(directory: File, private val masterKey: ByteArray) {
 
     /** Makes recently saved item key files durable in the directory before catalog writes reference them. */
     fun syncItemKeysDirectory() {
-        itemKeyDirectory.syncDirectory()
+        directorySync(itemKeyDirectory)
     }
 
     /** Encrypts [source] into the temporary blob and returns the SHA-256 of what was read. */
@@ -141,7 +145,7 @@ internal class VaultBlobs(directory: File, private val masterKey: ByteArray) {
 
     fun publish(id: String) {
         Files.move(temporaryBlob(id).toPath(), blob(id).toPath(), StandardCopyOption.ATOMIC_MOVE)
-        blobDirectory.syncDirectory()
+        directorySync(blobDirectory)
     }
 
     /**
@@ -166,7 +170,7 @@ internal class VaultBlobs(directory: File, private val masterKey: ByteArray) {
 
     fun writeThumbnail(id: String, content: ByteArray) {
         seal(id, thumbnail(id), "$id/thumb") { it.write(content) }
-        thumbnailDirectory.syncDirectory()
+        directorySync(thumbnailDirectory)
     }
 
     fun decrypt(id: String, target: File) {

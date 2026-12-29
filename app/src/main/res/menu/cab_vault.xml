@@ -4,6 +4,16 @@
     xmlns:tools="http://schemas.android.com/tools"
     tools:ignore="AppCompatResource,AlwaysShowAction">
     <item
+        android:id="@+id/cab_copy_to"
+        android:showAsAction="never"
+        android:title="@string/copy_to"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/cab_move_to"
+        android:showAsAction="never"
+        android:title="@string/move_to"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/cab_vault_retrieve"
         android:showAsAction="never"
         android:title="@string/vault_retrieve"

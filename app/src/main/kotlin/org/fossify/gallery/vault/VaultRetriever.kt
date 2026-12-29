@@ -18,6 +18,14 @@ internal class VaultRetriever(private val operation: VaultOperation, private val
         }
 
         val report = transferEach(restores, listener, ::restore)
+        val restoredAlbumIds = operation.catalog.albums().subtreesOf(selection.albumIds).keys
+        if (restoredAlbumIds.isNotEmpty() && restores.isNotEmpty()) {
+            val remainingItemAlbumIds = operation.catalog.items().mapNotNullTo(HashSet()) { it.albumId }
+            val restoredSources = restores.mapNotNullTo(HashSet()) { it.item.albumId }
+            operation.catalog.albums()
+                .filter { it.id in restoredAlbumIds && it.id in restoredSources && it.id !in remainingItemAlbumIds && it.keepWhenEmpty }
+                .forEach { operation.catalog.save(it.copy(keepWhenEmpty = false)) }
+        }
         operation.catalog.pruneEmptyAlbums()
         return report
     }
