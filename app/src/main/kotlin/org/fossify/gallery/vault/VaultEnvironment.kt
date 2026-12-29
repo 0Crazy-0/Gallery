@@ -7,10 +7,15 @@ internal class VaultEnvironment(
     directory: File,
     clock: VaultClock,
     val hardware: VaultHardwareKeys,
-    pinIterations: Int
+    pinIterations: Int,
+    directorySync: (File) -> Boolean = File::trySyncDirectory
 ) {
-    val store = VaultKeyStore(directory)
-    val limiter = VaultAttemptLimiter(directory, clock)
+    val store = VaultKeyStore(directory, directorySync)
+    val limiter = VaultAttemptLimiter(directory, clock) { dir ->
+        if (!directorySync(dir)) {
+            return@VaultAttemptLimiter
+        }
+    }
     val wrapper = VaultKeyWrapper(hardware, pinIterations)
     val session = VaultSession()
 }

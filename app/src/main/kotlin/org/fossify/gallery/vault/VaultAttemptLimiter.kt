@@ -23,7 +23,11 @@ internal interface VaultClock {
 private data class Attempts(val count: Int, val lastAt: Long, val bootCount: Int)
 
 /** Counts PIN attempts across restarts and imposes a growing wait after [FREE_ATTEMPTS] failures. */
-internal class VaultAttemptLimiter(directory: File, private val clock: VaultClock) {
+internal class VaultAttemptLimiter(
+    directory: File,
+    private val clock: VaultClock,
+    private val directorySync: (File) -> Unit = { it.trySyncDirectory() }
+) {
     private val file = File(directory, ATTEMPTS_FILE_NAME)
 
     fun remainingWaitMillis(): Long {
@@ -72,6 +76,9 @@ internal class VaultAttemptLimiter(directory: File, private val clock: VaultCloc
             output.writeLong(attempts.lastAt)
             output.writeInt(attempts.bootCount)
         }
-        file.parentFile?.trySyncDirectory()
+        val parent = file.parentFile
+        if (parent != null) {
+            directorySync(parent)
+        }
     }
 }

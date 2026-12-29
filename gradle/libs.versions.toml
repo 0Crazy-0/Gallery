@@ -22,6 +22,10 @@ exif = "1.0.1"
 room = "2.8.5"
 #Tink
 tink = "1.23.0"
+#Testing
+junit = "4.13.2"
+pitest = "1.31.1"
+pitestPlugin = "0.3.0"
 #Fossify
 commons = "7.1.3"
 #Gradle4
@@ -78,6 +82,8 @@ fossify-commons = { module = "org.fossify:commons", version.ref = "commons" }
 desugar-jdk-libs = { module = "com.android.tools:desugar_jdk_libs", version.ref = "desugarJdkLibs" }
 #Tink
 tink-android = { module = "com.google.crypto.tink:tink-android", version.ref = "tink" }
+#Testing
+junit = { module = "junit:junit", version.ref = "junit" }
 #Other
 android-gif-drawable = { module = "pl.droidsonroids.gif:android-gif-drawable", version.ref = "androidGifDrawable" }
 android-image-cropper = { module = "com.vanniktech:android-image-cropper", version.ref = "androidImageCropper" }
@@ -106,3 +112,4 @@ android = { id = "com.android.application", version.ref = "gradlePlugins-agp" }
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
 detekt = { id = "dev.detekt", version.ref = "detekt" }
 compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+pitest = { id = "pl.droidsonroids.pitest", version.ref = "pitestPlugin" }
