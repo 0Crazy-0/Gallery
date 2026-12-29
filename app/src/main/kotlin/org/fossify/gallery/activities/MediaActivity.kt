@@ -481,6 +481,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     private fun refreshMenuItems() {
         val isDefaultFolder = config.defaultFolder.isNotEmpty()
                 && File(config.defaultFolder).compareTo(File(mPath)) == 0
+        val spaceId = if (mRespectActiveSpace) mDisplayedSpaceId else ""
 
         binding.mediaMenu.requireToolbar().menu.apply {
             findItem(R.id.group).isVisible = !config.scrollHorizontally
@@ -494,7 +495,8 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             findItem(R.id.open_spaces)?.isVisible = mRespectActiveSpace
             findItem(R.id.about).isVisible = mShowAll
             findItem(R.id.create_new_folder).isVisible =
-                !mShowAll && !mIsPickSourceMode && mPath != RECYCLE_BIN && mPath != FAVORITES
+                !mShowAll && !mIsPickSourceMode && mPath != RECYCLE_BIN && mPath != FAVORITES &&
+                    config.getSpaceGroupDirectSubfolders(spaceId)
             findItem(R.id.open_recycle_bin).isVisible = config.useRecycleBin && mPath != RECYCLE_BIN
             findItem(R.id.open_vault)?.isVisible =
                 !mIsGetImageIntent && !mIsGetVideoIntent && !mIsGetAnyIntent && !mIsPickSourceMode && mPath != RECYCLE_BIN
