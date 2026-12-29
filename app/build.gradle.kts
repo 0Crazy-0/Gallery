@@ -264,4 +264,6 @@ pitest {
     outputFormats.set(setOf("HTML", "XML"))
     timestampedReports.set(false)
     threads.set(Runtime.getRuntime().availableProcessors().coerceAtLeast(1))
+    mutationThreshold.set(82)
+    coverageThreshold.set(92)
 }
