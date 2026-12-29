@@ -1,0 +1,350 @@
+package org.fossify.gallery.vault
+
+import org.fossify.gallery.helpers.TYPE_IMAGES
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
+import java.io.File
+import java.nio.channels.SeekableByteChannel
+import java.util.UUID
+
+class VaultAlbumAndTransferTest {
+    private val tempDirs = ArrayList<File>()
+
+    @After
+    fun cleanup() {
+        tempDirs.forEach { it.deleteRecursively() }
+    }
+
+    @Test
+    fun createAlbumStoresEncryptedKeepWhenEmptyMetadataAndSurvivesPruningAndRecovery() {
+        val dir = trackedDir()
+        val index = FakeVaultIndex()
+        val session = newUnlockedSession()
+        val engine = newEngine(dir, session, index)
+
+        val created = engine.createAlbum(parentId = null, name = "PrivateTrips")
+        assertTrue(created is VaultAlbumCreateResult.Created)
+        val rootAlbum = (created as VaultAlbumCreateResult.Created).album
+        assertTrue(rootAlbum.keepWhenEmpty)
+        assertTrue(rootAlbum.sourcePath.startsWith(VAULT_VIRTUAL_PATH_PREFIX))
+
+        // Stored metadata must not expose the album name in plaintext.
+        val rawRow = index.albums().single { it.id == rootAlbum.id }
+        val rawText = String(rawRow.metadata, Charsets.UTF_8)
+        assertFalse(rawText.contains("PrivateTrips"))
+
+        // Duplicate name (case-insensitive) at same parent is rejected.
+        assertEquals(VaultAlbumCreateResult.NameTaken, engine.createAlbum(parentId = null, name = "privatetrips"))
+
+        // Nested album with same name under different parent is allowed.
+        val nested = engine.createAlbum(parentId = rootAlbum.id, name = "PrivateTrips")
+        assertTrue(nested is VaultAlbumCreateResult.Created)
+        val childAlbum = (nested as VaultAlbumCreateResult.Created).album
+        assertEquals(rootAlbum.id, childAlbum.parentId)
+        assertTrue(childAlbum.keepWhenEmpty)
+
+        // Recovery must preserve both empty kept albums without pruning them.
+        val recovered = engine.open()
+        assertNotNull(recovered)
+        assertEquals(setOf(rootAlbum.id, childAlbum.id), recovered!!.contents.albums.map { it.id }.toSet())
+    }
+
+    @Test
+    fun legacyAlbumRowWithoutKeepWhenEmptyDefaultsToFalse() {
+        val masterKey = newMasterKey()
+        val index = FakeVaultIndex()
+        val id = "legacy-album-1"
+        val metaKey = VaultCrypto.hkdf(masterKey, "gallery.vault.v1".toByteArray(), "metadata".toByteArray())
+        val plain = ByteArrayOutputStream().use { buffer ->
+            DataOutputStream(buffer).use { out ->
+                out.writeByte(1) // METADATA_VERSION
+                out.writeUTF("") // parentId
+                out.writeUTF("Legacy")
+                out.writeUTF("/storage/emulated/0/Legacy")
+                out.writeInt(2) // sortOrder
+                out.writeBoolean(true) // isPinned (ends before keepWhenEmpty)
+            }
+            buffer.toByteArray()
+        }
+        val box = VaultCrypto.seal(metaKey, plain, "album:$id".toByteArray())
+        index.saveAlbum(VaultAlbumRow(id, box.iv + box.data))
+
+        VaultCatalog(index, masterKey).use { catalog ->
+            val album = catalog.albums().single()
+            assertEquals("Legacy", album.name)
+            assertEquals(2, album.sortOrder)
+            assertTrue(album.isPinned)
+            assertFalse(album.keepWhenEmpty)
+
+            catalog.pruneEmptyAlbums()
+            assertTrue(catalog.albums().isEmpty())
+        }
+    }
+
+    @Test
+    fun deleteExplicitlyRemovesKeptEmptyAlbumWhilePreservingKeptParent() {
+        val dir = trackedDir()
+        val index = FakeVaultIndex()
+        val session = newUnlockedSession()
+        val engine = newEngine(dir, session, index)
+
+        val parent = (engine.createAlbum(null, "Parent") as VaultAlbumCreateResult.Created).album
+        val child = (engine.createAlbum(parent.id, "Child") as VaultAlbumCreateResult.Created).album
+        val grandChild = (engine.createAlbum(child.id, "GrandChild") as VaultAlbumCreateResult.Created).album
+        val itemBytes = "secret-photo".toByteArray()
+        val item = seedItem(dir, session, index, grandChild.id, "a.jpg", itemBytes)
+
+        assertTrue(engine.delete(VaultSelection(albumIds = setOf(child.id))))
+
+        val contents = engine.contents()!!
+        assertEquals(listOf(parent.id), contents.albums.map { it.id })
+        assertTrue(contents.items.isEmpty())
+        session.withMasterKey { key ->
+            val blobs = VaultBlobs(dir, key)
+            assertFalse(blobs.blob(item.id).exists())
+            assertFalse(blobs.thumbnail(item.id).exists())
+        }
+    }
+
+    @Test
+    fun copyMediaCreatesIndependentReEncryptedBlobAndThumbnail() {
+        val dir = trackedDir()
+        val index = FakeVaultIndex()
+        val session = newUnlockedSession()
+        val engine = newEngine(dir, session, index)
+
+        val src = (engine.createAlbum(null, "Src") as VaultAlbumCreateResult.Created).album
+        val dst = (engine.createAlbum(null, "Dst") as VaultAlbumCreateResult.Created).album
+        val payload = "image-payload-bytes".toByteArray()
+        val thumbPayload = "thumb-bytes".toByteArray()
+        val original = seedItem(dir, session, index, src.id, "photo.jpg", payload, thumbPayload)
+
+        val report = engine.copyOrMove(
+            selection = VaultSelection(itemIds = setOf(original.id)),
+            destinationAlbumId = dst.id,
+            isCopyOperation = true,
+            resolver = { VaultConflictResolution.SKIP }
+        )!!
+        assertEquals(VaultInternalTransferReport(transferred = 1, skipped = 0, failed = 0, sameLocation = 0), report)
+
+        val contents = engine.contents()!!
+        assertEquals(2, contents.items.size)
+        val copied = contents.items.single { it.albumId == dst.id }
+        assertNotEquals(original.id, copied.id)
+        assertEquals("photo.jpg", copied.name)
+        assertEquals(original.sha256, copied.sha256)
+
+        session.withMasterKey { key ->
+            val blobs = VaultBlobs(dir, key)
+            assertArrayEquals(payload, blobs.openBlob(copied.id).use { it.readBytes() })
+            assertArrayEquals(thumbPayload, blobs.openThumbnail(copied.id).use { it.readBytes() })
+        }
+
+        // Deleting the copy must not affect the original.
+        assertTrue(engine.delete(VaultSelection(itemIds = setOf(copied.id))))
+        session.withMasterKey { key ->
+            val blobs = VaultBlobs(dir, key)
+            assertArrayEquals(payload, blobs.openBlob(original.id).use { it.readBytes() })
+            assertArrayEquals(thumbPayload, blobs.openThumbnail(original.id).use { it.readBytes() })
+        }
+    }
+
+    @Test
+    fun moveMediaPrunesNonKeptSourceAlbumAndHandlesConflicts() {
+        val dir = trackedDir()
+        val index = FakeVaultIndex()
+        val session = newUnlockedSession()
+        val engine = newEngine(dir, session, index)
+
+        val src = VaultAlbum(id = "src-imported", parentId = null, name = "Imported", sourcePath = "/storage/Imported", keepWhenEmpty = false)
+        session.withMasterKey { key -> VaultCatalog(index, key).use { it.save(src) } }
+        val dst = (engine.createAlbum(null, "Target") as VaultAlbumCreateResult.Created).album
+
+        val movedSource = seedItem(dir, session, index, src.id, "dup.jpg", "new-data".toByteArray())
+        val existingTarget = seedItem(dir, session, index, dst.id, "dup.jpg", "old-data".toByteArray())
+
+        // SKIP leaves both intact.
+        val skipReport = engine.copyOrMove(
+            selection = VaultSelection(itemIds = setOf(movedSource.id)),
+            destinationAlbumId = dst.id,
+            isCopyOperation = false,
+            resolver = { VaultConflictResolution.SKIP }
+        )!!
+        assertEquals(1, skipReport.skipped)
+        assertEquals(2, engine.contents()!!.items.size)
+
+        // KEEP_BOTH moves source under renamed filename and prunes empty non-kept source album.
+        val keepBothReport = engine.copyOrMove(
+            selection = VaultSelection(itemIds = setOf(movedSource.id)),
+            destinationAlbumId = dst.id,
+            isCopyOperation = false,
+            resolver = { VaultConflictResolution.KEEP_BOTH }
+        )!!
+        assertEquals(1, keepBothReport.transferred)
+        val contents = engine.contents()!!
+        assertEquals(listOf(dst.id), contents.albums.map { it.id })
+        assertEquals(setOf("dup.jpg", "dup(1).jpg"), contents.items.map { it.name }.toSet())
+
+        // OVERWRITE replaces existing item when moving a new copy in.
+        val src2 = (engine.createAlbum(null, "Src2") as VaultAlbumCreateResult.Created).album
+        val replacement = seedItem(dir, session, index, src2.id, "dup.jpg", "replacement-data".toByteArray())
+        val overwriteReport = engine.copyOrMove(
+            selection = VaultSelection(itemIds = setOf(replacement.id)),
+            destinationAlbumId = dst.id,
+            isCopyOperation = false,
+            resolver = { VaultConflictResolution.OVERWRITE }
+        )!!
+        assertEquals(1, overwriteReport.transferred)
+        val finalItems = engine.contents()!!.items
+        assertFalse(finalItems.any { it.id == existingTarget.id })
+        assertTrue(finalItems.any { it.id == replacement.id && it.albumId == dst.id })
+        // src2 was created with keepWhenEmpty = true, so it survives being emptied.
+        assertTrue(engine.contents()!!.albums.any { it.id == src2.id })
+    }
+
+    @Test
+    fun albumMoveAndCopyPreserveSubtreesResolveNameCollisionsAndPreventCycles() {
+        val dir = trackedDir()
+        val index = FakeVaultIndex()
+        val session = newUnlockedSession()
+        val engine = newEngine(dir, session, index)
+
+        val folderA = (engine.createAlbum(null, "Trips") as VaultAlbumCreateResult.Created).album
+        val childA = (engine.createAlbum(folderA.id, "Day1") as VaultAlbumCreateResult.Created).album
+        val itemA = seedItem(dir, session, index, childA.id, "view.jpg", "view-data".toByteArray())
+        val folderB = (engine.createAlbum(null, "Archive") as VaultAlbumCreateResult.Created).album
+        engine.createAlbum(folderB.id, "Trips") // force collision when moving/copying folderA into folderB
+
+        // Cycle prevention: moving folderA into its own descendant childA must fail.
+        val cycleReport = engine.copyOrMove(
+            selection = VaultSelection(albumIds = setOf(folderA.id)),
+            destinationAlbumId = childA.id,
+            isCopyOperation = false,
+            resolver = { VaultConflictResolution.SKIP }
+        )!!
+        assertEquals(1, cycleReport.failed)
+        assertNull(engine.contents()!!.albums.single { it.id == folderA.id }.parentId)
+
+        // Same parent check on move.
+        val sameReport = engine.copyOrMove(
+            selection = VaultSelection(albumIds = setOf(folderA.id)),
+            destinationAlbumId = null,
+            isCopyOperation = false,
+            resolver = { VaultConflictResolution.SKIP }
+        )!!
+        assertEquals(1, sameReport.sameLocation)
+
+        // Copy folderA into folderB: creates Trips(1) -> Day1 -> view.jpg without touching original.
+        val copyReport = engine.copyOrMove(
+            selection = VaultSelection(albumIds = setOf(folderA.id)),
+            destinationAlbumId = folderB.id,
+            isCopyOperation = true,
+            resolver = { VaultConflictResolution.SKIP }
+        )!!
+        assertEquals(1, copyReport.transferred)
+        val afterCopy = engine.contents()!!
+        val copiedRoot = afterCopy.albums.single { it.parentId == folderB.id && it.name == "Trips(1)" }
+        val copiedChild = afterCopy.albums.single { it.parentId == copiedRoot.id && it.name == "Day1" }
+        val copiedItem = afterCopy.items.single { it.albumId == copiedChild.id }
+        assertNotEquals(itemA.id, copiedItem.id)
+        assertEquals(itemA.sha256, copiedItem.sha256)
+
+        // Move folderA into vault root stays sameLocation; move into folderB renames to Trips(2).
+        val moveReport = engine.copyOrMove(
+            selection = VaultSelection(albumIds = setOf(folderA.id)),
+            destinationAlbumId = folderB.id,
+            isCopyOperation = false,
+            resolver = { VaultConflictResolution.SKIP }
+        )!!
+        assertEquals(1, moveReport.transferred)
+        val movedRoot = engine.contents()!!.albums.single { it.id == folderA.id }
+        assertEquals(folderB.id, movedRoot.parentId)
+        assertEquals("Trips(2)", movedRoot.name)
+    }
+
+    private fun seedItem(
+        dir: File,
+        session: VaultSession,
+        index: VaultIndex,
+        albumId: String?,
+        name: String,
+        content: ByteArray,
+        thumbnail: ByteArray? = null
+    ): VaultItem {
+        val id = UUID.randomUUID().toString()
+        var storedItem: VaultItem? = null
+        session.withMasterKey { key ->
+            val blobs = VaultBlobs(dir, key, directorySync = {})
+            val sha256 = blobs.encrypt(id, content)
+            blobs.publish(id)
+            thumbnail?.let { blobs.writeThumbnail(id, it) }
+            val item = VaultItem(
+                id = id,
+                albumId = albumId,
+                name = name,
+                sourcePath = "/storage/$name",
+                type = TYPE_IMAGES,
+                size = content.size.toLong(),
+                modified = 123456L,
+                taken = 123456L,
+                state = VaultItemState.STORED,
+                sha256 = sha256
+            )
+            VaultCatalog(index, key).use { it.save(item) }
+            storedItem = item
+        }
+        return storedItem!!
+    }
+
+    private fun newUnlockedSession(): VaultSession = VaultSession().apply {
+        open(newMasterKey(), generation)
+    }
+
+    private fun newEngine(dir: File, session: VaultSession, index: VaultIndex): VaultEngine {
+        return VaultEngine(
+            directory = dir,
+            session = session,
+            index = index,
+            platform = FakeVaultPlatform(dir),
+            usableSpace = { 10L * 1024L * 1024L * 1024L },
+            directorySync = {}
+        )
+    }
+
+    private fun trackedDir(): File = createTempVaultDir().also(tempDirs::add)
+}
+
+private class FakeVaultIndex : VaultIndex {
+    private val itemMap = LinkedHashMap<String, VaultItemRow>()
+    private val albumMap = LinkedHashMap<String, VaultAlbumRow>()
+
+    override fun items(): List<VaultItemRow> = itemMap.values.toList()
+    override fun item(id: String): VaultItemRow? = itemMap[id]
+    override fun albums(): List<VaultAlbumRow> = albumMap.values.toList()
+    override fun saveItem(row: VaultItemRow) { itemMap[row.id] = row }
+    override fun saveAlbum(row: VaultAlbumRow) { albumMap[row.id] = row }
+    override fun deleteItem(id: String) { itemMap.remove(id) }
+    override fun deleteAlbum(id: String) { albumMap.remove(id) }
+}
+
+private class FakeVaultPlatform(override val storageRoot: File) : VaultPlatform {
+    override fun canModifyStorage(): Boolean = true
+    override fun mediaType(file: File): Int? = TYPE_IMAGES
+    override fun dateTaken(file: File): Long = 0L
+    override fun videoDuration(file: File): Int = 0
+    override fun videoDuration(content: SeekableByteChannel): Int = 0
+    override fun createThumbnail(file: File): ByteArray? = null
+    override fun onRemoved(path: String) = Unit
+    override fun onFolderEmptied(path: String) = Unit
+    override fun onRestored(path: String) = Unit
+    override fun onImportFinished() = Unit
+}
