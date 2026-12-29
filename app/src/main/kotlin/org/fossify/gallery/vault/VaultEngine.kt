@@ -203,7 +203,7 @@ internal class VaultEngine(
         session.withMasterKey { masterKey ->
             val catalog = VaultCatalog(index, masterKey)
             val blobs = VaultBlobs(directory, masterKey, directorySync)
-            VaultOperation(catalog, blobs, platform, usableSpace, checkpoint).use { block(it, masterKey) }
+            VaultOperation(catalog, blobs, platform, usableSpace, checkpoint, directorySync).use { block(it, masterKey) }
         }
     }
 }
