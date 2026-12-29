@@ -10,6 +10,7 @@ plugins {
     alias(libs.plugins.ksp)
     alias(libs.plugins.detekt)
     alias(libs.plugins.compose.compiler)
+    alias(libs.plugins.pitest)
 }
 
 val keystorePropertiesFile: File = rootProject.file("keystore.properties")
@@ -229,4 +230,38 @@ dependencies {
     implementation(libs.bundles.room)
     ksp(libs.androidx.room.compiler)
     detektPlugins(libs.compose.detekt)
+    testImplementation(libs.junit)
+}
+
+pitest {
+    pitestVersion.set(libs.versions.pitest.get())
+    targetClasses.set(
+        setOf(
+            "org.fossify.gallery.vault.VaultCrypto",
+            "org.fossify.gallery.vault.VaultCryptoKt",
+            "org.fossify.gallery.vault.VaultPin",
+            "org.fossify.gallery.vault.VaultRecoveryCode",
+            "org.fossify.gallery.vault.VaultSession",
+            "org.fossify.gallery.vault.VaultKeys",
+            "org.fossify.gallery.vault.VaultPinSlot",
+            "org.fossify.gallery.vault.VaultRecoverySlot",
+            "org.fossify.gallery.vault.VaultKeySnapshot",
+            "org.fossify.gallery.vault.VaultKeyStore",
+            "org.fossify.gallery.vault.VaultKeyStoreKt",
+            "org.fossify.gallery.vault.VaultKeyWrapper",
+            "org.fossify.gallery.vault.VaultKeyWrapperKt",
+            "org.fossify.gallery.vault.VaultAttemptLimiter",
+            "org.fossify.gallery.vault.VaultAttemptLimiterKt",
+            "org.fossify.gallery.vault.PendingVaultKeys",
+            "org.fossify.gallery.vault.PendingVaultKeysKt",
+            "org.fossify.gallery.vault.VaultEnrollment",
+            "org.fossify.gallery.vault.VaultUnlocker",
+        )
+    )
+    targetTests.set(setOf("org.fossify.gallery.vault.*"))
+    mutators.set(setOf("STRONGER"))
+    avoidCallsTo.set(setOf("kotlin.jvm.internal"))
+    outputFormats.set(setOf("HTML", "XML"))
+    timestampedReports.set(false)
+    threads.set(Runtime.getRuntime().availableProcessors().coerceAtLeast(1))
 }

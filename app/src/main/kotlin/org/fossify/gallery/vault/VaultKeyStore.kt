@@ -41,7 +41,10 @@ internal class VaultKeySnapshot(
  * Reads and writes vault credential records (version 1). There is no pre-release compatibility reader for older
  * unshipped layouts; unsupported versions are rejected with [IOException].
  */
-internal class VaultKeyStore(directory: File) {
+internal class VaultKeyStore(
+    directory: File,
+    private val directorySync: (File) -> Boolean = File::trySyncDirectory
+) {
     private val file = File(directory, KEY_FILE_NAME)
 
     fun exists(): Boolean = file.exists()
@@ -131,7 +134,7 @@ internal class VaultKeyStore(directory: File) {
 
     /** Attempts to sync the parent directory of the key file. Returns true if synced or unsupported. */
     @Synchronized
-    fun syncDirectory(): Boolean = file.parentFile?.trySyncDirectory() == true
+    fun syncDirectory(): Boolean = file.parentFile?.let(directorySync) == true
 
     /** Whether [expectedId] is the currently visible key record on disk. */
     @Synchronized
@@ -141,7 +144,7 @@ internal class VaultKeyStore(directory: File) {
         file.writeAtomically(syncDirectory = false) { output ->
             output.write(bytes)
         }
-        return if (file.parentFile?.trySyncDirectory() == true) {
+        return if (file.parentFile?.let(directorySync) == true) {
             KeySaveStatus.DURABLE
         } else {
             KeySaveStatus.VISIBLE_NOT_SYNCED
