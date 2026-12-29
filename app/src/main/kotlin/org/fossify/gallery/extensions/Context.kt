@@ -279,23 +279,24 @@ fun Context.getDirsToShow(
         val filledDirs = fillWithSharedDirectParents(dirs, activeSpace)
         val parentDirs = getDirectParentSubfolders(filledDirs, currentPathPrefix, activeSpace)
         updateSubfolderCounts(filledDirs, parentDirs)
+        val resolvedParentDirs = applySubfolderFallbackThumbnails(parentDirs, filledDirs)
 
         // show the current folder as an available option too, not just subfolders
         // callers that list the current folder's own media as loose items skip this tile
         if (currentPathPrefix.isNotEmpty() && includeCurrentFolder) {
             val currentFolder = allDirs.firstOrNull { dir ->
-                parentDirs.firstOrNull {
+                resolvedParentDirs.firstOrNull {
                     it.path.equals(currentPathPrefix, true)
                 } == null && dir.path.equals(currentPathPrefix, true)
             }
 
             currentFolder?.apply {
-                subfoldersCount = 1
-                parentDirs.add(this)
+                subfoldersCount = 0
+                resolvedParentDirs.add(this)
             }
         }
 
-        getSortedDirectories(parentDirs)
+        getSortedDirectories(resolvedParentDirs)
     } else {
         dirs.forEach {
             it.subfoldersCount = 0
@@ -486,36 +487,100 @@ fun updateSubfolderCounts(
     for (child in children) {
         var longestSharedPath = ""
         for (parentDir in parentDirs) {
-            if (parentDir.path == child.path) {
-                longestSharedPath = child.path
-                continue
+            if (parentDir.path.equals(child.path, true)) {
+                longestSharedPath = parentDir.path
+                break
             }
 
+            val parentPrefix = "${parentDir.path.trimEnd('/')}/"
             if (
-                child.path.startsWith(parentDir.path, true)
+                child.path.startsWith(parentPrefix, true)
                 && parentDir.path.length > longestSharedPath.length
             ) {
                 longestSharedPath = parentDir.path
             }
         }
 
-        // make sure we count only the proper direct subfolders, grouped the same way as on the main screen
+        // count only the direct child folders that will actually be shown inside this parent, never the parent itself
         parentDirs.firstOrNull { it.path == longestSharedPath }?.apply {
-            if (
-                path.equals(child.path, true)
-                || path.equals(File(child.path).parent, true)
-                || children.any { it.path.equals(File(child.path).parent, true) }
-            ) {
-                if (child.containsMediaFilesDirectly) {
-                    subfoldersCount++
-                }
+            if (path.equals(child.path, true)) {
+                return@apply
+            }
 
-                if (path != child.path) {
-                    subfoldersMediaCount += child.mediaCnt
-                }
+            val parentPath = File(child.path).parent
+            val isDirectChild = path.trimEnd('/').equals(parentPath?.trimEnd('/'), true)
+            if (isDirectChild) {
+                subfoldersCount++
+                subfoldersMediaCount += child.mediaCnt
+            } else if (children.any { it.path.equals(parentPath, true) && it.containsMediaFilesDirectly }) {
+                subfoldersMediaCount += child.mediaCnt
             }
         }
     }
+}
+
+/**
+ * When grouping direct subfolders is enabled, a parent album with no direct media can still be listed
+ * (for example, an empty folder added to a space or kept via settings). Copy the thumbnail from a
+ * grouped descendant instead of showing the empty folder icon, without mutating the source list.
+ */
+internal fun applySubfolderFallbackThumbnails(
+    parentDirs: ArrayList<Directory>,
+    allDirs: List<Directory>
+): ArrayList<Directory> {
+    if (parentDirs.none { it.tmb.isEmpty() && it.mediaCnt == 0 && !it.areFavorites() && !it.isRecycleBin() }) {
+        return parentDirs
+    }
+
+    val visiblePaths = parentDirs.mapTo(HashSet()) { it.path.trimEnd('/').lowercase(Locale.ROOT) }
+    val resolved = ArrayList<Directory>(parentDirs.size)
+    var changed = false
+
+    for (parentDir in parentDirs) {
+        if (parentDir.tmb.isNotEmpty() || parentDir.mediaCnt > 0 || parentDir.areFavorites() || parentDir.isRecycleBin()) {
+            resolved.add(parentDir)
+            continue
+        }
+
+        val normalizedParent = parentDir.path.trimEnd('/')
+        if (normalizedParent.isEmpty()) {
+            resolved.add(parentDir)
+            continue
+        }
+
+        val prefix = "$normalizedParent/"
+        var directFallbackTmb = ""
+        var nestedFallbackTmb = ""
+
+        for (candidate in allDirs) {
+            if (candidate.tmb.isEmpty() || visiblePaths.contains(candidate.path.trimEnd('/').lowercase(Locale.ROOT))) {
+                continue
+            }
+
+            if (!candidate.path.startsWith(prefix, ignoreCase = true)) {
+                continue
+            }
+
+            if (File(candidate.path).parent?.trimEnd('/').equals(normalizedParent, ignoreCase = true)) {
+                directFallbackTmb = candidate.tmb
+                break
+            }
+
+            if (nestedFallbackTmb.isEmpty()) {
+                nestedFallbackTmb = candidate.tmb
+            }
+        }
+
+        val fallbackTmb = directFallbackTmb.ifEmpty { nestedFallbackTmb }
+        if (fallbackTmb.isNotEmpty()) {
+            resolved.add(parentDir.copy(tmb = fallbackTmb))
+            changed = true
+        } else {
+            resolved.add(parentDir)
+        }
+    }
+
+    return if (changed) resolved else parentDirs
 }
 
 fun Context.getNoMediaFolders(callback: (folders: ArrayList<String>) -> Unit) {

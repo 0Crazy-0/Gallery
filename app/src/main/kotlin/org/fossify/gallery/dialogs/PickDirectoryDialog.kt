@@ -34,6 +34,28 @@ import org.fossify.gallery.extensions.getDirsToShow
 import org.fossify.gallery.extensions.getDistinctPath
 import org.fossify.gallery.extensions.getSortedDirectories
 import org.fossify.gallery.models.Directory
+import java.io.File
+
+internal fun shouldSelectDirectoryOnClick(
+    clickedDir: Directory,
+    allDirectories: List<Directory>,
+    currentPathPrefix: String,
+    isGroupDirectSubfolders: Boolean
+): Boolean {
+    if (!isGroupDirectSubfolders) {
+        return true
+    }
+
+    val normalizedPath = clickedDir.path.trimEnd('/')
+    if (currentPathPrefix.isNotEmpty() && normalizedPath.equals(currentPathPrefix.trimEnd('/'), true)) {
+        return true
+    }
+
+    val hasChildFolders = clickedDir.subfoldersCount > 0 || allDirectories.any {
+        File(it.path).parent?.trimEnd('/').equals(normalizedPath, true)
+    }
+    return !hasChildFolders
+}
 
 class PickDirectoryDialog(
     val activity: BaseSimpleActivity,
@@ -234,7 +256,7 @@ class PickDirectoryDialog(
         ) {
             val clickedDir = it as Directory
             val path = clickedDir.path
-            if (clickedDir.subfoldersCount == 1 || !isGroupDirectSubfolders) {
+            if (shouldSelectDirectoryOnClick(clickedDir, allDirectories, currentPathPrefix, isGroupDirectSubfolders)) {
                 if (isPickingCopyMoveDestination && path.trimEnd('/') == sourcePath) {
                     activity.toast(org.fossify.commons.R.string.source_and_destination_same)
                     return@DirectoryAdapter
