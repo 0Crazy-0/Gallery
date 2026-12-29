@@ -13,6 +13,7 @@ import org.junit.Test
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.io.File
+import java.io.IOException
 import java.nio.channels.SeekableByteChannel
 import java.util.UUID
 
@@ -314,6 +315,194 @@ class VaultAlbumAndTransferTest {
         assertEquals("Trips(2)", movedRoot.name)
     }
 
+    @Test
+    fun retrieveSelectedEmptyAlbumCreatesDirectoryAndPreservesUnselectedParent() {
+        val dir = trackedDir()
+        val storageRoot = trackedDir()
+        val destination = File(storageRoot, "Restored").apply { mkdirs() }
+        val index = FakeVaultIndex()
+        val session = newUnlockedSession()
+        val engine = newEngine(dir, session, index, storageRoot = storageRoot)
+
+        val parent = (engine.createAlbum(null, "Parent") as VaultAlbumCreateResult.Created).album
+        val child = (engine.createAlbum(parent.id, "Child") as VaultAlbumCreateResult.Created).album
+
+        val report = engine.retrieve(
+            selection = VaultSelection(albumIds = setOf(child.id)),
+            destination = destination,
+            resolver = { VaultConflictResolution.SKIP }
+        )!!
+
+        assertEquals(1, report.moved)
+        assertTrue(report.failures.isEmpty())
+        assertTrue(File(destination, "Child").isDirectory)
+        assertEquals(listOf(parent.id), engine.contents()!!.albums.map { it.id })
+        assertTrue(engine.contents()!!.albums.single().keepWhenEmpty)
+    }
+
+    @Test
+    fun retrieveSelectedNestedEmptyAlbumCreatesTreeAndRemovesAllWhenRestored() {
+        val dir = trackedDir()
+        val storageRoot = trackedDir()
+        val destination = File(storageRoot, "Restored").apply { mkdirs() }
+        val index = FakeVaultIndex()
+        val session = newUnlockedSession()
+        val engine = newEngine(dir, session, index, storageRoot = storageRoot)
+
+        val parent = (engine.createAlbum(null, "Parent") as VaultAlbumCreateResult.Created).album
+        val child = (engine.createAlbum(parent.id, "Child") as VaultAlbumCreateResult.Created).album
+
+        val report = engine.retrieve(
+            selection = VaultSelection(albumIds = setOf(parent.id)),
+            destination = destination,
+            resolver = { VaultConflictResolution.SKIP }
+        )!!
+
+        assertEquals(1, report.moved)
+        assertTrue(report.failures.isEmpty())
+        assertTrue(File(destination, "Parent/Child").isDirectory)
+        assertTrue(engine.contents()!!.albums.isEmpty())
+    }
+
+    @Test
+    fun retrieveSelectedEmptyAlbumPreservesAlbumOnFailureSyncFailureCancelOrRefusal() {
+        val dir = trackedDir()
+        val storageRoot = trackedDir()
+        val destination = File(storageRoot, "Restored").apply { mkdirs() }
+        val outside = trackedDir()
+        val index = FakeVaultIndex()
+        val session = newUnlockedSession()
+        var failSync = false
+        val engine = newEngine(
+            dir = dir,
+            session = session,
+            index = index,
+            storageRoot = storageRoot,
+            directorySync = { if (failSync) throw IOException("sync failed") }
+        )
+
+        val parent = (engine.createAlbum(null, "Parent") as VaultAlbumCreateResult.Created).album
+        val blocked = (engine.createAlbum(parent.id, "Blocked") as VaultAlbumCreateResult.Created).album
+        val ok = (engine.createAlbum(parent.id, "Ok") as VaultAlbumCreateResult.Created).album
+        val single = (engine.createAlbum(null, "Single") as VaultAlbumCreateResult.Created).album
+        val refused = (engine.createAlbum(null, "Refused") as VaultAlbumCreateResult.Created).album
+
+        // Refused destination outside storageRoot preserves album.
+        val refusalReport = engine.retrieve(
+            selection = VaultSelection(albumIds = setOf(refused.id)),
+            destination = outside,
+            resolver = { VaultConflictResolution.SKIP }
+        )!!
+        assertEquals(1, refusalReport.failures.size)
+        assertEquals(VaultOutcome.UNSUPPORTED_LOCATION, refusalReport.failures.single().outcome)
+        assertTrue(engine.contents()!!.albums.any { it.id == refused.id && it.keepWhenEmpty })
+
+        // Cancelled retrieval creates no directory and preserves album.
+        val cancelledReport = engine.retrieve(
+            selection = VaultSelection(albumIds = setOf(single.id)),
+            destination = destination,
+            resolver = { VaultConflictResolution.SKIP },
+            listener = object : VaultTransferListener {
+                override fun isCancelled(): Boolean = true
+            }
+        )!!
+        assertTrue(cancelledReport.results.isEmpty())
+        assertFalse(File(destination, "Single").exists())
+        assertTrue(engine.contents()!!.albums.any { it.id == single.id && it.keepWhenEmpty })
+
+        // Sync failure after mkdirs reports RESTORED_NOT_SYNCED and preserves album.
+        failSync = true
+        val unsyncedReport = engine.retrieve(
+            selection = VaultSelection(albumIds = setOf(single.id)),
+            destination = destination,
+            resolver = { VaultConflictResolution.SKIP }
+        )!!
+        assertEquals(1, unsyncedReport.notSynced)
+        assertTrue(File(destination, "Single").isDirectory)
+        assertTrue(engine.contents()!!.albums.any { it.id == single.id && it.keepWhenEmpty })
+
+        // Retrying while sync still fails must re-sync and keep preserving the album.
+        val unsyncedRetryReport = engine.retrieve(
+            selection = VaultSelection(albumIds = setOf(single.id)),
+            destination = destination,
+            resolver = { VaultConflictResolution.SKIP }
+        )!!
+        assertEquals(1, unsyncedRetryReport.notSynced)
+        assertEquals(0, unsyncedRetryReport.moved)
+        assertTrue(engine.contents()!!.albums.any { it.id == single.id && it.keepWhenEmpty })
+
+        // Retrying once sync succeeds completes restoration and removes the album.
+        failSync = false
+        val syncedRetryReport = engine.retrieve(
+            selection = VaultSelection(albumIds = setOf(single.id)),
+            destination = destination,
+            resolver = { VaultConflictResolution.SKIP }
+        )!!
+        assertEquals(1, syncedRetryReport.moved)
+        assertEquals(0, syncedRetryReport.notSynced)
+        assertFalse(engine.contents()!!.albums.any { it.id == single.id })
+
+        // Partial failure under Parent: Blocked fails due to existing file, Ok succeeds, Parent stays kept.
+        File(destination, "Parent/Blocked").apply {
+            parentFile!!.mkdirs()
+            writeText("not-a-directory")
+        }
+        val partialReport = engine.retrieve(
+            selection = VaultSelection(albumIds = setOf(parent.id)),
+            destination = destination,
+            resolver = { VaultConflictResolution.SKIP }
+        )!!
+        assertEquals(1, partialReport.moved)
+        assertEquals(1, partialReport.failures.size)
+        assertEquals(VaultOutcome.COPY_FAILED, partialReport.failures.single().outcome)
+        assertTrue(File(destination, "Parent/Ok").isDirectory)
+        val remaining = engine.contents()!!.albums.associateBy { it.id }
+        assertNull(remaining[ok.id])
+        assertTrue(remaining.getValue(blocked.id).keepWhenEmpty)
+        assertTrue(remaining.getValue(parent.id).keepWhenEmpty)
+    }
+
+    @Test
+    fun retrieveParentWithOwnMediaPreservesKeepWhenEmptyIfChildFails() {
+        val dir = trackedDir()
+        val storageRoot = trackedDir()
+        val destination = File(storageRoot, "Restored").apply { mkdirs() }
+        val index = FakeVaultIndex()
+        val session = newUnlockedSession()
+        val engine = newEngine(dir, session, index, storageRoot = storageRoot)
+
+        val parent = (engine.createAlbum(null, "Parent") as VaultAlbumCreateResult.Created).album
+        val child = (engine.createAlbum(parent.id, "BlockedChild") as VaultAlbumCreateResult.Created).album
+        seedItem(dir, session, index, parent.id, "own.jpg", "parent-photo".toByteArray())
+
+        // Block child directory creation with a regular file so parent's photo succeeds while child fails.
+        File(destination, "Parent/BlockedChild").apply {
+            parentFile!!.mkdirs()
+            writeText("blocker")
+        }
+
+        val report = engine.retrieve(
+            selection = VaultSelection(albumIds = setOf(parent.id)),
+            destination = destination,
+            resolver = { VaultConflictResolution.SKIP }
+        )!!
+
+        assertEquals(1, report.moved)
+        assertEquals(1, report.failures.size)
+        assertEquals(VaultOutcome.COPY_FAILED, report.failures.single().outcome)
+        assertTrue(File(destination, "Parent/own.jpg").isFile)
+
+        val afterRetrieve = engine.contents()!!.albums.associateBy { it.id }
+        assertTrue(afterRetrieve.getValue(parent.id).keepWhenEmpty)
+        assertTrue(afterRetrieve.getValue(child.id).keepWhenEmpty)
+
+        // Removing the failed child later must not prune the still-kept parent.
+        assertTrue(engine.delete(VaultSelection(albumIds = setOf(child.id))))
+        val afterChildDeleted = engine.contents()!!.albums.single()
+        assertEquals(parent.id, afterChildDeleted.id)
+        assertTrue(afterChildDeleted.keepWhenEmpty)
+    }
+
     private fun seedItem(
         dir: File,
         session: VaultSession,
@@ -356,16 +545,18 @@ class VaultAlbumAndTransferTest {
         dir: File,
         session: VaultSession,
         index: VaultIndex,
+        storageRoot: File = dir,
+        directorySync: (File) -> Unit = {},
         checkpoint: (VaultStep) -> Unit = {}
     ): VaultEngine {
         return VaultEngine(
             directory = dir,
             session = session,
             index = index,
-            platform = FakeVaultPlatform(dir),
+            platform = FakeVaultPlatform(storageRoot),
             checkpoint = checkpoint,
             usableSpace = { 10L * 1024L * 1024L * 1024L },
-            directorySync = {}
+            directorySync = directorySync
         )
     }
 
