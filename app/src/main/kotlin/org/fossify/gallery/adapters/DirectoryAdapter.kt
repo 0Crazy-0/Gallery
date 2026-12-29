@@ -898,7 +898,8 @@ class DirectoryAdapter(
             activity.toast(org.fossify.commons.R.string.moving_recycle_bin_items_disabled, Toast.LENGTH_LONG)
         }
 
-        if (fileDirItems.isEmpty()) {
+        val transferableFolders = selectedFolders.filter { isCopyOperation || !it.startsWith(recycleBinPath) }
+        if (fileDirItems.isEmpty() && transferableFolders.isEmpty()) {
             return
         }
 
@@ -908,8 +909,8 @@ class DirectoryAdapter(
             isCopyOperation,
             originatingSpaceId = activeSpaceId,
             originatingSpaceMediaPaths = selectedMedia.map { it.path },
-            originatingSpaceFolders = selectedFolders,
-            includesAlbums = selectedFolders.isNotEmpty(),
+            originatingSpaceFolders = transferableFolders,
+            includesAlbums = transferableFolders.isNotEmpty(),
             onSpaceDestination = {
                 listener?.refreshItems()
                 finishActMode()

@@ -123,6 +123,8 @@ open class SimpleActivity : BaseSimpleActivity() {
                         )
                         onCopyMoveCompleted(fileDirItems, destinationPath, isCopyOperation, movedPaths)
                     }
+                } else if (!originatingSpaceFolders.isNullOrEmpty()) {
+                    toast(org.fossify.commons.R.string.unknown_error_occurred)
                 }
             }
         }

@@ -398,12 +398,13 @@ fun BaseSimpleActivity.tryCopyMoveFilesTo(
     onSpaceDestination: ((spaceId: String) -> Unit)? = null,
     callback: (destinationPath: String, movedPaths: Map<String, String>?) -> Unit
 ) {
-    if (fileDirItems.isEmpty()) {
+    val canPickSpaceRootOnly = this is SimpleActivity && originatingSpaceFolders.isNotEmpty()
+    if (fileDirItems.isEmpty() && !canPickSpaceRootOnly) {
         toast(org.fossify.commons.R.string.unknown_error_occurred)
         return
     }
 
-    val source = fileDirItems[0].getParentPath()
+    val source = fileDirItems.firstOrNull()?.getParentPath().orEmpty()
     val handleDestination: (String) -> Unit = { destination ->
         performCopyMoveTo(fileDirItems, destination, isCopyOperation, includesAlbums) { destinationPath, movedPaths ->
             removeMovedFilesFromSpace(
