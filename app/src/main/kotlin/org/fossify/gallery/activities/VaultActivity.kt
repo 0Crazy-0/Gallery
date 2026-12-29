@@ -1181,7 +1181,7 @@ class VaultActivity : SimpleActivity() {
                     types = shownItems.fold(0) { acc, item -> acc or item.type },
                     // vault paths are random ids, so the name stands in for the path
                     sortValue = getDirectorySortingValue(albumMedia, album.name, album.name, size, albumMedia.size),
-                    subfoldersCount = subtree.distinctBy { it.albumId }.size,
+                    subfoldersCount = albumsListedIn(album.id, visibleIds).size,
                     subfoldersMediaCount = subtree.size
                 )
             )

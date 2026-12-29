@@ -1404,7 +1404,7 @@ class DirectoryAdapter(
             }
 
             if (groupDirectSubfolders) {
-                if (directory.subfoldersCount > 1) {
+                if (directory.subfoldersCount > 0) {
                     nameCount += " [${directory.subfoldersCount}]"
                 }
             }
