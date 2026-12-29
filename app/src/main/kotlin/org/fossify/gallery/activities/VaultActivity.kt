@@ -1804,7 +1804,7 @@ class VaultActivity : SimpleActivity() {
         val wasIncludeSubfolders = albumId != null && isIncludeSubfoldersEnabled(albumId)
         val dialogPath = when {
             showAllMedia -> SHOW_ALL
-            albumId == null -> ""
+            albumId == null -> VAULT_ROOT_PREF_KEY
             else -> "$VAULT_PATH_PREFIX$albumId"
         }
         val hasSubfolders = albumId != null && hasVisibleSubalbums(albumId)
