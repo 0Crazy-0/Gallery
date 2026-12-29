@@ -290,18 +290,27 @@ class VaultUpgradeCompatibilityTest {
 
     @Test
     fun unsupportedFutureKeyFileVersionsAreRejectedSafely() {
+        val validBytes = hexToBytes(FROZEN_V1_KEY_FILE_HEX)
+        val baselineDir = trackedDir()
+        File(baselineDir, "keys").writeBytes(validBytes)
+        val baselineKeys = VaultKeyStore(baselineDir, directorySync = { true }).load()
+        assertNotNull(baselineKeys)
+
         for (version in listOf(0, 2, 99)) {
             val dir = trackedDir()
             val keyFile = File(dir, "keys")
-            DataOutputStream(keyFile.outputStream()).use { out ->
-                out.writeInt(version)
-            }
+            val versionedBytes = validBytes.copyOf()
+            versionedBytes[0] = (version ushr 24).toByte()
+            versionedBytes[1] = (version ushr 16).toByte()
+            versionedBytes[2] = (version ushr 8).toByte()
+            versionedBytes[3] = version.toByte()
+            keyFile.writeBytes(versionedBytes)
             val store = VaultKeyStore(dir, directorySync = { true })
             assertTrue(store.exists())
             assertNull(store.loadOrNull())
             assertNull(store.loadSnapshotOrNull())
             assertTrue(runCatching { store.load() }.exceptionOrNull() is IOException)
-            assertFalse(store.isVisible("anything"))
+            assertFalse(store.isVisible(baselineKeys!!.id))
         }
     }
 
