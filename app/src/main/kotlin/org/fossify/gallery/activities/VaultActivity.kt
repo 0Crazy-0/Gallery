@@ -1100,9 +1100,28 @@ class VaultActivity : SimpleActivity() {
                     finish()
                     return@runOnUiThread
                 }
+                val wasShowingAlbums = isShowingAlbums()
+                val prevAlbumId = currentAlbumId
+                val prevHasAdapter = binding.vaultGrid.adapter != null
                 contents = loaded
-                renderContents()
-                onLoaded()
+                val albumStillVisible = prevAlbumId != null && prevAlbumId in visibleAlbumIds()
+                val shouldAnimate = showingVaultContent &&
+                    prevHasAdapter &&
+                    albumStillVisible &&
+                    !isInPickMode() &&
+                    wasShowingAlbums != isShowingAlbums()
+                if (shouldAnimate) {
+                    // match outside the vault: media -> subfolders closes back to the folder view,
+                    // while subfolders -> media opens the regular media view on top
+                    val isClosing = !wasShowingAlbums
+                    screenTransition.play(isClosing, getProperBackgroundColor()) {
+                        renderContents(isNewList = !isClosing)
+                        onLoaded()
+                    }
+                } else {
+                    renderContents()
+                    onLoaded()
+                }
                 fillVideoDurations()
             }
         }
