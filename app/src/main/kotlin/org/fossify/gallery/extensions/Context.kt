@@ -512,7 +512,7 @@ fun updateSubfolderCounts(
             if (isDirectChild) {
                 subfoldersCount++
                 subfoldersMediaCount += child.mediaCnt
-            } else if (children.any { it.path.equals(parentPath, true) }) {
+            } else if (children.any { it.path.equals(parentPath, true) && it.containsMediaFilesDirectly }) {
                 subfoldersMediaCount += child.mediaCnt
             }
         }

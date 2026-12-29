@@ -123,4 +123,37 @@ class SubfolderCountsTest {
         assertEquals(0, nestedParent.subfoldersCount)
         assertEquals(4, nestedParent.subfoldersMediaCount)
     }
+
+    @Test
+    fun virtualIntermediateDoesNotDoubleCountDescendantMedia() {
+        val parent = dir("/s/P", mediaCnt = 0)
+        val virtualChild = dir("/s/P/V", mediaCnt = 8, containsMediaFilesDirectly = false)
+        val grandChild1 = dir("/s/P/V/A", mediaCnt = 5)
+        val grandChild2 = dir("/s/P/V/B", mediaCnt = 3)
+
+        updateSubfolderCounts(
+            children = arrayListOf(parent, virtualChild, grandChild1, grandChild2),
+            parentDirs = arrayListOf(parent)
+        )
+
+        assertEquals(1, parent.subfoldersCount)
+        assertEquals(8, parent.subfoldersMediaCount)
+    }
+
+    @Test
+    fun realIntermediateUnderVirtualChildStillCountsItsDescendant() {
+        val parent = dir("/s/P", mediaCnt = 0)
+        val virtualChild = dir("/s/P/V", mediaCnt = 8, containsMediaFilesDirectly = false)
+        val realChild = dir("/s/P/V/A", mediaCnt = 5, containsMediaFilesDirectly = true)
+        val otherChild = dir("/s/P/V/B", mediaCnt = 3, containsMediaFilesDirectly = true)
+        val deepUnderReal = dir("/s/P/V/A/Deep", mediaCnt = 4, containsMediaFilesDirectly = true)
+
+        updateSubfolderCounts(
+            children = arrayListOf(parent, virtualChild, realChild, otherChild, deepUnderReal),
+            parentDirs = arrayListOf(parent)
+        )
+
+        assertEquals(1, parent.subfoldersCount)
+        assertEquals(12, parent.subfoldersMediaCount)
+    }
 }
