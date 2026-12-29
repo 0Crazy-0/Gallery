@@ -291,7 +291,7 @@ fun Context.getDirsToShow(
             }
 
             currentFolder?.apply {
-                subfoldersCount = 1
+                subfoldersCount = 0
                 resolvedParentDirs.add(this)
             }
         }
@@ -487,33 +487,33 @@ fun updateSubfolderCounts(
     for (child in children) {
         var longestSharedPath = ""
         for (parentDir in parentDirs) {
-            if (parentDir.path == child.path) {
-                longestSharedPath = child.path
-                continue
+            if (parentDir.path.equals(child.path, true)) {
+                longestSharedPath = parentDir.path
+                break
             }
 
+            val parentPrefix = "${parentDir.path.trimEnd('/')}/"
             if (
-                child.path.startsWith(parentDir.path, true)
+                child.path.startsWith(parentPrefix, true)
                 && parentDir.path.length > longestSharedPath.length
             ) {
                 longestSharedPath = parentDir.path
             }
         }
 
-        // make sure we count only the proper direct subfolders, grouped the same way as on the main screen
+        // count only the direct child folders that will actually be shown inside this parent, never the parent itself
         parentDirs.firstOrNull { it.path == longestSharedPath }?.apply {
-            if (
-                path.equals(child.path, true)
-                || path.equals(File(child.path).parent, true)
-                || children.any { it.path.equals(File(child.path).parent, true) }
-            ) {
-                if (child.containsMediaFilesDirectly) {
-                    subfoldersCount++
-                }
+            if (path.equals(child.path, true)) {
+                return@apply
+            }
 
-                if (path != child.path) {
-                    subfoldersMediaCount += child.mediaCnt
-                }
+            val parentPath = File(child.path).parent
+            val isDirectChild = path.trimEnd('/').equals(parentPath?.trimEnd('/'), true)
+            if (isDirectChild) {
+                subfoldersCount++
+                subfoldersMediaCount += child.mediaCnt
+            } else if (children.any { it.path.equals(parentPath, true) }) {
+                subfoldersMediaCount += child.mediaCnt
             }
         }
     }

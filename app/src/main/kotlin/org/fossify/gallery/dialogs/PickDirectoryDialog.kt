@@ -234,7 +234,7 @@ class PickDirectoryDialog(
         ) {
             val clickedDir = it as Directory
             val path = clickedDir.path
-            if (clickedDir.subfoldersCount == 1 || !isGroupDirectSubfolders) {
+            if (clickedDir.subfoldersCount == 0 || !isGroupDirectSubfolders) {
                 if (isPickingCopyMoveDestination && path.trimEnd('/') == sourcePath) {
                     activity.toast(org.fossify.commons.R.string.source_and_destination_same)
                     return@DirectoryAdapter

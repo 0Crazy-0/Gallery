@@ -2123,33 +2123,43 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     }
 
     private fun createNewFolder() {
-        FilePickerDialog(this, internalStoragePath, false, config.shouldShowHidden, false, true) { parentPath ->
-            CreateNewFolderDialog(this, parentPath) { newFolderPath ->
-                config.tempFolderPath = newFolderPath
-                config.addAppCreatedFolder(newFolderPath)
-
-                // a folder created outside of the active space would stay hidden, so add it to the space.
-                // folders created inside an already included folder are part of the space, nothing to add
-                val activeSpace = config.getActiveSpace()
-                if (activeSpace != null && config.addFolderToSpace(activeSpace.id, newFolderPath)) {
-                    onFoldersAddedToSpace(activeSpace.id, listOf(newFolderPath))
-                } else {
-                    val fetchIdentity = captureDirectoryFetchIdentity()
-                    val respectActiveSpace = true
-                    val baseDirs = synchronized(mDirsFetchLock) {
-                        if (mDirs.isNotEmpty()) {
-                            ArrayList(mDirs)
-                        } else {
-                            getCurrentlyDisplayedDirs()
-                        }
-                    }
-                    ensureBackgroundThread {
-                        gotDirectories(
-                            addTempFolderIfNeeded(baseDirs, respectActiveSpace = respectActiveSpace),
-                            fetchIdentity
-                        )
-                    }
+        if (mCurrentPathPrefix.isNotEmpty()) {
+            CreateNewFolderDialog(this, mCurrentPathPrefix) { newFolderPath ->
+                onNewFolderCreated(newFolderPath)
+            }
+        } else {
+            FilePickerDialog(this, internalStoragePath, false, config.shouldShowHidden, false, true) { parentPath ->
+                CreateNewFolderDialog(this, parentPath) { newFolderPath ->
+                    onNewFolderCreated(newFolderPath)
                 }
+            }
+        }
+    }
+
+    private fun onNewFolderCreated(newFolderPath: String) {
+        config.tempFolderPath = newFolderPath
+        config.addAppCreatedFolder(newFolderPath)
+
+        // a folder created outside of the active space would stay hidden, so add it to the space.
+        // folders created inside an already included folder are part of the space, nothing to add
+        val activeSpace = config.getActiveSpace()
+        if (activeSpace != null && config.addFolderToSpace(activeSpace.id, newFolderPath)) {
+            onFoldersAddedToSpace(activeSpace.id, listOf(newFolderPath))
+        } else {
+            val fetchIdentity = captureDirectoryFetchIdentity()
+            val respectActiveSpace = true
+            val baseDirs = synchronized(mDirsFetchLock) {
+                if (mDirs.isNotEmpty()) {
+                    ArrayList(mDirs)
+                } else {
+                    getCurrentlyDisplayedDirs()
+                }
+            }
+            ensureBackgroundThread {
+                gotDirectories(
+                    addTempFolderIfNeeded(baseDirs, respectActiveSpace = respectActiveSpace),
+                    fetchIdentity
+                )
             }
         }
     }
@@ -3308,7 +3318,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 if (mIsPickDestinationIntent) {
                     val clickedDir = it as? Directory ?: return@DirectoryAdapter
                     val path = clickedDir.path
-                    if (clickedDir.subfoldersCount == 1 || !isGroupDirectSubfolders) {
+                    if (clickedDir.subfoldersCount == 0 || !isGroupDirectSubfolders) {
                         confirmDestination(path)
                     } else {
                         mCurrentPathPrefix = path
@@ -3331,7 +3341,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 }
                 val clickedDir = it as Directory
                 val path = clickedDir.path
-                if ((!mIsInPickMode && config.getFolderIncludeSubfolders(path)) || clickedDir.subfoldersCount == 1 || !config.getSpaceGroupDirectSubfolders(config.getActiveSpace())) {
+                if ((!mIsInPickMode && config.getFolderIncludeSubfolders(path)) || clickedDir.subfoldersCount == 0 || !config.getSpaceGroupDirectSubfolders(config.getActiveSpace())) {
                     itemClicked(path)
                 } else {
                     mCurrentPathPrefix = path
