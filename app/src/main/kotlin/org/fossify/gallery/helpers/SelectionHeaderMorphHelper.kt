@@ -3,6 +3,7 @@ package org.fossify.gallery.helpers
 import android.animation.ValueAnimator
 import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.RippleDrawable
 import android.view.ActionMode
 import android.view.ContextThemeWrapper
@@ -209,7 +210,7 @@ class SelectionHeaderMorphHelper(
         applyCircularRipple(closeButton, rippleColor)
         applyCircularRipple(propertiesButton, rippleColor)
         applyCircularRipple(secondaryButton, rippleColor)
-        applyCircularRipple(overflowButton, rippleColor)
+        applyCircularRipple(overflowButton, rippleColor, insetPx = (4f * density).roundToInt())
         applyPillRipple(countText, rippleColor)
     }
 
@@ -230,15 +231,16 @@ class SelectionHeaderMorphHelper(
         }
     }
 
-    private fun applyCircularRipple(view: View, color: ColorStateList) {
+    private fun applyCircularRipple(view: View, color: ColorStateList, insetPx: Int = 0) {
         val existing = view.background
         if (existing is RippleDrawable) {
             existing.setColor(color)
         } else {
-            val mask = GradientDrawable().apply {
+            val oval = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(0xFFFFFFFF.toInt())
             }
+            val mask = if (insetPx > 0) InsetDrawable(oval, insetPx) else oval
             view.background = RippleDrawable(color, null, mask)
         }
     }
