@@ -804,8 +804,8 @@ class SelectionHeaderMorphHelper(
         val displayMetrics = activity.resources.displayMetrics
         val decorView = activity.window.decorView
         val windowWidth = decorView.width.takeIf { it > 0 } ?: displayMetrics.widthPixels
-        val minCardWidth = (216f * density).roundToInt()
-        val maxCardWidth = min((280f * density).roundToInt(), windowWidth - screenMargin * 2)
+        val maxCardWidth = min((280f * density).roundToInt(), (windowWidth - screenMargin * 2).coerceAtLeast(0))
+        val minCardWidth = min((216f * density).roundToInt(), maxCardWidth)
 
         val visibleFrame = Rect()
         decorView.getWindowVisibleDisplayFrame(visibleFrame)
