@@ -529,4 +529,8 @@
     <string name="selection_action_move">Move</string>
     <string name="selection_action_add_to_space">Add</string>
     <string name="selection_action_remove_from_space">Remove</string>
+    <plurals name="selection_items_count">
+        <item quantity="one">%d selected</item>
+        <item quantity="other">%d selected</item>
+    </plurals>
 </resources>

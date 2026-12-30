@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.MediaStore.Images
 import android.provider.MediaStore.Video
+import android.view.ActionMode
 import android.view.WindowManager
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
@@ -33,6 +34,7 @@ import org.fossify.gallery.helpers.IS_COPY_OPERATION
 import org.fossify.gallery.helpers.IS_PICK_DESTINATION_INTENT
 import org.fossify.gallery.helpers.PICKED_DESTINATION_PATH
 import org.fossify.gallery.helpers.PICKED_DESTINATION_SPACE_ID
+import org.fossify.gallery.helpers.SelectionHeaderMorphHelper
 import org.fossify.gallery.helpers.getPermissionsToRequest
 
 open class SimpleActivity : BaseSimpleActivity() {
@@ -64,6 +66,34 @@ open class SimpleActivity : BaseSimpleActivity() {
 
     // set while the callback of a transfer that never reported back runs
     var isTransferInterrupted = false
+
+    private var selectionHeaderMorphHelper: SelectionHeaderMorphHelper? = null
+
+    protected fun attachSelectionHeaderMorphHelper(helper: SelectionHeaderMorphHelper) {
+        selectionHeaderMorphHelper = helper
+    }
+
+    override fun startActionMode(callback: ActionMode.Callback?): ActionMode? {
+        val helper = selectionHeaderMorphHelper
+        if (helper != null && callback != null) {
+            return helper.startActionMode(callback)
+        }
+        return super.startActionMode(callback)
+    }
+
+    override fun startActionMode(callback: ActionMode.Callback?, type: Int): ActionMode? {
+        val helper = selectionHeaderMorphHelper
+        if (helper != null && callback != null && type == ActionMode.TYPE_PRIMARY) {
+            return helper.startActionMode(callback)
+        }
+        return super.startActionMode(callback, type)
+    }
+
+    override fun onDestroy() {
+        selectionHeaderMorphHelper?.hideImmediately()
+        selectionHeaderMorphHelper = null
+        super.onDestroy()
+    }
 
     private var dialog: AlertDialog? = null
     private var pendingCopyMoveDestinationCallback: ((String) -> Unit)? = null

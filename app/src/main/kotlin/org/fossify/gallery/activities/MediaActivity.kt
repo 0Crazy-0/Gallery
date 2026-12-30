@@ -145,6 +145,7 @@ import org.fossify.gallery.helpers.SPACE_PARENT_SUBFOLDERS
 import org.fossify.gallery.helpers.SPACE_SCROLL_OFFSET
 import org.fossify.gallery.helpers.SPACE_SCROLL_POSITION
 import org.fossify.gallery.helpers.SelectionActionBarHelper
+import org.fossify.gallery.helpers.SelectionHeaderMorphHelper
 import org.fossify.gallery.helpers.SpacesDrawerHelper
 import org.fossify.gallery.helpers.VIDEO_PLAYER_APP
 import org.fossify.gallery.helpers.VIDEO_PLAYER_SYSTEM
@@ -192,6 +193,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     private var mIsInitialMediaFetchComplete = false
     private var mSpacesDrawerHelper: SpacesDrawerHelper? = null
     private var mSelectionActionBarHelper: SelectionActionBarHelper? = null
+    private var mSelectionHeaderMorphHelper: SelectionHeaderMorphHelper? = null
     private val mPickedSourcePaths = LinkedHashSet<String>()
 
     private var mStoredAnimateGifs = true
@@ -300,6 +302,9 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         }
 
         setupOptionsMenu()
+        mSelectionHeaderMorphHelper = SelectionHeaderMorphHelper(this, binding.mediaMenu).also {
+            attachSelectionHeaderMorphHelper(it)
+        }
         refreshMenuItems()
         setupSpacesDrawer()
         if (intent.getBooleanExtra(ANIMATE_DRAWER_CLOSE_ON_ENTER, false)) {
@@ -587,6 +592,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
 
     private fun updateMenuColors() {
         binding.mediaMenu.updateColors()
+        mSelectionHeaderMorphHelper?.updateColors()
         mSpacesDrawerHelper?.updateColors()
         mSelectionActionBarHelper?.updateColors()
         updatePickSourceColors()

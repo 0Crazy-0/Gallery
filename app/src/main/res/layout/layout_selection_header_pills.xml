@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="utf-8"?>
+<merge xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <FrameLayout
+        android:id="@+id/selection_close_tab"
+        android:layout_width="56dp"
+        android:layout_height="40dp"
+        android:layout_gravity="start|center_vertical"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone"
+        tools:visibility="visible">
+
+        <ImageButton
+            android:id="@+id/selection_header_close"
+            android:layout_width="40dp"
+            android:layout_height="match_parent"
+            android:layout_gravity="end|center_vertical"
+            android:layout_marginEnd="4dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/close"
+            android:padding="9dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_close_outline_vector" />
+    </FrameLayout>
+
+    <FrameLayout
+        android:id="@+id/selection_counter_slot"
+        android:layout_width="match_parent"
+        android:layout_height="40dp"
+        android:layout_gravity="start|center_vertical"
+        android:visibility="gone"
+        tools:visibility="visible">
+
+        <org.fossify.commons.views.MyTextView
+            android:id="@+id/selection_header_count"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:layout_gravity="center"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
+            android:gravity="center"
+            android:maxLines="1"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:textSize="15sp"
+            tools:text="3 selected" />
+    </FrameLayout>
+
+    <LinearLayout
+        android:id="@+id/selection_actions_pill"
+        android:layout_width="wrap_content"
+        android:layout_height="40dp"
+        android:layout_gravity="end|center_vertical"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="4dp"
+        android:paddingEnd="4dp"
+        android:visibility="gone"
+        tools:visibility="visible">
+
+        <ImageButton
+            android:id="@+id/selection_header_properties"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/properties"
+            android:padding="9dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_properties_outline_vector" />
+
+        <ImageButton
+            android:id="@+id/selection_header_secondary"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/pin_to_the_top"
+            android:padding="9dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_pin_outline_vector" />
+
+        <ImageButton
+            android:id="@+id/selection_header_overflow"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/more_options"
+            android:padding="9dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_more_vert_outline_vector" />
+    </LinearLayout>
+</merge>
