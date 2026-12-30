@@ -14,6 +14,7 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.drawable.Animatable
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.PictureDrawable
 import android.media.MediaMetadataRetriever
 import android.net.Uri
@@ -36,6 +37,8 @@ import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import androidx.annotation.OptIn
+import androidx.core.graphics.drawable.toBitmap
+import androidx.core.graphics.drawable.toDrawable
 import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -423,6 +426,7 @@ class MediaLongPressPreviewHelper(
         safeCenterY = padTop + safeH / 2f
 
         val initialDrawable = thumbnailView.drawable
+        val previewPlaceholder = createPreviewPlaceholder(initialDrawable)
         val fallbackAspect = computeAspectRatio(initialDrawable, thumbW.toFloat() / thumbH.toFloat())
         val aspectCacheKey = buildAspectCacheKey(medium, resolvedPath, isVaultMode, vaultRef)
         val cachedAspect = preResolvedAspect ?: aspectCacheKey?.let { aspectRatioCache.get(it) }
@@ -484,7 +488,7 @@ class MediaLongPressPreviewHelper(
 
         val imageView = ImageView(activity).apply {
             scaleType = if (medium.isSVG()) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
-            setImageDrawable(initialDrawable)
+            setImageDrawable(previewPlaceholder)
         }
         card.addView(
             imageView,
@@ -645,7 +649,7 @@ class MediaLongPressPreviewHelper(
                             if (overlayContainer === container && !isDismissing && !activity.isFinishing && !activity.isDestroyed) {
                                 loadHighResImage(
                                     imageView = imageView,
-                                    placeholder = initialDrawable,
+                                    placeholder = previewPlaceholder,
                                     medium = medium,
                                     resolvedPath = resolvedPath,
                                     isVaultMode = isVaultMode,
@@ -680,7 +684,7 @@ class MediaLongPressPreviewHelper(
             } else {
                 loadHighResImage(
                     imageView = imageView,
-                    placeholder = initialDrawable,
+                    placeholder = previewPlaceholder,
                     medium = medium,
                     resolvedPath = resolvedPath,
                     isVaultMode = isVaultMode,
@@ -1442,12 +1446,17 @@ class MediaLongPressPreviewHelper(
             stopVideoPlayback()
         }
         previewTextureView?.animate()?.cancel()
+        val sourceDrawable = sourceThumbnailView?.drawable
         previewImage?.let { image ->
             image.animate().cancel()
-            (image.drawable as? Animatable)?.stop()
+            val drawable = image.drawable
+            if (drawable !== sourceDrawable) {
+                (drawable as? Animatable)?.stop()
+            }
             if (!activity.isDestroyed) {
                 Glide.with(activity).clear(image)
             }
+            image.setImageDrawable(null)
         }
         restoreSource()
         backgroundContentView?.let { content ->
@@ -1497,6 +1506,43 @@ class MediaLongPressPreviewHelper(
             view.removeOnAttachStateChangeListener(listener)
         }
         attachListener = null
+    }
+
+    private fun createPreviewPlaceholder(source: Drawable?): Drawable? {
+        if (source == null) {
+            return null
+        }
+        // Glide wraps animated drawables in a TransitionDrawable (a LayerDrawable, not Animatable)
+        // when cross-fading. Unwrap to the newest layer and snapshot it so the preview ImageView
+        // never steals the thumbnail drawable's callback or calls setVisible(false) on it.
+        var target: Drawable = source
+        while (target is LayerDrawable && target.numberOfLayers > 0) {
+            target = target.getDrawable(target.numberOfLayers - 1) ?: return null
+        }
+        if (target !is Animatable && source !is LayerDrawable) {
+            return source
+        }
+        val rawW = target.intrinsicWidth.takeIf { it > 0 }
+            ?: target.bounds.width().takeIf { it > 0 }
+            ?: source.intrinsicWidth.takeIf { it > 0 }
+            ?: source.bounds.width().takeIf { it > 0 }
+            ?: return null
+        val rawH = target.intrinsicHeight.takeIf { it > 0 }
+            ?: target.bounds.height().takeIf { it > 0 }
+            ?: source.intrinsicHeight.takeIf { it > 0 }
+            ?: source.bounds.height().takeIf { it > 0 }
+            ?: return null
+        val maxW = maxPreviewWidth.roundToInt().coerceAtLeast(1)
+        val maxH = maxPreviewHeight.roundToInt().coerceAtLeast(1)
+        val scale = min(1f, min(maxW.toFloat() / rawW, maxH.toFloat() / rawH))
+        val width = (rawW * scale).roundToInt().coerceAtLeast(1)
+        val height = (rawH * scale).roundToInt().coerceAtLeast(1)
+        val bitmap = try {
+            target.toBitmap(width = width, height = height)
+        } catch (_: Throwable) {
+            return null
+        }
+        return bitmap.toDrawable(activity.resources)
     }
 
     private fun computeAspectRatio(drawable: Drawable?, fallback: Float): Float {
