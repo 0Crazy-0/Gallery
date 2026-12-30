@@ -17,7 +17,6 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
 import android.provider.Settings
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -28,7 +27,6 @@ import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.view.ViewTreeObserver
-import android.view.Window
 import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -116,9 +114,7 @@ class MediaLongPressPreviewHelper(
     private var maxElevationPx = 0f
     private val mainHandler = Handler(Looper.getMainLooper())
     private var pendingPreviewRunnable: Runnable? = null
-    private var activeRecyclerView: MyRecyclerView? = null
-    private var touchCallback: PreviewWindowCallback? = null
-    private var originalWindowCallback: Window.Callback? = null
+    private var pendingSourceView: View? = null
     private var lastTouchRawX = 0f
     private var lastTouchRawY = 0f
     private var previewAnchorRawX = 0f
@@ -159,18 +155,14 @@ class MediaLongPressPreviewHelper(
                 return@setOnLongClickListener false
             }
 
-            val wasPreviewAllowed = isPreviewAllowed()
-
-            // Always run the default long-press behavior immediately so range selection and drag-select work right away.
-            holder.viewLongClicked()
-
-            if (!wasPreviewAllowed) {
+            if (!isPreviewAllowed()) {
+                holder.viewLongClicked()
                 return@setOnLongClickListener true
             }
 
-            val medium = mediumAt(adapterPos) ?: return@setOnLongClickListener true
+            val medium = mediumAt(adapterPos) ?: return@setOnLongClickListener false
             if (itemView.findViewById<ImageView>(R.id.medium_thumbnail) == null) {
-                return@setOnLongClickListener true
+                return@setOnLongClickListener false
             }
 
             var resolvedPath = medium.path
@@ -182,13 +174,16 @@ class MediaLongPressPreviewHelper(
             previewAnchorRawX = lastTouchRawX
             previewAnchorRawY = lastTouchRawY
             previewAdapterPos = adapterPos
-            activeRecyclerView = recyclerView
-            installWindowCallback()
+            pendingSourceView = itemView
+            itemView.parent?.requestDisallowInterceptTouchEvent(true)
+            recyclerView.requestDisallowInterceptTouchEvent(true)
 
             val delayedShow = Runnable {
                 pendingPreviewRunnable = null
+                pendingSourceView = null
                 if (activity.isFinishing || activity.isDestroyed || !isPreviewAllowed()) {
-                    restoreWindowCallback()
+                    itemView.parent?.requestDisallowInterceptTouchEvent(false)
+                    recyclerView.requestDisallowInterceptTouchEvent(false)
                     return@Runnable
                 }
 
@@ -196,11 +191,11 @@ class MediaLongPressPreviewHelper(
                     ?: itemView
                 val thumbnailView = currentItemView.findViewById<ImageView>(R.id.medium_thumbnail)
                 if (!currentItemView.isAttachedToWindow || thumbnailView == null || !thumbnailView.isAttachedToWindow) {
-                    restoreWindowCallback()
+                    itemView.parent?.requestDisallowInterceptTouchEvent(false)
+                    recyclerView.requestDisallowInterceptTouchEvent(false)
                     return@Runnable
                 }
 
-                cancelRecyclerViewDragSelect(recyclerView)
                 currentItemView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                 showPreview(
                     itemView = currentItemView,
@@ -218,12 +213,47 @@ class MediaLongPressPreviewHelper(
             true
         }
 
-        itemView.setOnTouchListener { _, event ->
+        itemView.setOnTouchListener { view, event ->
             when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
-                    if (pendingPreviewRunnable == null && !isShowing) {
+                MotionEvent.ACTION_DOWN -> {
+                    lastTouchRawX = event.rawX
+                    lastTouchRawY = event.rawY
+                }
+
+                MotionEvent.ACTION_MOVE -> {
+                    if (pendingPreviewRunnable != null && pendingSourceView === view) {
+                        val dragDistance = hypot(
+                            event.rawX - previewAnchorRawX,
+                            event.rawY - previewAnchorRawY
+                        )
+                        if (dragDistance >= touchSlopPx) {
+                            val dragPos = holder.bindingAdapterPosition.takeIf { it != RecyclerView.NO_POSITION }
+                                ?: previewAdapterPos
+                            cancelPendingPreview()
+                            view.parent?.requestDisallowInterceptTouchEvent(false)
+                            recyclerView.requestDisallowInterceptTouchEvent(false)
+                            view.isPressed = false
+                            if (dragPos != RecyclerView.NO_POSITION) {
+                                recyclerView.setDragSelectActive(dragPos)
+                            }
+                        }
+                    } else if (!isShowingFor(view)) {
                         lastTouchRawX = event.rawX
                         lastTouchRawY = event.rawY
+                    }
+                }
+
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (pendingPreviewRunnable != null && pendingSourceView === view) {
+                        cancelPendingPreview()
+                        view.parent?.requestDisallowInterceptTouchEvent(false)
+                        recyclerView.requestDisallowInterceptTouchEvent(false)
+                        view.isPressed = false
+                    } else if (isShowingFor(view)) {
+                        dismissPreview()
+                        view.parent?.requestDisallowInterceptTouchEvent(false)
+                        recyclerView.requestDisallowInterceptTouchEvent(false)
+                        view.isPressed = false
                     }
                 }
             }
@@ -246,7 +276,7 @@ class MediaLongPressPreviewHelper(
         }
 
         val host = activity.window?.decorView as? ViewGroup ?: return
-        removeOverlayImmediately(restoreTouch = false)
+        removeOverlayImmediately(cancelPending = false)
 
         val density = activity.resources.displayMetrics.density
         val location = IntArray(2)
@@ -676,7 +706,7 @@ class MediaLongPressPreviewHelper(
 
                 override fun onAnimationEnd(animation: Animator) {
                     if (!cancelled && overlayContainer === container) {
-                        removeOverlayImmediately(restoreTouch = false)
+                        removeOverlayImmediately(cancelPending = false)
                     }
                 }
             })
@@ -957,10 +987,9 @@ class MediaLongPressPreviewHelper(
         }
     }
 
-    private fun removeOverlayImmediately(restoreTouch: Boolean = true) {
-        if (restoreTouch) {
+    private fun removeOverlayImmediately(cancelPending: Boolean = true) {
+        if (cancelPending) {
             cancelPendingPreview()
-            restoreWindowCallback()
         }
         detachPreDrawListener()
         overlayContainer?.let { container ->
@@ -1003,85 +1032,7 @@ class MediaLongPressPreviewHelper(
     private fun cancelPendingPreview() {
         pendingPreviewRunnable?.let { mainHandler.removeCallbacks(it) }
         pendingPreviewRunnable = null
-    }
-
-    private fun cancelRecyclerViewDragSelect(recyclerView: MyRecyclerView) {
-        val now = SystemClock.uptimeMillis()
-        val cancelEvent = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0f, 0f, 0)
-        try {
-            recyclerView.dispatchTouchEvent(cancelEvent)
-        } finally {
-            cancelEvent.recycle()
-        }
-    }
-
-    private fun installWindowCallback() {
-        val window = activity.window ?: return
-        if (touchCallback != null && window.callback === touchCallback) {
-            return
-        }
-        val current = window.callback ?: return
-        val wrapper = PreviewWindowCallback(current)
-        originalWindowCallback = current
-        touchCallback = wrapper
-        window.callback = wrapper
-    }
-
-    private fun restoreWindowCallback() {
-        val window = activity.window
-        val wrapper = touchCallback
-        if (window != null && wrapper != null && window.callback === wrapper) {
-            window.callback = originalWindowCallback
-        }
-        touchCallback = null
-        originalWindowCallback = null
-        activeRecyclerView = null
-    }
-
-    private inner class PreviewWindowCallback(
-        private val delegate: Window.Callback
-    ) : Window.Callback by delegate {
-        override fun dispatchTouchEvent(event: MotionEvent?): Boolean {
-            if (event == null) {
-                return delegate.dispatchTouchEvent(null)
-            }
-
-            when (event.actionMasked) {
-                MotionEvent.ACTION_MOVE -> {
-                    val dragDistance = hypot(
-                        event.rawX - previewAnchorRawX,
-                        event.rawY - previewAnchorRawY
-                    )
-                    if (pendingPreviewRunnable != null) {
-                        if (dragDistance >= touchSlopPx) {
-                            cancelPendingPreview()
-                            restoreWindowCallback()
-                        }
-                    } else if (isShowing) {
-                        if (dragDistance >= touchSlopPx) {
-                            val recyclerView = activeRecyclerView
-                            val dragPos = previewAdapterPos
-                            dismissPreview()
-                            restoreWindowCallback()
-                            if (recyclerView != null && dragPos != RecyclerView.NO_POSITION) {
-                                recyclerView.setDragSelectActive(dragPos)
-                            }
-                        } else {
-                            return true
-                        }
-                    }
-                }
-
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    cancelPendingPreview()
-                    if (isShowing) {
-                        dismissPreview()
-                    }
-                    restoreWindowCallback()
-                }
-            }
-            return delegate.dispatchTouchEvent(event)
-        }
+        pendingSourceView = null
     }
 
     private fun detachPreDrawListener() {
@@ -1156,7 +1107,7 @@ class MediaLongPressPreviewHelper(
         private const val MAX_SCRIM_ALPHA = 0.78f
         private const val BACKGROUND_DIM_SCALE = 0.945f
         private const val SOURCE_DIM_ALPHA = 0.15f
-        private const val PREVIEW_DELAY_MS = 400L
+        private const val PREVIEW_DELAY_MS = 230L
         private const val SHOW_DURATION_MS = 260L
         private const val HIDE_DURATION_MS = 200L
         private const val VIDEO_FADE_IN_MS = 120L
