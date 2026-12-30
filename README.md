@@ -59,7 +59,7 @@ Resume where you left off with optional settings in **Settings**:
 
 - **Photo & Video Editor**: Crop, resize, rotate, flip, draw, and apply filters locally.
 - **Privacy First**: Strip EXIF metadata such as GPS coordinates and camera details; no ads and no unnecessary permissions.
-- **App Security**: Protect the app, hidden items, excluded folders, or file deletion with PIN, pattern, or fingerprint (and store sensitive media in the encrypted Vault above).
+- **App Security**: Protect the app, hidden items, excluded folders, or file deletion with PIN, pattern, or fingerprint.
 - **Recycle Bin**: Recover deleted photos and videos easily.
 - **Customization**: Material design with dynamic and custom themes, configurable UI, and customizable action buttons.
 - **Settings Backup**: Export and import your app settings.
