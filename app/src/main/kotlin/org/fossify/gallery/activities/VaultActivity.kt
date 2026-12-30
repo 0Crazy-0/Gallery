@@ -1211,9 +1211,13 @@ class VaultActivity : SimpleActivity() {
 
     private fun navigate(isClosing: Boolean, changeLocation: () -> Unit) {
         val wasShowingAlbums = isShowingAlbums()
+        val previousAlbumId = currentAlbumId
+        val previousShowAll = showAllMedia
         changeLocation()
-        // outside of the vault, only going between folders and files changes the screen
-        if (!showingVaultContent || isShowingAlbums() == wasShowingAlbums) {
+        val locationChanged = currentAlbumId != previousAlbumId ||
+            showAllMedia != previousShowAll ||
+            isShowingAlbums() != wasShowingAlbums
+        if (!showingVaultContent || !locationChanged) {
             renderContents()
         } else {
             screenTransition.play(isClosing, getProperBackgroundColor()) {
