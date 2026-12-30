@@ -465,7 +465,9 @@ class MediaDragDismissHelper(
 
                     DragMode.PENDING, DragMode.IDLE -> {
                         mode = DragMode.IDLE
-                        activeTarget = null
+                        if (animator == null) {
+                            activeTarget = null
+                        }
                         releaseVelocityTracker()
                         superDispatch(ev)
                     }
@@ -482,7 +484,9 @@ class MediaDragDismissHelper(
 
                     DragMode.PENDING, DragMode.IDLE -> {
                         mode = DragMode.IDLE
-                        activeTarget = null
+                        if (animator == null) {
+                            activeTarget = null
+                        }
                         superDispatch(ev)
                     }
                 }
