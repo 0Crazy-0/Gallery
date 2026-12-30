@@ -1107,7 +1107,7 @@ class MediaLongPressPreviewHelper(
         private const val MAX_SCRIM_ALPHA = 0.78f
         private const val BACKGROUND_DIM_SCALE = 0.945f
         private const val SOURCE_DIM_ALPHA = 0.15f
-        private const val PREVIEW_DELAY_MS = 230L
+        private const val PREVIEW_DELAY_MS = 200L
         private const val SHOW_DURATION_MS = 260L
         private const val HIDE_DURATION_MS = 200L
         private const val VIDEO_FADE_IN_MS = 120L
