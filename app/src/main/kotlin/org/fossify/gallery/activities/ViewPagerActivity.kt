@@ -439,11 +439,6 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
         super.onActivityResult(requestCode, resultCode, resultData)
     }
 
-    override fun onEnterAnimationComplete() {
-        super.onEnterAnimationComplete()
-        dragDismissHelper?.enableWindowTranslucency()
-    }
-
     override fun finish() {
         if (!isFinishingByDrag) {
             dragDismissHelper?.disableWindowTranslucency()

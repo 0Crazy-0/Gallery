@@ -194,11 +194,6 @@ class VaultViewerActivity : BaseViewerActivity() {
         super.onDestroy()
     }
 
-    override fun onEnterAnimationComplete() {
-        super.onEnterAnimationComplete()
-        dragDismissHelper?.enableWindowTranslucency()
-    }
-
     override fun finish() {
         if (!isFinishingByDrag) {
             dragDismissHelper?.disableWindowTranslucency()

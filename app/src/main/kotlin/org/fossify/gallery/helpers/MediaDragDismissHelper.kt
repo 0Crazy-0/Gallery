@@ -172,8 +172,9 @@ fun View.containsRawPoint(rawX: Float, rawY: Float): Boolean {
  * Adds interactive drag-to-dismiss (free X/Y drag with smooth shrinking and translucent backdrop
  * reveal) and silent swipe-up-to-share to media viewers built on `activity_medium.xml`.
  *
- * Window translucency is enabled only after the enter animation completes (API 30+) and reverted
- * before a normal finish so existing open/close activity transitions are preserved.
+ * Window translucency is enabled only while dragging down (API 30+) and reverted when the drag
+ * snaps back or before a normal finish so existing open/close and predictive back transitions
+ * are preserved.
  */
 class MediaDragDismissHelper(
     private val activity: Activity,
@@ -281,9 +282,12 @@ class MediaDragDismissHelper(
             isWindowTranslucent = true
             activity.window.setBackgroundDrawable(Color.TRANSPARENT.toDrawable())
             activity.window.decorView.setBackgroundColor(Color.TRANSPARENT)
-            try {
+            val converted = try {
                 activity.setTranslucent(true)
             } catch (_: Throwable) {
+                false
+            }
+            if (!converted) {
                 isWindowTranslucent = false
                 activity.window.setBackgroundDrawable(backdropColor.toDrawable())
                 activity.window.decorView.setBackgroundColor(backdropColor)
@@ -304,12 +308,13 @@ class MediaDragDismissHelper(
     }
 
     fun cancelAnimations() {
+        val wasDismissing = isDismissing
         animator?.cancel()
         animator = null
         isDismissing = false
         releaseVelocityTracker()
-        if (mode != DragMode.IDLE || isDragDownVisualActive || activeTarget != null) {
-            resetVisualState()
+        if (mode != DragMode.IDLE || isDragDownVisualActive || activeTarget != null || (!wasDismissing && isWindowTranslucent)) {
+            resetVisualState(disableTranslucency = !wasDismissing)
             mode = DragMode.IDLE
             activeTarget = null
         }
@@ -861,7 +866,8 @@ class MediaDragDismissHelper(
 
     private fun resetVisualState(
         target: MediaDragDismissTarget? = activeTarget,
-        wasDragDown: Boolean = isDragDownVisualActive
+        wasDragDown: Boolean = isDragDownVisualActive,
+        disableTranslucency: Boolean = true
     ) {
         restoreSourceThumbnail()
         backdropDrawable.alpha = 255
@@ -884,6 +890,9 @@ class MediaDragDismissHelper(
         }
         target?.onVerticalDragChanged(0f, 0f, 1f, chromeAlpha = 1f, mediaAlpha = 1f)
         target?.onVerticalDragEnded()
+        if (disableTranslucency) {
+            disableWindowTranslucency()
+        }
         lastTx = 0f
         lastTy = 0f
         lastScale = 1f
