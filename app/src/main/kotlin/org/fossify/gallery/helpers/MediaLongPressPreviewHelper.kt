@@ -105,6 +105,7 @@ class MediaLongPressPreviewHelper(
     private var savedBgLayerType: Int? = null
     private var sourceView: View? = null
     private var sourceThumbnailView: View? = null
+    private var sourceFileTypeView: View? = null
     private var activeAnimator: ValueAnimator? = null
     private var attachListener: View.OnAttachStateChangeListener? = null
     private var preDrawListener: ViewTreeObserver.OnPreDrawListener? = null
@@ -492,6 +493,7 @@ class MediaLongPressPreviewHelper(
         backgroundContentView = bgContent
         sourceView = itemView
         sourceThumbnailView = thumbnailView
+        sourceFileTypeView = itemView.findViewById(R.id.file_type)
         isDismissing = false
 
         val listener = object : View.OnAttachStateChangeListener {
@@ -544,6 +546,8 @@ class MediaLongPressPreviewHelper(
                     // Dim the source tile once and cache the background hierarchy in a hardware layer
                     // so scaling it every frame doesn't re-draw the entire RecyclerView.
                     thumbnailView.alpha = SOURCE_DIM_ALPHA
+                    // The badge is a sibling of the thumbnail, so dimming the latter leaves it floating.
+                    sourceFileTypeView?.alpha = 0f
                     enableBackgroundHardwareLayer(bgContent)
 
                     activeAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
@@ -645,6 +649,7 @@ class MediaLongPressPreviewHelper(
             currentCornerRadiusPx = targetCornerRadiusPx
             card.invalidateOutline()
             thumbnailView.alpha = SOURCE_DIM_ALPHA
+            sourceFileTypeView?.alpha = 0f
             if (textureView != null) {
                 startVideoPlayback(
                     textureView = textureView,
@@ -750,6 +755,7 @@ class MediaLongPressPreviewHelper(
         // Restore source alpha before capturing the background into a hardware layer so the close
         // animation scales a static GPU texture while the opaque card fades out at the end.
         srcThumb?.alpha = 1f
+        sourceFileTypeView?.alpha = 1f
         enableBackgroundHardwareLayer(bgContent)
 
         activeAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
@@ -1311,6 +1317,7 @@ class MediaLongPressPreviewHelper(
             }
         }
         sourceThumbnailView?.alpha = 1f
+        sourceFileTypeView?.alpha = 1f
         backgroundContentView?.let { content ->
             content.scaleX = 1f
             content.scaleY = 1f
@@ -1327,6 +1334,7 @@ class MediaLongPressPreviewHelper(
         backgroundContentView = null
         sourceView = null
         sourceThumbnailView = null
+        sourceFileTypeView = null
         isDismissing = false
     }
 
