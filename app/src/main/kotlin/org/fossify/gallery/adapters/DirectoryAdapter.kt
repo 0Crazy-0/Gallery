@@ -109,6 +109,7 @@ import org.fossify.gallery.helpers.LOCATION_INTERNAL
 import org.fossify.gallery.helpers.LOCATION_SD
 import org.fossify.gallery.helpers.PATH
 import org.fossify.gallery.helpers.RECYCLE_BIN
+import org.fossify.gallery.helpers.MediaLongPressPreviewHelper
 import org.fossify.gallery.helpers.ROUNDED_CORNERS_BIG
 import org.fossify.gallery.helpers.ROUNDED_CORNERS_NONE
 import org.fossify.gallery.helpers.ROUNDED_CORNERS_SMALL
@@ -175,6 +176,7 @@ class DirectoryAdapter(
     private var startReorderDragListener: StartReorderDragListener? = null
     var isPickSourceMode = false
     private var pickedSourcePaths: Set<String> = emptySet()
+    private val previewHelper = MediaLongPressPreviewHelper(activity)
 
     // the Space the selection was made in, the active one can change while the selection is still open
     private var selectionSpaceId: String? = null
@@ -236,11 +238,25 @@ class DirectoryAdapter(
             holder.bindView(dir, true, !isPickIntent) { itemView, adapterPosition ->
                 setupView(itemView, dir, holder)
             }
+            holder.itemView.setOnTouchListener(null)
         } else {
             val medium = spaceMedia.getOrNull(getSpaceMediaIndex(position)) ?: return
             holder.bindView(medium, true, !isPickIntent) { itemView, _ ->
                 setupSpaceMedium(itemView, medium)
             }
+            previewHelper.attachItemListeners(
+                holder = holder,
+                recyclerView = recyclerView,
+                allowLongPress = !isPickIntent,
+                isPreviewAllowed = { actModeCallback.isSelectable && !isDragAndDropping && !isPickSourceMode },
+                mediumAt = { pos ->
+                    if (pos >= dirs.size) spaceMedia.getOrNull(getSpaceMediaIndex(pos)) else null
+                },
+                hasOTGConnected = hasOTGConnected,
+                isVaultMode = isVaultMode,
+                vaultThumbnails = { vaultThumbnails },
+                animateGifs = { animateGifs }
+            )
         }
         bindViewHolder(holder)
     }
@@ -497,7 +513,13 @@ class DirectoryAdapter(
         }
 
         isDragAndDropping = false
+        previewHelper.release()
         onSelectionActionStateChanged?.invoke(SelectionActionState.Hidden)
+    }
+
+    override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
+        previewHelper.release()
+        super.onDetachedFromRecyclerView(recyclerView)
     }
 
     override fun onViewRecycled(holder: ViewHolder) {
@@ -505,13 +527,17 @@ class DirectoryAdapter(
         if (!activity.isDestroyed) {
             when (holder.itemViewType) {
                 ITEM_DIR -> Glide.with(activity).clear(bindItem(holder.itemView).dirThumbnail)
-                ITEM_SPACE_MEDIA_PHOTO -> Glide.with(activity).clear(
-                    if (isListViewType) PhotoItemListBinding.bind(holder.itemView).mediumThumbnail else PhotoItemGridBinding.bind(holder.itemView).mediumThumbnail
-                )
+                ITEM_SPACE_MEDIA_PHOTO -> {
+                    val tmb = if (isListViewType) PhotoItemListBinding.bind(holder.itemView).mediumThumbnail else PhotoItemGridBinding.bind(holder.itemView).mediumThumbnail
+                    tmb.alpha = 1f
+                    Glide.with(activity).clear(tmb)
+                }
 
-                ITEM_SPACE_MEDIA_VIDEO -> Glide.with(activity).clear(
-                    if (isListViewType) VideoItemListBinding.bind(holder.itemView).mediumThumbnail else VideoItemGridBinding.bind(holder.itemView).mediumThumbnail
-                )
+                ITEM_SPACE_MEDIA_VIDEO -> {
+                    val tmb = if (isListViewType) VideoItemListBinding.bind(holder.itemView).mediumThumbnail else VideoItemGridBinding.bind(holder.itemView).mediumThumbnail
+                    tmb.alpha = 1f
+                    Glide.with(activity).clear(tmb)
+                }
             }
         }
     }
