@@ -8,6 +8,8 @@ import android.os.Bundle
 import android.provider.MediaStore.Images
 import android.provider.MediaStore.Video
 import android.view.ActionMode
+import android.view.Menu
+import android.view.MenuItem
 import android.view.WindowManager
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
@@ -73,10 +75,14 @@ open class SimpleActivity : BaseSimpleActivity() {
         selectionHeaderMorphHelper = helper
     }
 
+    protected open fun onSelectionActionModeStarted(mode: ActionMode) {}
+
+    protected open fun onSelectionActionModeFinished(mode: ActionMode) {}
+
     override fun startActionMode(callback: ActionMode.Callback?): ActionMode? {
         val helper = selectionHeaderMorphHelper
         if (helper != null && callback != null) {
-            return helper.startActionMode(callback)
+            return helper.startActionMode(wrapSelectionActionModeCallback(callback))
         }
         return super.startActionMode(callback)
     }
@@ -84,9 +90,37 @@ open class SimpleActivity : BaseSimpleActivity() {
     override fun startActionMode(callback: ActionMode.Callback?, type: Int): ActionMode? {
         val helper = selectionHeaderMorphHelper
         if (helper != null && callback != null && type == ActionMode.TYPE_PRIMARY) {
-            return helper.startActionMode(callback)
+            return helper.startActionMode(wrapSelectionActionModeCallback(callback))
         }
         return super.startActionMode(callback, type)
+    }
+
+    private fun wrapSelectionActionModeCallback(callback: ActionMode.Callback): ActionMode.Callback {
+        return object : ActionMode.Callback {
+            override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
+                val created = callback.onCreateActionMode(mode, menu)
+                if (created) {
+                    onSelectionActionModeStarted(mode)
+                }
+                return created
+            }
+
+            override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean {
+                return callback.onPrepareActionMode(mode, menu)
+            }
+
+            override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
+                return callback.onActionItemClicked(mode, item)
+            }
+
+            override fun onDestroyActionMode(mode: ActionMode) {
+                try {
+                    callback.onDestroyActionMode(mode)
+                } finally {
+                    onSelectionActionModeFinished(mode)
+                }
+            }
+        }
     }
 
     override fun onDestroy() {

@@ -366,6 +366,7 @@ class VaultActivity : SimpleActivity() {
     }
 
     override fun onDestroy() {
+        pendingDepositRefresh = false
         conflictWaits.close()
         pendingKeys?.discard()
         pendingKeys = null
@@ -1055,11 +1056,29 @@ class VaultActivity : SimpleActivity() {
 
     override fun onSupportActionModeStarted(mode: androidx.appcompat.view.ActionMode) {
         super.onSupportActionModeStarted(mode)
-        isSelectionModeActive = true
+        handleSelectionModeStarted()
     }
 
     override fun onSupportActionModeFinished(mode: androidx.appcompat.view.ActionMode) {
         super.onSupportActionModeFinished(mode)
+        handleSelectionModeFinished()
+    }
+
+    override fun onSelectionActionModeStarted(mode: android.view.ActionMode) {
+        super.onSelectionActionModeStarted(mode)
+        handleSelectionModeStarted()
+    }
+
+    override fun onSelectionActionModeFinished(mode: android.view.ActionMode) {
+        super.onSelectionActionModeFinished(mode)
+        handleSelectionModeFinished()
+    }
+
+    private fun handleSelectionModeStarted() {
+        isSelectionModeActive = true
+    }
+
+    private fun handleSelectionModeFinished() {
         isSelectionModeActive = false
         if (pendingDepositRefresh && showingVaultContent && vault.session.isUnlocked && !isFinishing && !isDestroyed) {
             pendingDepositRefresh = false
