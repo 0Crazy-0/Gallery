@@ -276,8 +276,10 @@ fun Context.getDirsToShow(
             it.subfoldersMediaCount = it.mediaCnt
         }
 
-        val filledDirs = fillWithSharedDirectParents(dirs, activeSpace)
-        val parentDirs = getDirectParentSubfolders(filledDirs, currentPathPrefix, activeSpace)
+        // shared by the whole grouping, so the folders of the space are resolved once and not once per album
+        val spaceMatcher = activeSpace?.let { SpacePathMatcher(it) }
+        val filledDirs = fillWithSharedDirectParents(dirs, spaceMatcher)
+        val parentDirs = getDirectParentSubfolders(filledDirs, currentPathPrefix, spaceMatcher)
         updateSubfolderCounts(filledDirs, parentDirs)
         val resolvedParentDirs = applySubfolderFallbackThumbnails(parentDirs, filledDirs)
 
@@ -349,18 +351,18 @@ private fun Context.addParentWithoutMediaFiles(into: ArrayList<Directory>, path:
     return false
 }
 
-private fun String?.canBeGroupedAsVirtualParent(activeSpace: Space?): Boolean {
-    return this != null && (activeSpace == null || isPathInSpace(activeSpace))
+private fun String?.canBeGroupedAsVirtualParent(spaceMatcher: SpacePathMatcher?): Boolean {
+    return this != null && (spaceMatcher == null || spaceMatcher.containsFolder(this))
 }
 
 private fun shouldGroupFolderUnderParent(
     path: String,
     folders: Set<String>,
-    activeSpace: Space?
+    spaceMatcher: SpacePathMatcher?
 ): Boolean {
     val parent = File(path).parent ?: return false
     val hasParentInFolders = folders.any { !it.equals(path, true) && parent.equals(it, true) }
-    val canGroupWithSiblings = parent.canBeGroupedAsVirtualParent(activeSpace) && folders.any {
+    val canGroupWithSiblings = parent.canBeGroupedAsVirtualParent(spaceMatcher) && folders.any {
         !it.equals(path, true) && File(it).parent.equals(parent, true)
     }
     return hasParentInFolders || canGroupWithSiblings
@@ -368,7 +370,7 @@ private fun shouldGroupFolderUnderParent(
 
 fun Context.fillWithSharedDirectParents(
     dirs: ArrayList<Directory>,
-    activeSpace: Space? = null
+    spaceMatcher: SpacePathMatcher? = null
 ): ArrayList<Directory> {
     val allDirs = ArrayList<Directory>(dirs)
     val childCounts = mutableMapOf<String, Int>()
@@ -383,7 +385,7 @@ fun Context.fillWithSharedDirectParents(
         .filter { dir ->
             dir.value > 1 &&
                 dirs.none { it.path.equals(dir.key, true) } &&
-                dir.key.canBeGroupedAsVirtualParent(activeSpace)
+                dir.key.canBeGroupedAsVirtualParent(spaceMatcher)
         }
         .toList()
         .sortedByDescending { it.first.length }
@@ -396,7 +398,7 @@ fun Context.fillWithSharedDirectParents(
 fun Context.getDirectParentSubfolders(
     dirs: ArrayList<Directory>,
     currentPathPrefix: String,
-    activeSpace: Space? = null
+    spaceMatcher: SpacePathMatcher? = null
 ): ArrayList<Directory> {
     val folders = dirs.map { it.path }.sorted().toMutableSet() as HashSet<String>
     val currentPaths = LinkedHashSet<String>()
@@ -423,7 +425,7 @@ fun Context.getDirectParentSubfolders(
             || File(path).parent.equals(currentPathPrefix, true)
         ) {
             currentPaths.add(path)
-        } else if (shouldGroupFolderUnderParent(path, folders, activeSpace)) {
+        } else if (shouldGroupFolderUnderParent(path, folders, spaceMatcher)) {
             // if we have folders like
             // /storage/emulated/0/Pictures/Images and
             // /storage/emulated/0/Pictures/Screenshots,
@@ -474,7 +476,7 @@ fun Context.getDirectParentSubfolders(
 
     val dirsToShow = dirs.filter { folders.contains(it.path) } as ArrayList<Directory>
     return if (areDirectSubfoldersAvailable) {
-        getDirectParentSubfolders(dirsToShow, currentPathPrefix, activeSpace)
+        getDirectParentSubfolders(dirsToShow, currentPathPrefix, spaceMatcher)
     } else {
         dirsToShow
     }
@@ -1284,8 +1286,10 @@ fun Context.getCachedDirectories(
             folderNoMediaStatuses["$folder/$NOMEDIA"] = true
         }
 
+        // one matcher for every cached folder, a new one per folder resolves all the folders of the space each time
+        val spaceMatcher = activeSpace?.let { SpacePathMatcher(it) }
         var filteredDirectories = directories.filter {
-            val matchesSpace = activeSpace == null || it.path.isPathInSpace(activeSpace)
+            val matchesSpace = spaceMatcher == null || spaceMatcher.containsFolder(it.path)
             matchesSpace && it.path.shouldFolderBeVisible(
                 excludedPaths = excludedPaths,
                 includedPaths = includedPaths,
