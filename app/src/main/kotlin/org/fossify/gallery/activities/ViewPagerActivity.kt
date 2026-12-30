@@ -159,6 +159,7 @@ import org.fossify.gallery.helpers.GO_TO_PREV_ITEM
 import org.fossify.gallery.helpers.HIDE_SYSTEM_UI_DELAY
 import org.fossify.gallery.helpers.IS_VIEW_INTENT
 import org.fossify.gallery.helpers.MAX_PRINT_SIDE_SIZE
+import org.fossify.gallery.helpers.OverflowPopupHelper
 import org.fossify.gallery.helpers.PATH
 import org.fossify.gallery.helpers.PORTRAIT_PATH
 import org.fossify.gallery.helpers.RECYCLE_BIN
@@ -225,6 +226,7 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
     private var mFavoritePaths = ArrayList<String>()
     private var mIgnoredPaths = ArrayList<String>()
     private var mOriginalBrightness: Float? = null
+    private var overflowPopupHelper: OverflowPopupHelper? = null
 
     private val binding by viewBinding(ActivityMediumBinding::inflate)
 
@@ -359,8 +361,9 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
             navigationIcon = resources.getColoredDrawableWithColor(org.fossify.commons.R.drawable.ic_arrow_left_vector, Color.WHITE)
         }
 
-        org.fossify.gallery.helpers.OverflowPopupHelper(this)
-            .attachToToolbar(binding.mediumViewerToolbar, forceDarkSurface = true)
+        overflowPopupHelper = OverflowPopupHelper(this).also {
+            it.attachToToolbar(binding.mediumViewerToolbar, forceDarkSurface = true)
+        }
 
         updateMenuItemColors(binding.mediumViewerToolbar.menu, forceWhiteIcons = true)
         binding.mediumViewerToolbar.setOnMenuItemClickListener { menuItem ->
@@ -428,6 +431,7 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        overflowPopupHelper?.hideImmediately()
         initBottomActionsLayout()
     }
 

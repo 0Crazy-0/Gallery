@@ -1,6 +1,7 @@
 package org.fossify.gallery.activities
 
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Point
@@ -80,6 +81,7 @@ import org.fossify.gallery.helpers.ASPECT_RATIO_OTHER
 import org.fossify.gallery.helpers.ASPECT_RATIO_SIXTEEN_NINE
 import org.fossify.gallery.helpers.ColorModeHelper
 import org.fossify.gallery.helpers.FilterThumbnailsManager
+import org.fossify.gallery.helpers.OverflowPopupHelper
 import org.fossify.gallery.helpers.getPermissionToRequest
 import org.fossify.gallery.models.FilterItem
 import org.fossify.gallery.vault.vaultContentAuthority
@@ -127,6 +129,7 @@ open class EditActivity : BaseCropActivity() {
     private val binding by viewBinding(ActivityEditBinding::inflate)
 
     private var overwriteRequested = false
+    private var overflowPopupHelper: OverflowPopupHelper? = null
 
     override val cropImageView: CropImageView
         get() = binding.cropImageView
@@ -180,9 +183,15 @@ open class EditActivity : BaseCropActivity() {
         }
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        overflowPopupHelper?.hideImmediately()
+    }
+
     private fun setupOptionsMenu() {
-        org.fossify.gallery.helpers.OverflowPopupHelper(this)
-            .attachToToolbar(binding.editorToolbar)
+        overflowPopupHelper = OverflowPopupHelper(this).also {
+            it.attachToToolbar(binding.editorToolbar)
+        }
         binding.editorToolbar.setOnMenuItemClickListener { menuItem ->
             when (menuItem.itemId) {
                 R.id.save_as -> startSaveFlow(overwrite = false)

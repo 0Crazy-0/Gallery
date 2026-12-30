@@ -65,6 +65,7 @@ import org.fossify.gallery.helpers.BOTTOM_ACTION_SHOW_ON_MAP
 import org.fossify.gallery.helpers.IS_IN_RECYCLE_BIN
 import org.fossify.gallery.helpers.IS_VIEW_INTENT
 import org.fossify.gallery.helpers.MEDIUM
+import org.fossify.gallery.helpers.OverflowPopupHelper
 import org.fossify.gallery.helpers.PATH
 import org.fossify.gallery.helpers.SHOW_FAVORITES
 import org.fossify.gallery.helpers.TYPE_GIFS
@@ -83,6 +84,7 @@ open class PhotoVideoActivity : BaseViewerActivity(), ViewPagerFragment.Fragment
     private var mFragment: ViewPagerFragment? = null
     private var mUri: Uri? = null
     private var mOriginalBrightness: Float? = null
+    private var overflowPopupHelper: OverflowPopupHelper? = null
 
     var mIsVideo = false
 
@@ -120,6 +122,7 @@ open class PhotoVideoActivity : BaseViewerActivity(), ViewPagerFragment.Fragment
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        overflowPopupHelper?.hideImmediately()
         initBottomActionsLayout()
     }
 
@@ -142,8 +145,9 @@ open class PhotoVideoActivity : BaseViewerActivity(), ViewPagerFragment.Fragment
             navigationIcon = resources.getColoredDrawableWithColor(org.fossify.commons.R.drawable.ic_arrow_left_vector, Color.WHITE)
         }
 
-        org.fossify.gallery.helpers.OverflowPopupHelper(this)
-            .attachToToolbar(binding.fragmentViewerToolbar, forceDarkSurface = true)
+        overflowPopupHelper = OverflowPopupHelper(this).also {
+            it.attachToToolbar(binding.fragmentViewerToolbar, forceDarkSurface = true)
+        }
 
         updateMenuItemColors(binding.fragmentViewerToolbar.menu, forceWhiteIcons = true)
         binding.fragmentViewerToolbar.setOnMenuItemClickListener { menuItem ->

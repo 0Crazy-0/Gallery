@@ -2,6 +2,7 @@ package org.fossify.gallery.activities
 
 import android.content.Intent
 import android.content.IntentSender
+import android.content.res.Configuration
 import android.database.ContentObserver
 import android.net.Uri
 import android.os.Bundle
@@ -121,6 +122,11 @@ open class SimpleActivity : BaseSimpleActivity() {
                 }
             }
         }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        selectionHeaderMorphHelper?.dismissOverflowPopup()
     }
 
     override fun onDestroy() {

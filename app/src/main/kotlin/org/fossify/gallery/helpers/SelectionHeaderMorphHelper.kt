@@ -166,6 +166,10 @@ class SelectionHeaderMorphHelper(
         return true
     }
 
+    fun dismissOverflowPopup() {
+        overflowPopupHelper.hideImmediately()
+    }
+
     fun hideImmediately() {
         overflowPopupHelper.hideImmediately()
         activeMode?.let { mode ->
