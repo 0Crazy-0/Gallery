@@ -89,6 +89,6 @@
             android:contentDescription="@string/more_options"
             android:padding="9dp"
             android:scaleType="centerInside"
-            android:src="@drawable/ic_more_vert_outline_vector" />
+            android:src="@drawable/ic_three_dots_vector" />
     </LinearLayout>
 </merge>
