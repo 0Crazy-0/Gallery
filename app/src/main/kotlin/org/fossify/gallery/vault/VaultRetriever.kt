@@ -48,10 +48,8 @@ internal class VaultRetriever(private val operation: VaultOperation, private val
 
     private fun createDirectory(directory: File): VaultOutcome {
         val target = directory.absoluteFile
-        val existingAncestor = if (target.isDirectory) {
-            operation.platform.storageRoot.absoluteFile
-        } else {
-            val ancestor = generateSequence(target) { it.parentFile }.firstOrNull { it.isDirectory }
+        val storageRoot = operation.platform.storageRoot.absoluteFile
+        if (!target.isDirectory) {
             val created = try {
                 target.mkdirs()
             } catch (ignored: SecurityException) {
@@ -60,12 +58,14 @@ internal class VaultRetriever(private val operation: VaultOperation, private val
             if (!created && !target.isDirectory) {
                 return VaultOutcome.COPY_FAILED
             }
-            ancestor
         }
 
-        // Sync every directory along the path up to the existing ancestor (or storageRoot on retry)
-        // so the folder survives power loss before pruning the vault, even when retrying an unsynced create.
-        val stopAt = existingAncestor?.parentFile
+        // Sync every directory along the path through storageRoot so an existing but unsynced
+        // ancestor never lets a restored folder be reported durable before the full path is synced.
+        if (target == storageRoot) {
+            return VaultOutcome.MOVED
+        }
+        val stopAt = storageRoot.parentFile
         var dir = target.parentFile
         while (dir != null && dir != stopAt) {
             if (!operation.trySyncDirectory(dir)) {

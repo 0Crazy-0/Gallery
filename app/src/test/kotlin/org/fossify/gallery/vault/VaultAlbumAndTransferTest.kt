@@ -463,6 +463,63 @@ class VaultAlbumAndTransferTest {
     }
 
     @Test
+    fun retrieveEmptyAlbumWithExistingUnsyncedAncestorSyncsThroughStorageRoot() {
+        val dir = trackedDir()
+        val storageRoot = trackedDir()
+        val destination = File(storageRoot, "Restored").apply { mkdirs() }
+        val index = FakeVaultIndex()
+        val session = newUnlockedSession()
+        val synced = ArrayList<File>()
+        var failDestinationSync = true
+        val engine = newEngine(
+            dir = dir,
+            session = session,
+            index = index,
+            storageRoot = storageRoot,
+            directorySync = { folder ->
+                synced.add(folder.absoluteFile)
+                if (failDestinationSync && folder.absoluteFile == destination.absoluteFile) {
+                    throw IOException("destination sync failed")
+                }
+            }
+        )
+
+        val parent = (engine.createAlbum(null, "Parent") as VaultAlbumCreateResult.Created).album
+        val child1 = (engine.createAlbum(parent.id, "Child1") as VaultAlbumCreateResult.Created).album
+        val child2 = (engine.createAlbum(parent.id, "Child2") as VaultAlbumCreateResult.Created).album
+
+        // Selecting Parent creates Parent/Child1 first (leaving Parent on disk unsynced when Restored sync fails),
+        // then creates Parent/Child2 where Parent already exists. Both must sync Restored and stay retained.
+        val firstReport = engine.retrieve(
+            selection = VaultSelection(albumIds = setOf(parent.id)),
+            destination = destination,
+            resolver = { VaultConflictResolution.SKIP }
+        )!!
+        assertEquals(2, firstReport.notSynced)
+        assertEquals(0, firstReport.moved)
+        assertTrue(File(destination, "Parent").isDirectory)
+        assertTrue(destination.absoluteFile in synced)
+        val retained = engine.contents()!!.albums.associateBy { it.id }
+        assertTrue(retained.getValue(parent.id).keepWhenEmpty)
+        assertTrue(retained.getValue(child1.id).keepWhenEmpty)
+        assertTrue(retained.getValue(child2.id).keepWhenEmpty)
+
+        // Once Restored and storageRoot sync succeed, retrying restores Child1 and Child2 durably.
+        failDestinationSync = false
+        synced.clear()
+        val retryReport = engine.retrieve(
+            selection = VaultSelection(albumIds = setOf(parent.id)),
+            destination = destination,
+            resolver = { VaultConflictResolution.SKIP }
+        )!!
+        assertEquals(2, retryReport.moved)
+        assertEquals(0, retryReport.notSynced)
+        assertTrue(destination.absoluteFile in synced)
+        assertTrue(storageRoot.absoluteFile in synced)
+        assertTrue(engine.contents()!!.albums.isEmpty())
+    }
+
+    @Test
     fun retrieveParentWithOwnMediaPreservesKeepWhenEmptyIfChildFails() {
         val dir = trackedDir()
         val storageRoot = trackedDir()
