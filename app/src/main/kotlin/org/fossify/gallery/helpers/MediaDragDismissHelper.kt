@@ -312,13 +312,13 @@ class MediaDragDismissHelper(
     }
 
     fun cancelAnimations() {
-        val wasDismissing = isDismissing
         animator?.cancel()
         animator = null
         isDismissing = false
         releaseVelocityTracker()
-        if (mode != DragMode.IDLE || isDragDownVisualActive || activeTarget != null || (!wasDismissing && isWindowTranslucent)) {
-            resetVisualState(disableTranslucency = !wasDismissing)
+        val disableTranslucency = !activity.isFinishing
+        if (mode != DragMode.IDLE || isDragDownVisualActive || activeTarget != null || (disableTranslucency && isWindowTranslucent)) {
+            resetVisualState(disableTranslucency = disableTranslucency)
             mode = DragMode.IDLE
             activeTarget = null
         }
