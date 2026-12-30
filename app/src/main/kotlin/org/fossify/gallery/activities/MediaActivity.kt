@@ -144,6 +144,7 @@ import org.fossify.gallery.helpers.SLIDESHOW_START_ON_ENTER
 import org.fossify.gallery.helpers.SPACE_PARENT_SUBFOLDERS
 import org.fossify.gallery.helpers.SPACE_SCROLL_OFFSET
 import org.fossify.gallery.helpers.SPACE_SCROLL_POSITION
+import org.fossify.gallery.helpers.SelectionActionBarHelper
 import org.fossify.gallery.helpers.SpacesDrawerHelper
 import org.fossify.gallery.helpers.VIDEO_PLAYER_APP
 import org.fossify.gallery.helpers.VIDEO_PLAYER_SYSTEM
@@ -190,6 +191,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     private var mPendingScrollRestore: ScrollPositionState? = null
     private var mIsInitialMediaFetchComplete = false
     private var mSpacesDrawerHelper: SpacesDrawerHelper? = null
+    private var mSelectionActionBarHelper: SelectionActionBarHelper? = null
     private val mPickedSourcePaths = LinkedHashSet<String>()
 
     private var mStoredAnimateGifs = true
@@ -307,8 +309,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         }
         storeStateVariables()
         setupEdgeToEdge(
-            padTopSystem = listOf(binding.mediaMenu),
-            padBottomImeAndSystem = listOf(binding.mediaGrid)
+            padTopSystem = listOf(binding.mediaMenu)
         )
 
         if (mShowAll) {
@@ -316,6 +317,12 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         }
 
         setupPickSourceUi()
+        mSelectionActionBarHelper = SelectionActionBarHelper(
+            activity = this,
+            binding = binding.selectionActionBarLayout,
+            targetRecyclerView = binding.mediaGrid,
+            onAction = { action -> getMediaAdapter()?.performSelectionAction(action) }
+        )
 
         binding.mediaEmptyTextPlaceholder2.setOnClickListener {
             showFilterMediaDialog()
@@ -581,6 +588,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     private fun updateMenuColors() {
         binding.mediaMenu.updateColors()
         mSpacesDrawerHelper?.updateColors()
+        mSelectionActionBarHelper?.updateColors()
         updatePickSourceColors()
     }
 
@@ -1067,6 +1075,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         mLoadedInitialPhotos = false
         mShowLoadingIndicator = false
         binding.mediaRefreshLayout.isRefreshing = false
+        getMediaAdapter()?.finishActMode()
         binding.mediaGrid.adapter = null
         binding.mediaEmptyTextPlaceholder.beGone()
         binding.mediaEmptyTextPlaceholder2.beGone()
@@ -1269,6 +1278,9 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
                     updatePickSourceConfirm(mPickedSourcePaths.size)
                 }
                 setupZoomListener(mZoomListener)
+                onSelectionActionStateChanged = { state ->
+                    mSelectionActionBarHelper?.updateState(state)
+                }
                 binding.mediaGrid.adapter = this
             }
 

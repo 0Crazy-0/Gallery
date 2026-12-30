@@ -39,10 +39,15 @@
                 android:id="@+id/search_grid"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
+                android:clipToPadding="false"
                 android:scrollbars="none"
                 app:layoutManager="org.fossify.commons.views.MyGridLayoutManager"
                 app:spanCount="@integer/media_columns_vertical_scroll" />
 
         </com.qtalk.recyclerviewfastscroller.RecyclerViewFastScroller>
     </RelativeLayout>
+
+    <include
+        android:id="@+id/selection_action_bar_layout"
+        layout="@layout/layout_selection_action_bar" />
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

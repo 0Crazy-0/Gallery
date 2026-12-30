@@ -88,6 +88,8 @@ import org.fossify.gallery.helpers.ROUNDED_CORNERS_SMALL
 import org.fossify.gallery.helpers.SHOW_ALL
 import org.fossify.gallery.helpers.SHOW_FAVORITES
 import org.fossify.gallery.helpers.SHOW_RECYCLE_BIN
+import org.fossify.gallery.helpers.SelectionAction
+import org.fossify.gallery.helpers.SelectionActionState
 import org.fossify.gallery.helpers.TYPE_GIFS
 import org.fossify.gallery.helpers.TYPE_RAWS
 import org.fossify.gallery.helpers.TYPE_SVGS
@@ -112,6 +114,8 @@ class MediaAdapter(
     val isVaultMode: Boolean = false,
     var vaultThumbnails: Map<String, VaultImageRef> = emptyMap(),
     var vaultActionCallback: ((Int, List<String>) -> Unit)? = null,
+    var vaultSelectionActionCallback: ((SelectionAction, List<String>) -> Unit)? = null,
+    var onSelectionActionStateChanged: ((SelectionActionState) -> Unit)? = null,
     itemClick: (Any) -> Unit
 ) : MyRecyclerViewAdapter(activity, recyclerView, itemClick),
     RecyclerViewFastScroller.OnPopupTextUpdate {
@@ -199,9 +203,6 @@ class MediaAdapter(
             val selectedItems = getSelectedItems()
             val isOneItemSelected = selectedItems.size == 1
             val firstItem = selectedItems.firstOrNull()
-            menu.findItem(R.id.cab_share)?.isVisible = selectedItems.isNotEmpty()
-            menu.findItem(R.id.cab_copy_to)?.isVisible = selectedItems.isNotEmpty()
-            menu.findItem(R.id.cab_move_to)?.isVisible = selectedItems.isNotEmpty()
             menu.findItem(R.id.cab_rename)?.isVisible = isOneItemSelected
             menu.findItem(R.id.cab_edit)?.isVisible = isOneItemSelected && firstItem != null && firstItem.type != TYPE_SVGS && firstItem.type != TYPE_VIDEOS
             menu.findItem(R.id.cab_open_with)?.isVisible = isOneItemSelected
@@ -211,10 +212,21 @@ class MediaAdapter(
             menu.findItem(R.id.cab_move_to_top)?.isVisible = false
             menu.findItem(R.id.cab_move_to_bottom)?.isVisible = false
             menu.findItem(R.id.cab_change_order)?.isVisible = false
+            val showBar = selectedItems.isNotEmpty() && !isPickSourceMode
+            onSelectionActionStateChanged?.invoke(
+                SelectionActionState(
+                    isVisible = showBar,
+                    showShare = showBar,
+                    showCopy = showBar,
+                    showMove = showBar,
+                    showDelete = showBar,
+                )
+            )
             return
         }
         val selectedItems = getSelectedItems()
         if (selectedItems.isEmpty()) {
+            onSelectionActionStateChanged?.invoke(SelectionActionState.Hidden)
             return
         }
 
@@ -226,7 +238,6 @@ class MediaAdapter(
             findItem(R.id.cab_rename).isVisible = isOneItemSelected && !isInRecycleBin
             findItem(R.id.cab_add_to_favorites).isVisible = !isInRecycleBin
             findItem(R.id.cab_fix_date_taken).isVisible = !isInRecycleBin
-            findItem(R.id.cab_move_to).isVisible = !isInRecycleBin
             findItem(R.id.cab_move_to_vault)?.isVisible = !isAGetIntent && !isInRecycleBin
             findItem(R.id.cab_open_with).isVisible = isOneItemSelected
             findItem(R.id.cab_edit).isVisible = isOneItemSelected
@@ -241,6 +252,35 @@ class MediaAdapter(
 
             checkHideBtnVisibility(this, selectedItems)
             checkFavoriteBtnVisibility(this, selectedItems)
+        }
+        val showBar = !isPickSourceMode
+        onSelectionActionStateChanged?.invoke(
+            SelectionActionState(
+                isVisible = showBar,
+                showShare = showBar,
+                showCopy = showBar,
+                showMove = showBar && !isInRecycleBin,
+                showDelete = showBar,
+            )
+        )
+    }
+
+    fun performSelectionAction(action: SelectionAction) {
+        if (selectedKeys.isEmpty()) {
+            return
+        }
+
+        if (isVaultMode) {
+            vaultSelectionActionCallback?.invoke(action, getSelectedItems().map { it.path })
+            return
+        }
+
+        when (action) {
+            SelectionAction.SHARE -> shareMedia()
+            SelectionAction.COPY -> checkMediaManagementAndCopy(true)
+            SelectionAction.MOVE -> moveFilesTo()
+            SelectionAction.DELETE -> checkDeleteConfirmation()
+            SelectionAction.ADD_TO_SPACE, SelectionAction.REMOVE_FROM_SPACE -> Unit
         }
     }
 
@@ -268,12 +308,9 @@ class MediaAdapter(
             R.id.cab_add_to_favorites -> toggleFavorites(true)
             R.id.cab_remove_from_favorites -> toggleFavorites(false)
             R.id.cab_restore_recycle_bin_files -> restoreFiles()
-            R.id.cab_share -> shareMedia()
             R.id.cab_rotate_right -> rotateSelection(90)
             R.id.cab_rotate_left -> rotateSelection(270)
             R.id.cab_rotate_one_eighty -> rotateSelection(180)
-            R.id.cab_copy_to -> checkMediaManagementAndCopy(true)
-            R.id.cab_move_to -> moveFilesTo()
             R.id.cab_move_to_vault -> moveSelectedToVault()
             R.id.cab_create_shortcut -> createShortcut()
             R.id.cab_select_all -> selectAll()
@@ -283,7 +320,6 @@ class MediaAdapter(
             R.id.cab_resize -> resize()
             R.id.cab_add_to_space -> addSelectedFilesToSpace()
             R.id.cab_remove_from_space -> removeSelectedFilesFromSpace()
-            R.id.cab_delete -> checkDeleteConfirmation()
         }
     }
 
@@ -346,7 +382,9 @@ class MediaAdapter(
 
     override fun onActionModeCreated() {}
 
-    override fun onActionModeDestroyed() {}
+    override fun onActionModeDestroyed() {
+        onSelectionActionStateChanged?.invoke(SelectionActionState.Hidden)
+    }
 
     fun updatePickedSourcePaths(paths: Set<String>) {
         pickedSourcePaths = HashSet(paths)

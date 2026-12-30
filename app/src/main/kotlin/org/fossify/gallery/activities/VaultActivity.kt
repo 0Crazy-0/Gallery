@@ -57,6 +57,8 @@ import org.fossify.gallery.helpers.LOCATION_INTERNAL
 import org.fossify.gallery.helpers.MediaFetcher
 import org.fossify.gallery.helpers.SHOW_ALL
 import org.fossify.gallery.helpers.TYPE_GIFS
+import org.fossify.gallery.helpers.SelectionAction
+import org.fossify.gallery.helpers.SelectionActionBarHelper
 import org.fossify.gallery.helpers.TYPE_IMAGES
 import org.fossify.gallery.helpers.TYPE_RAWS
 import org.fossify.gallery.helpers.TYPE_SVGS
@@ -113,6 +115,7 @@ class VaultActivity : SimpleActivity() {
     override var isSearchBarEnabled = true
     private lateinit var vault: Vault
     private lateinit var sessionGuard: VaultSessionGuard
+    private var selectionActionBarHelper: SelectionActionBarHelper? = null
 
     private var contents = VaultContents(emptyList(), emptyList())
     private var showingVaultContent = false
@@ -258,9 +261,18 @@ class VaultActivity : SimpleActivity() {
         setupMenu()
         setupPickUi()
         setupLockScreen()
-        setupEdgeToEdge(
-            padBottomImeAndSystem = listOf(binding.vaultGrid)
+        selectionActionBarHelper = SelectionActionBarHelper(
+            activity = this,
+            binding = binding.selectionActionBarLayout,
+            targetRecyclerView = binding.vaultGrid,
+            onAction = { action ->
+                when (val adapter = binding.vaultGrid.adapter) {
+                    is DirectoryAdapter -> adapter.performSelectionAction(action)
+                    is MediaAdapter -> adapter.performSelectionAction(action)
+                }
+            }
         )
+        setupEdgeToEdge()
         binding.vaultMenu.updateColors()
         binding.vaultFastscroller.updateColors(getProperPrimaryColor())
         binding.vaultEmptyPlaceholder.setTextColor(getProperTextColor())
@@ -320,6 +332,7 @@ class VaultActivity : SimpleActivity() {
         binding.vaultMenu.updateColors()
         binding.vaultFastscroller.updateColors(getProperPrimaryColor())
         binding.vaultEmptyPlaceholder.setTextColor(getProperTextColor())
+        selectionActionBarHelper?.updateColors()
         updatePickOverlayColors()
         updateMenuItemColors(binding.vaultMenu.requireToolbar().menu)
         updateMenuState()
@@ -476,6 +489,7 @@ class VaultActivity : SimpleActivity() {
         binding.vaultEmptyPlaceholder.beGone()
         binding.vaultPickHeaderHolder.beGone()
         binding.vaultPickFabHolder.beGone()
+        selectionActionBarHelper?.hideImmediately()
         binding.vaultLockScreen.beVisible()
         binding.vaultUnlockBiometric.beGone()
         binding.vaultUnlockPin.beGone()
@@ -1070,6 +1084,7 @@ class VaultActivity : SimpleActivity() {
         binding.vaultMenu.beGone()
         binding.vaultPickHeaderHolder.beGone()
         binding.vaultPickFabHolder.beGone()
+        selectionActionBarHelper?.hideImmediately()
         contents = VaultContents(emptyList(), emptyList())
         binding.vaultGrid.adapter = null
         binding.vaultRefreshLayout.beGone()
@@ -1316,6 +1331,16 @@ class VaultActivity : SimpleActivity() {
                     itemIds = mediaPaths.map { it.removePrefix(VAULT_PATH_PREFIX) }.toSet()
                 )
             },
+            vaultSelectionActionCallback = { action, dirPaths, mediaPaths ->
+                handleVaultBottomSelectionAction(
+                    action = action,
+                    albumIds = dirPaths.map { it.removePrefix(VAULT_PATH_PREFIX) }.toSet(),
+                    itemIds = mediaPaths.map { it.removePrefix(VAULT_PATH_PREFIX) }.toSet()
+                )
+            },
+            onSelectionActionStateChanged = { state ->
+                selectionActionBarHelper?.updateState(state)
+            },
             vaultReorderCallback = { reorderedPaths ->
                 val orderedIds = reorderedPaths.map { it.removePrefix(VAULT_PATH_PREFIX) }
                 saveAlbumOrder(orderedIds)
@@ -1414,6 +1439,16 @@ class VaultActivity : SimpleActivity() {
                     albumIds = emptySet(),
                     itemIds = selectedPaths.map { it.removePrefix(VAULT_PATH_PREFIX) }.toSet()
                 )
+            },
+            vaultSelectionActionCallback = { action, selectedPaths ->
+                handleVaultBottomSelectionAction(
+                    action = action,
+                    albumIds = emptySet(),
+                    itemIds = selectedPaths.map { it.removePrefix(VAULT_PATH_PREFIX) }.toSet()
+                )
+            },
+            onSelectionActionStateChanged = { state ->
+                selectionActionBarHelper?.updateState(state)
             }
         ) { clicked ->
             val medium = clicked as? Medium ?: return@MediaAdapter
@@ -1455,16 +1490,48 @@ class VaultActivity : SimpleActivity() {
         )
     }
 
-    private fun handleVaultSelectionAction(actionId: Int, albumIds: Set<String>, itemIds: Set<String>) {
+    private fun handleVaultBottomSelectionAction(action: SelectionAction, albumIds: Set<String>, itemIds: Set<String>) {
         val selection = VaultSelection(albumIds, itemIds)
         val count = albumIds.size + itemIds.size
+        when (action) {
+            SelectionAction.SHARE -> {
+                if (albumIds.isEmpty()) {
+                    shareItems(itemIds)
+                }
+            }
+            SelectionAction.COPY -> startPickDestination(selection, isCopyOperation = true)
+            SelectionAction.MOVE -> startPickDestination(selection, isCopyOperation = false)
+            SelectionAction.DELETE -> {
+                VaultDialogs.showDeleteConfirmationDialog(this, count) {
+                    val busy = if (albumIds.isNotEmpty() || itemIds.size >= BULK_VAULT_DELETE) {
+                        BusyOverlay(this, R.string.busy_deleting).apply { show() }
+                    } else {
+                        null
+                    }
+                    ensureBackgroundThread {
+                        val deleted = vault.engine.delete(selection)
+                        runOnUiThread {
+                            busy?.dismiss()
+                            if (deleted) {
+                                finishSelectionMode()
+                                loadContents()
+                            } else {
+                                toast(R.string.vault_locked_toast)
+                            }
+                        }
+                    }
+                }
+            }
+            SelectionAction.ADD_TO_SPACE, SelectionAction.REMOVE_FROM_SPACE -> Unit
+        }
+    }
+
+    private fun handleVaultSelectionAction(actionId: Int, albumIds: Set<String>, itemIds: Set<String>) {
+        val selection = VaultSelection(albumIds, itemIds)
         when (actionId) {
-            R.id.cab_copy_to -> startPickDestination(selection, isCopyOperation = true)
-            R.id.cab_move_to -> startPickDestination(selection, isCopyOperation = false)
             R.id.cab_vault_retrieve -> startRetrieve(selection)
             R.id.cab_pin -> setAlbumsPinned(albumIds, isPinned = true)
             R.id.cab_unpin -> setAlbumsPinned(albumIds, isPinned = false)
-            R.id.cab_share -> shareItems(itemIds)
             R.id.cab_rename -> {
                 val albumId = albumIds.firstOrNull()
                 if (albumId != null && itemIds.isEmpty()) {
@@ -1493,27 +1560,6 @@ class VaultActivity : SimpleActivity() {
                 val item = contents.items.firstOrNull { it.id == firstId } ?: return
                 if (item.type != TYPE_VIDEOS) {
                     setAsItem(item)
-                }
-            }
-            R.id.cab_delete -> {
-                VaultDialogs.showDeleteConfirmationDialog(this, count) {
-                    val busy = if (albumIds.isNotEmpty() || itemIds.size >= BULK_VAULT_DELETE) {
-                        BusyOverlay(this, R.string.busy_deleting).apply { show() }
-                    } else {
-                        null
-                    }
-                    ensureBackgroundThread {
-                        val deleted = vault.engine.delete(selection)
-                        runOnUiThread {
-                            busy?.dismiss()
-                            if (deleted) {
-                                finishSelectionMode()
-                                loadContents()
-                            } else {
-                                toast(R.string.vault_locked_toast)
-                            }
-                        }
-                    }
                 }
             }
             R.id.cab_properties -> {

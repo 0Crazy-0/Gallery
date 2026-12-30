@@ -192,6 +192,7 @@ import org.fossify.gallery.helpers.SPACE_FILES
 import org.fossify.gallery.helpers.SPACE_PARENT_SUBFOLDERS
 import org.fossify.gallery.helpers.SpacePathMatcher
 import org.fossify.gallery.helpers.SpacesDrawerHelper
+import org.fossify.gallery.helpers.SelectionActionBarHelper
 import org.fossify.gallery.helpers.TYPE_GIFS
 import org.fossify.gallery.helpers.TYPE_IMAGES
 import org.fossify.gallery.helpers.TYPE_PORTRAITS
@@ -379,6 +380,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     private var mReloadDirsOnResume = false
     private var mPendingMainScrollRestore: ScrollPositionState? = null
     private var mSpacesDrawerHelper: SpacesDrawerHelper? = null
+    private var mSelectionActionBarHelper: SelectionActionBarHelper? = null
     private val binding by viewBinding(ActivityMainBinding::inflate)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -482,10 +484,14 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         refreshMenuItems()
         setupSpacesDrawer()
         setupDestinationUi()
-
-        setupEdgeToEdge(
-            padBottomImeAndSystem = listOf(binding.directoriesGrid)
+        mSelectionActionBarHelper = SelectionActionBarHelper(
+            activity = this,
+            binding = binding.selectionActionBarLayout,
+            targetRecyclerView = binding.directoriesGrid,
+            onAction = { action -> getRecyclerAdapter()?.performSelectionAction(action) }
         )
+
+        setupEdgeToEdge()
 
         binding.directoriesRefreshLayout.setOnRefreshListener { getDirectories() }
         binding.directoriesGrid.addOnScrollListener(object : RecyclerView.OnScrollListener() {
@@ -583,7 +589,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                     // nothing from the previous space may be shown or captured as the scroll position of this one
                     mDirs = ArrayList()
                     mDirsIgnoringSearch = ArrayList()
-                    binding.directoriesGrid.adapter = null
+                    clearDirectoriesAdapter()
                 }
             }
         }
@@ -603,7 +609,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 mLoadedSpaceMedia = false
                 mDirs = ArrayList()
                 mDirsIgnoringSearch = ArrayList()
-                binding.directoriesGrid.adapter = null
+                clearDirectoriesAdapter()
                 if (mPendingMainScrollRestore == null) {
                     mPendingMainScrollRestore = if (config.rememberSpaceDirectory) {
                         config.getSpaceBrowsingState(mDisplayedSpaceId)?.mainScrollPosition
@@ -657,7 +663,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         if (mStoredScrollHorizontally != config.scrollHorizontally) {
             mLoadedInitialPhotos = false
             mLoadedSpaceMedia = false
-            binding.directoriesGrid.adapter = null
+            clearDirectoriesAdapter()
             getDirectories()
         }
 
@@ -888,7 +894,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         // nothing from the previous space may be shown or captured as the scroll position of this one
         mDirs = ArrayList()
         mDirsIgnoringSearch = ArrayList()
-        binding.directoriesGrid.adapter = null
+        clearDirectoriesAdapter()
         mPendingMainScrollRestore = null
         mReloadDirsOnResume = true
         saveMainActivityBrowsingState(mainScrollPosition = null)
@@ -1015,6 +1021,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     private fun updateMenuColors() {
         binding.mainMenu.updateColors()
         mSpacesDrawerHelper?.updateColors()
+        mSelectionActionBarHelper?.updateColors()
         if (mIsInPickMode) {
             val primaryColor = getProperPrimaryColor()
             val contrastColor = primaryColor.getContrastColor()
@@ -1047,6 +1054,11 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     }
 
     private fun getRecyclerAdapter() = binding.directoriesGrid.adapter as? DirectoryAdapter
+
+    private fun clearDirectoriesAdapter() {
+        getRecyclerAdapter()?.finishActMode()
+        binding.directoriesGrid.adapter = null
+    }
 
     private fun storeStateVariables() {
         mStoredTextColor = getProperTextColor()
@@ -1306,7 +1318,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
     private fun showSortingDialog() {
         ChangeSortingDialog(this, true, false) {
-            binding.directoriesGrid.adapter = null
+            clearDirectoriesAdapter()
             if (config.directorySorting and SORT_BY_DATE_MODIFIED != 0 || config.directorySorting and SORT_BY_DATE_TAKEN != 0) {
                 getDirectories()
             } else {
@@ -1325,7 +1337,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             clearFolderMedia()
             invalidateDirectoryFetch()
             binding.directoriesRefreshLayout.isRefreshing = true
-            binding.directoriesGrid.adapter = null
+            clearDirectoriesAdapter()
             getDirectories()
         }
     }
@@ -1361,7 +1373,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             } else {
                 refreshMenuItems()
                 setupLayoutManager()
-                binding.directoriesGrid.adapter = null
+                clearDirectoriesAdapter()
                 if (!config.getSpaceGroupDirectSubfolders(spaceId) && mCurrentPathPrefix.isNotEmpty()) {
                     mOpenedSubfolders = arrayListOf("")
                     mCurrentPathPrefix = ""
@@ -1397,7 +1409,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         config.temporarilyShowHidden = show
         clearFolderMedia()
         invalidateDirectoryFetch()
-        binding.directoriesGrid.adapter = null
+        clearDirectoriesAdapter()
         getDirectories()
         refreshMenuItems()
     }
@@ -1416,7 +1428,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         mLoadedInitialPhotos = false
         mLoadedSpaceMedia = false
         config.temporarilyShowExcluded = show
-        binding.directoriesGrid.adapter = null
+        clearDirectoriesAdapter()
         getDirectories()
         refreshMenuItems()
     }
@@ -3378,12 +3390,16 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                     updatePickedSourcePaths(mPickedSourcePaths)
                 }
                 setupZoomListener(mZoomListener)
+                onSelectionActionStateChanged = { state ->
+                    mSelectionActionBarHelper?.updateState(state)
+                }
                 runOnUiThread {
                     if (!isCurrentAdapterTarget(fetchGeneration, targetPathPrefix, targetNavigationGeneration)) {
                         return@runOnUiThread
                     }
 
                     mDirsIgnoringSearch = dirs
+                    getRecyclerAdapter()?.finishActMode()
                     binding.directoriesGrid.adapter = this
                     mIsGridBehindNavigation = false
                     setupScrollDirection()
@@ -3755,7 +3771,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         refreshMenuItems()
         mLoadedInitialPhotos = false
         mLoadedSpaceMedia = false
-        binding.directoriesGrid.adapter = null
+        clearDirectoriesAdapter()
         getDirectories()
     }
 
@@ -4095,7 +4111,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         mLoadedSpaceMedia = false
         mDirs = ArrayList()
         mDirsIgnoringSearch = ArrayList()
-        binding.directoriesGrid.adapter = null
+        clearDirectoriesAdapter()
 
         mSpacesDrawerHelper?.refresh()
         refreshMenuItems()

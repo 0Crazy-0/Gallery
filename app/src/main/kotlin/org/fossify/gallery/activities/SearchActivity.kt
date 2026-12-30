@@ -20,6 +20,7 @@ import org.fossify.gallery.helpers.GridSpacingItemDecoration
 import org.fossify.gallery.helpers.MediaFetcher
 import org.fossify.gallery.helpers.PATH
 import org.fossify.gallery.helpers.SHOW_ALL
+import org.fossify.gallery.helpers.SelectionActionBarHelper
 import org.fossify.gallery.helpers.VIDEO_PLAYER_APP
 import org.fossify.gallery.helpers.VIDEO_PLAYER_SYSTEM
 import org.fossify.gallery.interfaces.MediaOperationsListener
@@ -34,6 +35,7 @@ class SearchActivity : SimpleActivity(), MediaOperationsListener {
 
     private var mCurrAsyncTask: GetMediaAsynctask? = null
     private var mAllMedia = ArrayList<ThumbnailItem>()
+    private var mSelectionActionBarHelper: SelectionActionBarHelper? = null
 
     private val binding by viewBinding(ActivitySearchBinding::inflate)
 
@@ -42,10 +44,15 @@ class SearchActivity : SimpleActivity(), MediaOperationsListener {
         setContentView(binding.root)
         setupOptionsMenu()
         setupEdgeToEdge(
-            padTopSystem = listOf(binding.searchMenu),
-            padBottomImeAndSystem = listOf(binding.searchGrid)
+            padTopSystem = listOf(binding.searchMenu)
         )
         binding.searchEmptyTextPlaceholder.setTextColor(getProperTextColor())
+        mSelectionActionBarHelper = SelectionActionBarHelper(
+            activity = this,
+            binding = binding.selectionActionBarLayout,
+            targetRecyclerView = binding.searchGrid,
+            onAction = { action -> getMediaAdapter()?.performSelectionAction(action) }
+        )
         getAllMedia()
         binding.searchFastscroller.updateColors(getProperPrimaryColor())
     }
@@ -91,6 +98,7 @@ class SearchActivity : SimpleActivity(), MediaOperationsListener {
 
     private fun updateMenuColors() {
         binding.searchMenu.updateColors()
+        mSelectionActionBarHelper?.updateColors()
     }
 
     private fun textChanged(text: String) {
@@ -124,6 +132,9 @@ class SearchActivity : SimpleActivity(), MediaOperationsListener {
                     itemClicked(it.path)
                 }
             }.apply {
+                onSelectionActionStateChanged = { state ->
+                    mSelectionActionBarHelper?.updateState(state)
+                }
                 binding.searchGrid.adapter = this
             }
             setupLayoutManager()

@@ -138,6 +138,7 @@
                         android:id="@+id/media_grid"
                         android:layout_width="match_parent"
                         android:layout_height="match_parent"
+                        android:clipToPadding="false"
                         android:layoutAnimation="@anim/layout_animation"
                         android:scrollbars="none"
                         app:layoutManager="org.fossify.commons.views.MyGridLayoutManager"
@@ -203,6 +204,10 @@
                     app:iconSize="18dp" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
+
+        <include
+            android:id="@+id/selection_action_bar_layout"
+            layout="@layout/layout_selection_action_bar" />
     </androidx.coordinatorlayout.widget.CoordinatorLayout>
 
     <include
