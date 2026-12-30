@@ -241,7 +241,10 @@ class VaultActivity : SimpleActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         vault = Vault.getInstance(this)
-        sessionGuard = VaultSessionGuard(this) {
+        sessionGuard = VaultSessionGuard(
+            activity = this,
+            shouldSuppressStop = { vault.dragSuppression.consumeSuppressStop() }
+        ) {
             if (isSharing) {
                 vault.lockedBySharing = true
             }
@@ -1515,6 +1518,7 @@ class VaultActivity : SimpleActivity() {
     private fun openViewer(itemId: String, orderedIds: List<String>) {
         MediaThumbnailBoundsRegistry.register(this, binding.vaultGrid)
         reloadOnResume = true
+        vault.dragSuppression.clear()
         sessionGuard.suppressNextLock()
         startActivity(
             Intent(this, VaultViewerActivity::class.java).apply {

@@ -53,11 +53,14 @@ internal class Vault private constructor(context: Context) {
     /** Set when sharing took the user out of the vault, so that coming back asks to unlock it again. */
     var lockedBySharing = false
 
+    val dragSuppression = VaultDragSuppression()
+
     fun <T> withBlobs(block: (VaultBlobs) -> T): T? {
         return session.withMasterKey { masterKey -> block(VaultBlobs(directory, masterKey)) }
     }
 
     fun lock(context: Context) {
+        dragSuppression.clear()
         session.lock()
         val appContext = context.applicationContext
         if (Looper.myLooper() == Looper.getMainLooper()) {

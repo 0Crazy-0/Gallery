@@ -165,6 +165,9 @@ class VaultViewerActivity : BaseViewerActivity() {
         super.onResume()
         // if the share sheet was dismissed we never left the vault
         isSharing = false
+        if (!isFinishing && !isDestroyed && vault.session.isUnlocked) {
+            vault.dragSuppression.onViewerResumed(this)
+        }
         dragDismissHelper?.updateBackdropColor(getBackdropColor())
         originalBrightness = window.updateBrightness(config.maxBrightness, originalBrightness)
         if (!isOrientationLocked) {
@@ -177,6 +180,11 @@ class VaultViewerActivity : BaseViewerActivity() {
         updateChrome()
     }
 
+    override fun onPause() {
+        vault.dragSuppression.onViewerPaused(this)
+        super.onPause()
+    }
+
     override fun onStop() {
         (activePage as? VaultVideoPage)?.stop()
         super.onStop()
@@ -184,6 +192,7 @@ class VaultViewerActivity : BaseViewerActivity() {
     }
 
     override fun onDestroy() {
+        vault.dragSuppression.onViewerDestroyed(this)
         dragDismissHelper?.cancelAnimations()
         dragDismissHelper = null
         binding.viewPagerDragContainer.dragDismissHelper = null
@@ -195,6 +204,7 @@ class VaultViewerActivity : BaseViewerActivity() {
     }
 
     override fun finish() {
+        vault.dragSuppression.onViewerPaused(this)
         if (!isFinishingByDrag) {
             dragDismissHelper?.disableWindowTranslucency()
         }
@@ -238,6 +248,9 @@ class VaultViewerActivity : BaseViewerActivity() {
             },
             onShare = {
                 currentItem()?.let(::shareItem)
+            },
+            onTranslucencyChanged = { translucent ->
+                vault.dragSuppression.onTranslucencyChanged(this, translucent)
             }
         )
         helper.updateBackdropColor(getBackdropColor())

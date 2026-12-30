@@ -187,7 +187,8 @@ class MediaDragDismissHelper(
     private val allowDownDrag: () -> Boolean,
     private val allowUpShare: () -> Boolean,
     private val onDismiss: () -> Unit,
-    private val onShare: () -> Unit
+    private val onShare: () -> Unit,
+    private val onTranslucencyChanged: ((Boolean) -> Unit)? = null
 ) {
     private enum class DragMode {
         IDLE,
@@ -287,7 +288,9 @@ class MediaDragDismissHelper(
             } catch (_: Throwable) {
                 false
             }
-            if (!converted) {
+            if (converted) {
+                onTranslucencyChanged?.invoke(true)
+            } else {
                 isWindowTranslucent = false
                 activity.window.setBackgroundDrawable(backdropColor.toDrawable())
                 activity.window.decorView.setBackgroundColor(backdropColor)
@@ -304,6 +307,7 @@ class MediaDragDismissHelper(
                 activity.setTranslucent(false)
             } catch (_: Throwable) {
             }
+            onTranslucencyChanged?.invoke(false)
         }
     }
 
