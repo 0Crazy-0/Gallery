@@ -81,14 +81,10 @@
             android:scaleType="centerInside"
             android:src="@drawable/ic_pin_outline_vector" />
 
-        <!-- Negative horizontal margins compensate for the narrow 3-dot glyph so the 3 icons
-             and both outer pill edges look optically equidistant while preserving the 40dp hit area. -->
         <ImageButton
             android:id="@+id/selection_header_overflow"
             android:layout_width="40dp"
             android:layout_height="40dp"
-            android:layout_marginStart="-8dp"
-            android:layout_marginEnd="-8dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/more_options"
             android:padding="9dp"
