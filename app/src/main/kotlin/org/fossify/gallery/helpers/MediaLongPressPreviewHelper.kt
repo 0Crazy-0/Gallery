@@ -4,6 +4,8 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
+import android.content.ContentUris
+import android.content.Context
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Matrix
@@ -12,12 +14,14 @@ import android.graphics.Rect
 import android.graphics.drawable.Animatable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.PictureDrawable
-import android.media.MediaDataSource
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.provider.MediaStore
 import android.provider.Settings
+import android.util.LruCache
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -41,6 +45,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.recyclerview.widget.RecyclerView
@@ -69,8 +74,8 @@ import org.fossify.gallery.vault.VaultImageRef
 import org.fossify.gallery.vault.VaultVideoDataSource
 import org.fossify.gallery.vault.vaultMediaUri
 import java.io.File
-import java.nio.ByteBuffer
-import java.nio.channels.SeekableByteChannel
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
@@ -93,8 +98,11 @@ class MediaLongPressPreviewHelper(
     private var previewImage: ImageView? = null
     private var previewTextureView: TextureView? = null
     private var videoPlayer: ExoPlayer? = null
+    private var activeVideoTextureView: TextureView? = null
+    private var activeVideoCacheKey: String? = null
     private var lastVideoSize: VideoSize? = null
     private var backgroundContentView: View? = null
+    private var savedBgLayerType: Int? = null
     private var sourceView: View? = null
     private var sourceThumbnailView: View? = null
     private var activeAnimator: ValueAnimator? = null
@@ -102,6 +110,7 @@ class MediaLongPressPreviewHelper(
     private var preDrawListener: ViewTreeObserver.OnPreDrawListener? = null
     private var pendingLoadRunnable: Runnable? = null
     private var isDismissing = false
+    private val aspectRatioCache = LruCache<String, Float>(ASPECT_RATIO_CACHE_SIZE)
 
     private var safeCenterX = 0f
     private var safeCenterY = 0f
@@ -113,7 +122,10 @@ class MediaLongPressPreviewHelper(
     private var targetCornerRadiusPx = 0f
     private var maxElevationPx = 0f
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var metadataExecutor: ExecutorService? = null
     private var pendingPreviewRunnable: Runnable? = null
+    private var pendingAspectTimeoutRunnable: Runnable? = null
+    private var pendingRequestId = 0
     private var pendingSourceView: View? = null
     private var lastTouchRawX = 0f
     private var lastTouchRawY = 0f
@@ -171,6 +183,11 @@ class MediaLongPressPreviewHelper(
             }
 
             cancelPendingPreview()
+            val requestId = ++pendingRequestId
+            val vaultRef = if (isVaultMode) vaultThumbnails()[resolvedPath] else null
+            val cacheKey = buildAspectCacheKey(medium, resolvedPath, isVaultMode, vaultRef)
+            val cachedAspect = cacheKey?.let { aspectRatioCache.get(it) }
+
             previewAnchorRawX = lastTouchRawX
             previewAnchorRawY = lastTouchRawY
             previewAdapterPos = adapterPos
@@ -178,13 +195,25 @@ class MediaLongPressPreviewHelper(
             itemView.parent?.requestDisallowInterceptTouchEvent(true)
             recyclerView.requestDisallowInterceptTouchEvent(true)
 
-            val delayedShow = Runnable {
+            var resolvedAspect: Float? = cachedAspect
+            var aspectDone = cachedAspect != null
+            var delayElapsed = false
+            var launched = false
+
+            fun launchPreview() {
+                if (launched || requestId != pendingRequestId) {
+                    return
+                }
+                launched = true
                 pendingPreviewRunnable = null
+                pendingAspectTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+                pendingAspectTimeoutRunnable = null
                 pendingSourceView = null
+
                 if (activity.isFinishing || activity.isDestroyed || !isPreviewAllowed()) {
                     itemView.parent?.requestDisallowInterceptTouchEvent(false)
                     recyclerView.requestDisallowInterceptTouchEvent(false)
-                    return@Runnable
+                    return
                 }
 
                 val currentItemView = recyclerView.findViewHolderForAdapterPosition(adapterPos)?.itemView
@@ -193,7 +222,7 @@ class MediaLongPressPreviewHelper(
                 if (!currentItemView.isAttachedToWindow || thumbnailView == null || !thumbnailView.isAttachedToWindow) {
                     itemView.parent?.requestDisallowInterceptTouchEvent(false)
                     recyclerView.requestDisallowInterceptTouchEvent(false)
-                    return@Runnable
+                    return
                 }
 
                 currentItemView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
@@ -203,10 +232,56 @@ class MediaLongPressPreviewHelper(
                     medium = medium,
                     resolvedPath = resolvedPath,
                     isVaultMode = isVaultMode,
-                    vaultRef = if (isVaultMode) vaultThumbnails()[resolvedPath] else null,
+                    vaultRef = vaultRef,
                     animateGifs = animateGifs(),
-                    skipMemoryCache = skipMemoryCache(resolvedPath)
+                    skipMemoryCache = skipMemoryCache(resolvedPath),
+                    preResolvedAspect = resolvedAspect
                 )
+            }
+
+            // Resolve the real aspect ratio in the background during the 200ms long-press delay so
+            // the card zooms straight to its final proportions without blocking the UI thread.
+            if (!aspectDone) {
+                val appContext = activity.applicationContext
+                getMetadataExecutor().execute {
+                    val ratio = resolveAspectRatioInBackground(
+                        context = appContext,
+                        medium = medium,
+                        resolvedPath = resolvedPath,
+                        isVaultMode = isVaultMode,
+                        vaultRef = vaultRef
+                    )
+                    mainHandler.post {
+                        if (requestId != pendingRequestId) {
+                            return@post
+                        }
+                        if (ratio != null) {
+                            cacheKey?.let { aspectRatioCache.put(it, ratio) }
+                            resolvedAspect = ratio
+                        }
+                        aspectDone = true
+                        if (delayElapsed) {
+                            launchPreview()
+                        }
+                    }
+                }
+            }
+
+            val delayedShow = Runnable {
+                if (requestId != pendingRequestId) {
+                    return@Runnable
+                }
+                delayElapsed = true
+                if (aspectDone) {
+                    launchPreview()
+                } else {
+                    val timeoutRunnable = Runnable {
+                        pendingAspectTimeoutRunnable = null
+                        launchPreview()
+                    }
+                    pendingAspectTimeoutRunnable = timeoutRunnable
+                    mainHandler.postDelayed(timeoutRunnable, ASPECT_WAIT_TIMEOUT_MS)
+                }
             }
             pendingPreviewRunnable = delayedShow
             mainHandler.postDelayed(delayedShow, PREVIEW_DELAY_MS)
@@ -269,7 +344,8 @@ class MediaLongPressPreviewHelper(
         isVaultMode: Boolean,
         vaultRef: VaultImageRef?,
         animateGifs: Boolean,
-        skipMemoryCache: Boolean
+        skipMemoryCache: Boolean,
+        preResolvedAspect: Float? = null
     ) {
         if (activity.isFinishing || activity.isDestroyed) {
             return
@@ -312,13 +388,10 @@ class MediaLongPressPreviewHelper(
 
         val initialDrawable = thumbnailView.drawable
         val fallbackAspect = computeAspectRatio(initialDrawable, thumbW.toFloat() / thumbH.toFloat())
-        val (targetAspect, hasExactAspect) = resolveInitialAspectRatio(
-            medium = medium,
-            resolvedPath = resolvedPath,
-            isVaultMode = isVaultMode,
-            vaultRef = vaultRef,
-            fallbackAspect = fallbackAspect
-        )
+        val aspectCacheKey = buildAspectCacheKey(medium, resolvedPath, isVaultMode, vaultRef)
+        val cachedAspect = preResolvedAspect ?: aspectCacheKey?.let { aspectRatioCache.get(it) }
+        val targetAspect = (cachedAspect ?: fallbackAspect).coerceIn(MIN_ASPECT_RATIO, MAX_ASPECT_RATIO)
+        val hasExactAspect = cachedAspect != null
         val (targetW, targetH) = fitDimensions(
             aspect = targetAspect,
             maxW = maxPreviewWidth,
@@ -353,7 +426,7 @@ class MediaLongPressPreviewHelper(
 
         val card = FrameLayout(activity).apply {
             setBackgroundColor(PREVIEW_CARD_BACKGROUND)
-            elevation = 0f
+            elevation = maxElevationPx
             clipToOutline = true
             outlineProvider = object : ViewOutlineProvider() {
                 override fun getOutline(view: View, outline: Outline) {
@@ -468,6 +541,10 @@ class MediaLongPressPreviewHelper(
                         bgContent.pivotX = bgContent.width / 2f
                         bgContent.pivotY = bgContent.height / 2f
                     }
+                    // Dim the source tile once and cache the background hierarchy in a hardware layer
+                    // so scaling it every frame doesn't re-draw the entire RecyclerView.
+                    thumbnailView.alpha = SOURCE_DIM_ALPHA
+                    enableBackgroundHardwareLayer(bgContent)
 
                     activeAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
                         duration = SHOW_DURATION_MS
@@ -485,24 +562,23 @@ class MediaLongPressPreviewHelper(
                             card.scaleY = scale
                             card.translationX = startTx * (1f - eased)
                             card.translationY = startTy * (1f - eased)
-                            card.elevation = maxElevationPx * eased
 
                             val nextRadius = startCornerRadius + (targetCornerRadiusPx - startCornerRadius) * eased
                             if (abs(nextRadius - currentCornerRadiusPx) >= OUTLINE_RADIUS_EPSILON_PX) {
                                 currentCornerRadiusPx = nextRadius
                                 card.invalidateOutline()
                             }
-
-                            thumbnailView.alpha = 1f - (1f - SOURCE_DIM_ALPHA) * eased
                         }
                         addListener(object : AnimatorListenerAdapter() {
                             private var cancelled = false
 
                             override fun onAnimationCancel(animation: Animator) {
                                 cancelled = true
+                                restoreBackgroundLayer()
                             }
 
                             override fun onAnimationEnd(animation: Animator) {
+                                restoreBackgroundLayer()
                                 if (cancelled || overlayContainer !== container) {
                                     return
                                 }
@@ -513,42 +589,46 @@ class MediaLongPressPreviewHelper(
                                 card.scaleY = 1f
                                 card.translationX = 0f
                                 card.translationY = 0f
-                                card.elevation = maxElevationPx
                                 currentCornerRadiusPx = targetCornerRadiusPx
                                 card.invalidateOutline()
-                                thumbnailView.alpha = SOURCE_DIM_ALPHA
+
+                                // Defer ExoPlayer prepare until the zoom settles so playback initialization
+                                // never competes with the opening animation frames (and is skipped on quick release).
+                                if (textureView != null && !isDismissing && !activity.isFinishing && !activity.isDestroyed) {
+                                    startVideoPlayback(
+                                        textureView = textureView,
+                                        resolvedPath = resolvedPath,
+                                        isVaultMode = isVaultMode,
+                                        vaultRef = vaultRef,
+                                        cacheKey = aspectCacheKey
+                                    )
+                                }
                             }
                         })
                         start()
                     }
 
-                    // Dispatch high-res Glide loading and video playback on the next frame so frame 0 of the zoom renders without jank.
-                    val loadRunnable = Runnable {
-                        pendingLoadRunnable = null
-                        if (overlayContainer === container && !isDismissing && !activity.isFinishing && !activity.isDestroyed) {
-                            loadHighResImage(
-                                imageView = imageView,
-                                placeholder = initialDrawable,
-                                medium = medium,
-                                resolvedPath = resolvedPath,
-                                isVaultMode = isVaultMode,
-                                vaultRef = vaultRef,
-                                skipMemoryCache = skipMemoryCache,
-                                switchToFitCenterOnReady = !hasExactAspect && !medium.isSVG() && !medium.isVideo()
-                            )
-                            if (textureView != null) {
-                                startVideoPlayback(
-                                    textureView = textureView,
+                    // Videos already display the cached grid thumbnail until ExoPlayer renders frame 1;
+                    // only images need a high-res Glide load (avoids decrypting full video blobs in Vault).
+                    if (!medium.isVideo()) {
+                        val loadRunnable = Runnable {
+                            pendingLoadRunnable = null
+                            if (overlayContainer === container && !isDismissing && !activity.isFinishing && !activity.isDestroyed) {
+                                loadHighResImage(
                                     imageView = imageView,
+                                    placeholder = initialDrawable,
+                                    medium = medium,
                                     resolvedPath = resolvedPath,
                                     isVaultMode = isVaultMode,
-                                    vaultRef = vaultRef
+                                    vaultRef = vaultRef,
+                                    skipMemoryCache = skipMemoryCache,
+                                    switchToFitCenterOnReady = !hasExactAspect && !medium.isSVG()
                                 )
                             }
                         }
+                        pendingLoadRunnable = loadRunnable
+                        container.postOnAnimation(loadRunnable)
                     }
-                    pendingLoadRunnable = loadRunnable
-                    container.postOnAnimation(loadRunnable)
                     return true
                 }
             }
@@ -562,27 +642,27 @@ class MediaLongPressPreviewHelper(
             card.scaleY = 1f
             card.translationX = 0f
             card.translationY = 0f
-            card.elevation = maxElevationPx
             currentCornerRadiusPx = targetCornerRadiusPx
             card.invalidateOutline()
             thumbnailView.alpha = SOURCE_DIM_ALPHA
-            loadHighResImage(
-                imageView = imageView,
-                placeholder = initialDrawable,
-                medium = medium,
-                resolvedPath = resolvedPath,
-                isVaultMode = isVaultMode,
-                vaultRef = vaultRef,
-                skipMemoryCache = skipMemoryCache,
-                switchToFitCenterOnReady = !hasExactAspect && !medium.isSVG() && !medium.isVideo()
-            )
             if (textureView != null) {
                 startVideoPlayback(
                     textureView = textureView,
-                    imageView = imageView,
                     resolvedPath = resolvedPath,
                     isVaultMode = isVaultMode,
-                    vaultRef = vaultRef
+                    vaultRef = vaultRef,
+                    cacheKey = aspectCacheKey
+                )
+            } else {
+                loadHighResImage(
+                    imageView = imageView,
+                    placeholder = initialDrawable,
+                    medium = medium,
+                    resolvedPath = resolvedPath,
+                    isVaultMode = isVaultMode,
+                    vaultRef = vaultRef,
+                    skipMemoryCache = skipMemoryCache,
+                    switchToFitCenterOnReady = !hasExactAspect && !medium.isSVG()
                 )
             }
         }
@@ -654,10 +734,8 @@ class MediaLongPressPreviewHelper(
         val fromScaleY = card.scaleY
         val fromTx = card.translationX
         val fromTy = card.translationY
-        val fromElevation = card.elevation
         val fromCornerRadius = currentCornerRadiusPx
         val fromCardAlpha = card.alpha
-        val fromSrcAlpha = srcThumb?.alpha ?: 1f
 
         val toScale = computeUniformScale(
             srcW = endRect.width().toFloat(),
@@ -668,6 +746,11 @@ class MediaLongPressPreviewHelper(
         val toTx = endRect.exactCenterX() - safeCenterX
         val toTy = endRect.exactCenterY() - safeCenterY
         val toCornerRadius = (START_CORNER_RADIUS_DP * density) / toScale
+
+        // Restore source alpha before capturing the background into a hardware layer so the close
+        // animation scales a static GPU texture while the opaque card fades out at the end.
+        srcThumb?.alpha = 1f
+        enableBackgroundHardwareLayer(bgContent)
 
         activeAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = HIDE_DURATION_MS
@@ -683,7 +766,6 @@ class MediaLongPressPreviewHelper(
                 card.scaleY = fromScaleY + (toScale - fromScaleY) * fraction
                 card.translationX = fromTx + (toTx - fromTx) * fraction
                 card.translationY = fromTy + (toTy - fromTy) * fraction
-                card.elevation = fromElevation * (1f - fraction)
 
                 val nextRadius = fromCornerRadius + (toCornerRadius - fromCornerRadius) * fraction
                 if (abs(nextRadius - currentCornerRadiusPx) >= OUTLINE_RADIUS_EPSILON_PX) {
@@ -695,16 +777,17 @@ class MediaLongPressPreviewHelper(
                     val fadeProgress = (fraction - CLOSE_FADE_START_FRACTION) / (1f - CLOSE_FADE_START_FRACTION)
                     card.alpha = fromCardAlpha * (1f - fadeProgress)
                 }
-                srcThumb?.alpha = fromSrcAlpha + (1f - fromSrcAlpha) * fraction
             }
             addListener(object : AnimatorListenerAdapter() {
                 private var cancelled = false
 
                 override fun onAnimationCancel(animation: Animator) {
                     cancelled = true
+                    restoreBackgroundLayer()
                 }
 
                 override fun onAnimationEnd(animation: Animator) {
+                    restoreBackgroundLayer()
                     if (!cancelled && overlayContainer === container) {
                         removeOverlayImmediately(cancelPending = false)
                     }
@@ -715,7 +798,7 @@ class MediaLongPressPreviewHelper(
     }
 
     fun release() {
-        removeOverlayImmediately()
+        removeOverlayImmediately(releasePlayer = true)
     }
 
     private fun loadHighResImage(
@@ -822,21 +905,83 @@ class MediaLongPressPreviewHelper(
     }
 
     @OptIn(UnstableApi::class)
+    private fun getOrCreateVideoPlayer(): ExoPlayer {
+        videoPlayer?.let { return it }
+
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                PREVIEW_MIN_BUFFER_MS,
+                PREVIEW_MAX_BUFFER_MS,
+                PREVIEW_BUFFER_FOR_PLAYBACK_MS,
+                PREVIEW_BUFFER_FOR_REBUFFER_MS
+            )
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build()
+
+        return ExoPlayer.Builder(activity)
+            .setLoadControl(loadControl)
+            .build()
+            .apply {
+                repeatMode = Player.REPEAT_MODE_ONE
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                        .build(),
+                    false
+                )
+                addListener(object : Player.Listener {
+                    override fun onVideoSizeChanged(videoSize: VideoSize) {
+                        val textureView = activeVideoTextureView ?: return
+                        if (textureView !== previewTextureView || isDismissing) {
+                            return
+                        }
+                        if (videoSize.width <= 0 || videoSize.height <= 0) {
+                            return
+                        }
+                        lastVideoSize = videoSize
+                        val videoAspect = ((videoSize.width * videoSize.pixelWidthHeightRatio) / videoSize.height.toFloat())
+                            .coerceIn(MIN_ASPECT_RATIO, MAX_ASPECT_RATIO)
+                        activeVideoCacheKey?.let { key ->
+                            aspectRatioCache.put(key, videoAspect)
+                        }
+                        applyVideoTransform(textureView, videoSize)
+                    }
+
+                    override fun onRenderedFirstFrame() {
+                        val textureView = activeVideoTextureView ?: return
+                        val imageView = previewImage ?: return
+                        if (textureView !== previewTextureView || isDismissing) {
+                            return
+                        }
+                        lastVideoSize?.let { applyVideoTransform(textureView, it) }
+                        textureView.animate()
+                            .alpha(1f)
+                            .setDuration(VIDEO_FADE_IN_MS)
+                            .start()
+                        imageView.animate()
+                            .alpha(0f)
+                            .setDuration(VIDEO_FADE_IN_MS)
+                            .start()
+                    }
+                })
+            }.also { videoPlayer = it }
+    }
+
+    @OptIn(UnstableApi::class)
     private fun startVideoPlayback(
         textureView: TextureView,
-        imageView: ImageView,
         resolvedPath: String,
         isVaultMode: Boolean,
-        vaultRef: VaultImageRef?
+        vaultRef: VaultImageRef?,
+        cacheKey: String?
     ) {
         if (isVaultMode && vaultRef == null) {
             return
         }
 
-        releaseVideoPlayer()
-        lastVideoSize = null
+        stopVideoPlayback()
 
-        val player = try {
+        try {
             val mediaSourceFactory = if (isVaultMode) {
                 DefaultMediaSourceFactory(VaultVideoDataSource.Factory(activity))
             } else {
@@ -847,60 +992,32 @@ class MediaLongPressPreviewHelper(
                 resolvedPath.startsWith("content://") -> resolvedPath.toUri()
                 else -> Uri.fromFile(File(resolvedPath))
             }
+            val muteVideos = activity.config.muteVideos
+            val player = getOrCreateVideoPlayer()
 
-            ExoPlayer.Builder(activity)
-                .setMediaSourceFactory(mediaSourceFactory)
+            activeVideoTextureView = textureView
+            activeVideoCacheKey = cacheKey
+            lastVideoSize = null
+
+            player.volume = if (muteVideos) 0f else 1f
+            // Disable the audio track when muted so ExoPlayer skips initializing/decoding audio.
+            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, muteVideos)
                 .build()
-                .apply {
-                    repeatMode = Player.REPEAT_MODE_ONE
-                    volume = if (activity.config.muteVideos) 0f else 1f
-                    setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-                            .build(),
-                        false
-                    )
-                    addListener(object : Player.Listener {
-                        override fun onVideoSizeChanged(videoSize: VideoSize) {
-                            if (textureView !== previewTextureView || isDismissing) {
-                                return
-                            }
-                            lastVideoSize = videoSize
-                            applyVideoTransform(textureView, videoSize)
-                        }
-
-                        override fun onRenderedFirstFrame() {
-                            if (textureView !== previewTextureView || isDismissing) {
-                                return
-                            }
-                            lastVideoSize?.let { applyVideoTransform(textureView, it) }
-                            textureView.animate()
-                                .alpha(1f)
-                                .setDuration(VIDEO_FADE_IN_MS)
-                                .start()
-                            imageView.animate()
-                                .alpha(0f)
-                                .setDuration(VIDEO_FADE_IN_MS)
-                                .start()
-                        }
-                    })
-                    setVideoTextureView(textureView)
-                    setMediaItem(MediaItem.fromUri(uri))
-                    playWhenReady = true
-                    prepare()
-                }
+            player.setVideoTextureView(textureView)
+            player.setMediaSource(mediaSourceFactory.createMediaSource(MediaItem.fromUri(uri)))
+            player.playWhenReady = true
+            player.prepare()
         } catch (_: Throwable) {
-            null
+            stopVideoPlayback()
         }
-
-        videoPlayer = player
     }
 
     private fun applyVideoTransform(textureView: TextureView, videoSize: VideoSize) {
         val videoW = videoSize.width * videoSize.pixelWidthHeightRatio
         val videoH = videoSize.height.toFloat()
-        val viewW = textureView.width.toFloat().takeIf { it > 0f } ?: currentCardWidth
-        val viewH = textureView.height.toFloat().takeIf { it > 0f } ?: currentCardHeight
+        val viewW = currentCardWidth.takeIf { it > 0f } ?: textureView.width.toFloat()
+        val viewH = currentCardHeight.takeIf { it > 0f } ?: textureView.height.toFloat()
         if (videoW <= 0f || videoH <= 0f || viewW <= 0f || viewH <= 0f) {
             return
         }
@@ -926,68 +1043,245 @@ class MediaLongPressPreviewHelper(
         textureView.setTransform(matrix)
     }
 
+    private fun stopVideoPlayback() {
+        val player = videoPlayer
+        val oldTextureView = activeVideoTextureView
+        activeVideoTextureView = null
+        activeVideoCacheKey = null
+        lastVideoSize = null
+        if (player != null) {
+            player.volume = 0f
+            player.playWhenReady = false
+            player.stop()
+            player.clearMediaItems()
+            if (oldTextureView != null) {
+                player.clearVideoTextureView(oldTextureView)
+            } else {
+                player.clearVideoSurface()
+            }
+        }
+    }
+
     private fun releaseVideoPlayer() {
         val player = videoPlayer ?: return
+        stopVideoPlayback()
         videoPlayer = null
-        lastVideoSize = null
-        player.stop()
         player.release()
     }
 
-    private fun resolveInitialAspectRatio(
+    private fun buildAspectCacheKey(
         medium: Medium,
         resolvedPath: String,
         isVaultMode: Boolean,
-        vaultRef: VaultImageRef?,
-        fallbackAspect: Float
-    ): Pair<Float, Boolean> {
-        if (medium.isVideo()) {
-            return resolveVideoAspectRatio(
-                resolvedPath = resolvedPath,
-                isVaultMode = isVaultMode,
-                vaultRef = vaultRef,
-                fallbackAspect = fallbackAspect
+        vaultRef: VaultImageRef?
+    ): String? {
+        return if (isVaultMode) {
+            vaultRef?.let { "vault:${it.id}:${it.modified}" }
+        } else {
+            "$resolvedPath:${medium.modified}"
+        }
+    }
+
+    private fun getMetadataExecutor(): ExecutorService {
+        val current = metadataExecutor
+        if (current != null && !current.isShutdown) {
+            return current
+        }
+        return Executors.newSingleThreadExecutor().also { metadataExecutor = it }
+    }
+
+    private fun resolveAspectRatioInBackground(
+        context: Context,
+        medium: Medium,
+        resolvedPath: String,
+        isVaultMode: Boolean,
+        vaultRef: VaultImageRef?
+    ): Float? {
+        return try {
+            when {
+                isVaultMode -> {
+                    // Vault thumbnails are generated with fitCenter(), so decoding only the tiny
+                    // encrypted JPEG header gives the exact upright aspect ratio without opening the video blob.
+                    val ref = vaultRef ?: return null
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    Vault.getInstance(context).withBlobs { blobs ->
+                        blobs.openThumbnail(ref.id).use { input ->
+                            BitmapFactory.decodeStream(input, null, bounds)
+                        }
+                    }
+                    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                        null
+                    } else {
+                        (bounds.outWidth.toFloat() / bounds.outHeight.toFloat())
+                            .coerceIn(MIN_ASPECT_RATIO, MAX_ASPECT_RATIO)
+                    }
+                }
+
+                medium.isVideo() -> {
+                    queryMediaStoreVideoAspectRatio(context, medium, resolvedPath)
+                        ?: retrieveVideoAspectRatio(context, resolvedPath)
+                }
+
+                medium.isSVG() || resolvedPath.startsWith("content://") -> null
+
+                else -> {
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeFile(resolvedPath, bounds)
+                    var width = bounds.outWidth
+                    var height = bounds.outHeight
+                    if (width <= 0 || height <= 0) {
+                        return null
+                    }
+
+                    val orientation = try {
+                        ExifInterface(resolvedPath).getAttributeInt(
+                            ExifInterface.TAG_ORIENTATION,
+                            ExifInterface.ORIENTATION_NORMAL
+                        )
+                    } catch (_: Throwable) {
+                        ExifInterface.ORIENTATION_NORMAL
+                    }
+                    if (orientation == ExifInterface.ORIENTATION_ROTATE_90 ||
+                        orientation == ExifInterface.ORIENTATION_ROTATE_270 ||
+                        orientation == ExifInterface.ORIENTATION_TRANSPOSE ||
+                        orientation == ExifInterface.ORIENTATION_TRANSVERSE
+                    ) {
+                        val tmp = width
+                        width = height
+                        height = tmp
+                    }
+
+                    (width.toFloat() / height.toFloat()).coerceIn(MIN_ASPECT_RATIO, MAX_ASPECT_RATIO)
+                }
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun queryMediaStoreVideoAspectRatio(
+        context: Context,
+        medium: Medium,
+        resolvedPath: String
+    ): Float? {
+        val projection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            arrayOf(
+                MediaStore.Video.Media.WIDTH,
+                MediaStore.Video.Media.HEIGHT,
+                MediaStore.Video.Media.ORIENTATION
+            )
+        } else {
+            arrayOf(
+                MediaStore.Video.Media.WIDTH,
+                MediaStore.Video.Media.HEIGHT
             )
         }
 
-        if (isVaultMode || medium.isSVG() || resolvedPath.startsWith("content://")) {
-            return fallbackAspect to false
+        val uri: Uri
+        val selection: String?
+        val selectionArgs: Array<String>?
+        when {
+            medium.mediaStoreId > 0L -> {
+                uri = ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, medium.mediaStoreId)
+                selection = null
+                selectionArgs = null
+            }
+
+            resolvedPath.startsWith("content://") -> {
+                uri = resolvedPath.toUri()
+                selection = null
+                selectionArgs = null
+            }
+
+            else -> {
+                uri = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                selection = "${MediaStore.Video.Media.DATA} = ?"
+                selectionArgs = arrayOf(resolvedPath)
+            }
         }
 
         return try {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(resolvedPath, bounds)
-            var width = bounds.outWidth
-            var height = bounds.outHeight
-            if (width <= 0 || height <= 0) {
-                return fallbackAspect to false
+            context.contentResolver.query(uri, projection, selection, selectionArgs, null)?.use { cursor ->
+                if (!cursor.moveToFirst()) {
+                    return null
+                }
+                var width = cursor.getInt(0)
+                var height = cursor.getInt(1)
+                if (width <= 0 || height <= 0) {
+                    return null
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val rotation = cursor.getInt(2)
+                    if (rotation == 90 || rotation == 270) {
+                        val tmp = width
+                        width = height
+                        height = tmp
+                    }
+                }
+                (width.toFloat() / height.toFloat()).coerceIn(MIN_ASPECT_RATIO, MAX_ASPECT_RATIO)
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun retrieveVideoAspectRatio(context: Context, resolvedPath: String): Float? {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            if (resolvedPath.startsWith("content://")) {
+                retriever.setDataSource(context, resolvedPath.toUri())
+            } else {
+                retriever.setDataSource(resolvedPath)
             }
 
-            val orientation = try {
-                ExifInterface(resolvedPath).getAttributeInt(
-                    ExifInterface.TAG_ORIENTATION,
-                    ExifInterface.ORIENTATION_NORMAL
-                )
-            } catch (_: Throwable) {
-                ExifInterface.ORIENTATION_NORMAL
+            var width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
+                ?.toIntOrNull() ?: 0
+            var height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+                ?.toIntOrNull() ?: 0
+            if (width <= 0 || height <= 0) {
+                return null
             }
-            if (orientation == ExifInterface.ORIENTATION_ROTATE_90 ||
-                orientation == ExifInterface.ORIENTATION_ROTATE_270 ||
-                orientation == ExifInterface.ORIENTATION_TRANSPOSE ||
-                orientation == ExifInterface.ORIENTATION_TRANSVERSE
-            ) {
+
+            val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)
+                ?.toIntOrNull() ?: 0
+            if (rotation == 90 || rotation == 270) {
                 val tmp = width
                 width = height
                 height = tmp
             }
 
-            (width.toFloat() / height.toFloat()).coerceIn(MIN_ASPECT_RATIO, MAX_ASPECT_RATIO) to true
+            (width.toFloat() / height.toFloat()).coerceIn(MIN_ASPECT_RATIO, MAX_ASPECT_RATIO)
         } catch (_: Throwable) {
-            fallbackAspect to false
+            null
+        } finally {
+            try {
+                retriever.release()
+            } catch (_: Throwable) {
+            }
         }
     }
 
-    private fun removeOverlayImmediately(cancelPending: Boolean = true) {
+    private fun enableBackgroundHardwareLayer(view: View?) {
+        if (view == null || savedBgLayerType != null) {
+            return
+        }
+        savedBgLayerType = view.layerType
+        if (view.layerType != View.LAYER_TYPE_HARDWARE) {
+            view.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        }
+    }
+
+    private fun restoreBackgroundLayer() {
+        val saved = savedBgLayerType ?: return
+        savedBgLayerType = null
+        backgroundContentView?.let { content ->
+            if (content.layerType != saved) {
+                content.setLayerType(saved, null)
+            }
+        }
+    }
+
+    private fun removeOverlayImmediately(cancelPending: Boolean = true, releasePlayer: Boolean = false) {
         if (cancelPending) {
             cancelPendingPreview()
         }
@@ -998,9 +1292,16 @@ class MediaLongPressPreviewHelper(
         pendingLoadRunnable = null
         activeAnimator?.cancel()
         activeAnimator = null
+        restoreBackgroundLayer()
         detachSourceListener()
 
-        releaseVideoPlayer()
+        if (releasePlayer || activity.isFinishing || activity.isDestroyed) {
+            releaseVideoPlayer()
+            metadataExecutor?.shutdownNow()
+            metadataExecutor = null
+        } else {
+            stopVideoPlayback()
+        }
         previewTextureView?.animate()?.cancel()
         previewImage?.let { image ->
             image.animate().cancel()
@@ -1030,8 +1331,11 @@ class MediaLongPressPreviewHelper(
     }
 
     private fun cancelPendingPreview() {
+        pendingRequestId++
         pendingPreviewRunnable?.let { mainHandler.removeCallbacks(it) }
         pendingPreviewRunnable = null
+        pendingAspectTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
+        pendingAspectTimeoutRunnable = null
         pendingSourceView = null
     }
 
@@ -1108,85 +1412,18 @@ class MediaLongPressPreviewHelper(
         private const val BACKGROUND_DIM_SCALE = 0.945f
         private const val SOURCE_DIM_ALPHA = 0.15f
         private const val PREVIEW_DELAY_MS = 200L
+        private const val ASPECT_WAIT_TIMEOUT_MS = 150L
         private const val SHOW_DURATION_MS = 260L
         private const val HIDE_DURATION_MS = 200L
         private const val VIDEO_FADE_IN_MS = 120L
         private const val CLOSE_FADE_START_FRACTION = 0.78f
-        private const val OUTLINE_RADIUS_EPSILON_PX = 0.25f
+        private const val OUTLINE_RADIUS_EPSILON_PX = 1f
         private const val MIN_ASPECT_RATIO = 0.1f
         private const val MAX_ASPECT_RATIO = 10f
+        private const val ASPECT_RATIO_CACHE_SIZE = 64
+        private const val PREVIEW_MIN_BUFFER_MS = 1500
+        private const val PREVIEW_MAX_BUFFER_MS = 4000
+        private const val PREVIEW_BUFFER_FOR_PLAYBACK_MS = 400
+        private const val PREVIEW_BUFFER_FOR_REBUFFER_MS = 800
     }
-
-    private fun resolveVideoAspectRatio(
-        resolvedPath: String,
-        isVaultMode: Boolean,
-        vaultRef: VaultImageRef?,
-        fallbackAspect: Float
-    ): Pair<Float, Boolean> {
-        val retriever = MediaMetadataRetriever()
-        var vaultChannel: SeekableByteChannel? = null
-        return try {
-            when {
-                isVaultMode -> {
-                    val ref = vaultRef ?: return fallbackAspect to false
-                    val channel = Vault.getInstance(activity).withBlobs { blobs ->
-                        blobs.openSeekableBlob(ref.id)
-                    } ?: return fallbackAspect to false
-                    vaultChannel = channel
-                    retriever.setDataSource(PreviewChannelDataSource(channel))
-                }
-
-                resolvedPath.startsWith("content://") -> {
-                    retriever.setDataSource(activity, resolvedPath.toUri())
-                }
-
-                else -> {
-                    retriever.setDataSource(resolvedPath)
-                }
-            }
-
-            var width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
-                ?.toIntOrNull() ?: 0
-            var height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
-                ?.toIntOrNull() ?: 0
-            if (width <= 0 || height <= 0) {
-                return fallbackAspect to false
-            }
-
-            val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)
-                ?.toIntOrNull() ?: 0
-            if (rotation == 90 || rotation == 270) {
-                val tmp = width
-                width = height
-                height = tmp
-            }
-
-            (width.toFloat() / height.toFloat()).coerceIn(MIN_ASPECT_RATIO, MAX_ASPECT_RATIO) to true
-        } catch (_: Throwable) {
-            fallbackAspect to false
-        } finally {
-            try {
-                retriever.release()
-            } catch (_: Throwable) {
-            }
-            try {
-                vaultChannel?.close()
-            } catch (_: Throwable) {
-            }
-        }
-    }
-}
-
-private class PreviewChannelDataSource(private val channel: SeekableByteChannel) : MediaDataSource() {
-    override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
-        if (position >= channel.size()) {
-            return -1
-        }
-        channel.position(position)
-        return channel.read(ByteBuffer.wrap(buffer, offset, size))
-    }
-
-    override fun getSize(): Long = channel.size()
-
-    override fun close() = Unit
 }
