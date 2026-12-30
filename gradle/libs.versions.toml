@@ -7,7 +7,7 @@ ksp = "2.3.16"
 detekt = "2.0.0-alpha.8"
 detektCompose = "0.7.0"
 #AndroidX
-androidx-biometric = "1.4.0-alpha02"
+androidx-biometric = "1.4.0"
 androidx-activity-compose = "1.12.4"
 androidx-compose = "1.7.6"
 androidx-compose-material3 = "1.4.0"
