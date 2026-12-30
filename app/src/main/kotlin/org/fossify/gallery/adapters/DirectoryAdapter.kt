@@ -894,11 +894,11 @@ class DirectoryAdapter(
             .map { FileDirItem(it, it.getFilenameFromPath()) }
             .toMutableList() as ArrayList
 
-        if (!isCopyOperation && paths.any { it.startsWith(recycleBinPath) }) {
+        if (!isCopyOperation && (paths.any { it.startsWith(recycleBinPath) } || selectedFolders.contains(RECYCLE_BIN))) {
             activity.toast(org.fossify.commons.R.string.moving_recycle_bin_items_disabled, Toast.LENGTH_LONG)
         }
 
-        val transferableFolders = selectedFolders.filter { isCopyOperation || !it.startsWith(recycleBinPath) }
+        val transferableFolders = selectedFolders.filter { it != RECYCLE_BIN && (isCopyOperation || !it.startsWith(recycleBinPath)) }
         if (fileDirItems.isEmpty() && transferableFolders.isEmpty()) {
             return
         }
