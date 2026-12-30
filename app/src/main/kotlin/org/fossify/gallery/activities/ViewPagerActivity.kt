@@ -1099,7 +1099,7 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
         }
 
         val favoriteIcon =
-            if (medium.isFavorite) org.fossify.commons.R.drawable.ic_star_vector else org.fossify.commons.R.drawable.ic_star_outline_vector
+            if (medium.isFavorite) R.drawable.ic_favorite_filled_vector else R.drawable.ic_favorite_outline_vector
         binding.bottomActions.bottomFavorite.setImageResource(favoriteIcon)
 
         val hideIcon =

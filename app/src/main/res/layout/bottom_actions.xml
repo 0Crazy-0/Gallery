@@ -17,7 +17,7 @@
         android:background="?attr/selectableItemBackgroundBorderless"
         android:contentDescription="@string/toggle_favorite"
         android:padding="@dimen/normal_margin"
-        android:src="@drawable/ic_star_outline_vector"
+        android:src="@drawable/ic_favorite_outline_vector"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toStartOf="@+id/bottom_edit"
         app:layout_constraintHorizontal_bias="0.5"
