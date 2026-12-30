@@ -11,6 +11,7 @@ import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Outline
 import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.drawable.Animatable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.PictureDrawable
@@ -82,6 +83,42 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
+/** Where the preview has to land: the pixels the grid thumbnail actually shows, in host coordinates. */
+private class ThumbnailCell(
+    val content: RectF,
+    val clip: RectF,
+    val cornerRadiusPx: Float
+)
+
+/** One animation state of the preview card. [clip] is in host coordinates. */
+private class CardFrame(
+    val scale: Float,
+    val translationX: Float,
+    val translationY: Float,
+    val clip: RectF,
+    val cornerRadiusPx: Float,
+    val elevationPx: Float,
+    val backgroundAlpha: Float
+) {
+    fun lerpTo(to: CardFrame, fraction: Float): CardFrame {
+        fun mix(start: Float, end: Float) = start + (end - start) * fraction
+        return CardFrame(
+            scale = mix(scale, to.scale),
+            translationX = mix(translationX, to.translationX),
+            translationY = mix(translationY, to.translationY),
+            clip = RectF(
+                mix(clip.left, to.clip.left),
+                mix(clip.top, to.clip.top),
+                mix(clip.right, to.clip.right),
+                mix(clip.bottom, to.clip.bottom)
+            ),
+            cornerRadiusPx = mix(cornerRadiusPx, to.cornerRadiusPx),
+            elevationPx = mix(elevationPx, to.elevationPx),
+            backgroundAlpha = mix(backgroundAlpha, to.backgroundAlpha)
+        )
+    }
+}
+
 /**
  * Displays a temporary zoom preview overlay while the user holds down a media thumbnail
  * in selection mode, animating from and back to the item's on-screen bounds.
@@ -104,7 +141,9 @@ class MediaLongPressPreviewHelper(
     private var backgroundContentView: View? = null
     private var savedBgLayerType: Int? = null
     private var sourceView: View? = null
-    private var sourceThumbnailView: View? = null
+    private var sourceThumbnailView: ImageView? = null
+    private var hiddenSourceView: View? = null
+    private var hiddenSourceAlpha = 1f
     private var sourceFileTypeView: View? = null
     private var activeAnimator: ValueAnimator? = null
     private var attachListener: View.OnAttachStateChangeListener? = null
@@ -119,8 +158,13 @@ class MediaLongPressPreviewHelper(
     private var maxPreviewHeight = 0f
     private var currentCardWidth = 0f
     private var currentCardHeight = 0f
-    private var currentCornerRadiusPx = 0f
     private var targetCornerRadiusPx = 0f
+    private var thumbnailCornerRadiusPx = 0f
+    private var sourceCell: ThumbnailCell? = null
+    private var currentFrame: CardFrame? = null
+    private val cardBounds = RectF()
+    private val cardClip = Rect()
+    private var cardClipRadiusPx = 0f
     private var maxElevationPx = 0f
     private val mainHandler = Handler(Looper.getMainLooper())
     private var metadataExecutor: ExecutorService? = null
@@ -136,7 +180,6 @@ class MediaLongPressPreviewHelper(
     private val touchSlopPx: Float by lazy {
         ViewConfiguration.get(activity).scaledTouchSlop.toFloat()
     }
-    private val startRect = Rect()
 
     val isShowing: Boolean
         get() = overlayContainer != null && !isDismissing
@@ -152,6 +195,7 @@ class MediaLongPressPreviewHelper(
         mediumAt: (Int) -> Medium?,
         hasOTGConnected: Boolean,
         isVaultMode: Boolean,
+        isListViewType: Boolean,
         vaultThumbnails: () -> Map<String, VaultImageRef>,
         animateGifs: () -> Boolean,
         skipMemoryCache: (String) -> Boolean = { false }
@@ -233,6 +277,7 @@ class MediaLongPressPreviewHelper(
                     medium = medium,
                     resolvedPath = resolvedPath,
                     isVaultMode = isVaultMode,
+                    isListViewType = isListViewType,
                     vaultRef = vaultRef,
                     animateGifs = animateGifs(),
                     skipMemoryCache = skipMemoryCache(resolvedPath),
@@ -343,6 +388,7 @@ class MediaLongPressPreviewHelper(
         medium: Medium,
         resolvedPath: String,
         isVaultMode: Boolean,
+        isListViewType: Boolean,
         vaultRef: VaultImageRef?,
         animateGifs: Boolean,
         skipMemoryCache: Boolean,
@@ -356,22 +402,11 @@ class MediaLongPressPreviewHelper(
         removeOverlayImmediately(cancelPending = false)
 
         val density = activity.resources.displayMetrics.density
-        val location = IntArray(2)
-        thumbnailView.getLocationInWindow(location)
         val thumbW = thumbnailView.width
         val thumbH = thumbnailView.height
         if (thumbW <= 0 || thumbH <= 0) {
             return
         }
-
-        val hostLocation = IntArray(2)
-        host.getLocationInWindow(hostLocation)
-        startRect.set(
-            location[0] - hostLocation[0],
-            location[1] - hostLocation[1],
-            location[0] - hostLocation[0] + thumbW,
-            location[1] - hostLocation[1] + thumbH
-        )
 
         val insets = ViewCompat.getRootWindowInsets(host)
             ?.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
@@ -422,16 +457,27 @@ class MediaLongPressPreviewHelper(
         )
 
         targetCornerRadiusPx = CARD_CORNER_RADIUS_DP * density
-        currentCornerRadiusPx = targetCornerRadiusPx
         maxElevationPx = CARD_ELEVATION_DP * density
+        thumbnailCornerRadiusPx = when {
+            isListViewType ->
+                activity.resources.getDimension(org.fossify.commons.R.dimen.rounded_corner_radius_small)
+
+            activity.config.fileRoundedCorners ->
+                activity.resources.getDimension(org.fossify.commons.R.dimen.rounded_corner_radius_big)
+
+            else -> 0f
+        }
 
         val card = FrameLayout(activity).apply {
             setBackgroundColor(PREVIEW_CARD_BACKGROUND)
             elevation = maxElevationPx
             clipToOutline = true
+            // The outline may reach past the card while it morphs into a square tile, so the
+            // center-cropped media has to be able to draw its full extent there.
+            clipChildren = false
             outlineProvider = object : ViewOutlineProvider() {
                 override fun getOutline(view: View, outline: Outline) {
-                    outline.setRoundRect(0, 0, view.width, view.height, currentCornerRadiusPx)
+                    outline.setRoundRect(cardClip, cardClipRadiusPx)
                 }
             }
         }
@@ -470,7 +516,16 @@ class MediaLongPressPreviewHelper(
             leftMargin = (safeCenterX - targetW / 2f).roundToInt()
             topMargin = (safeCenterY - targetH / 2f).roundToInt()
         }
+        container.clipChildren = false
         container.addView(card, cardParams)
+        cardBounds.set(
+            cardParams.leftMargin.toFloat(),
+            cardParams.topMargin.toFloat(),
+            (cardParams.leftMargin + cardParams.width).toFloat(),
+            (cardParams.topMargin + cardParams.height).toFloat()
+        )
+        cardClip.set(0, 0, cardParams.width, cardParams.height)
+        cardClipRadiusPx = targetCornerRadiusPx
         host.addView(
             container,
             ViewGroup.LayoutParams(
@@ -493,6 +548,10 @@ class MediaLongPressPreviewHelper(
         backgroundContentView = bgContent
         sourceView = itemView
         sourceThumbnailView = thumbnailView
+        val cell = captureThumbnailCell(thumbnailView, itemView, host, bgContent)
+        sourceCell = cell
+        // Same as drag to dismiss: grid tiles disappear as a whole, list rows only lose the thumbnail.
+        val viewToHide: View = if (isListViewType) thumbnailView else itemView
         sourceFileTypeView = itemView.findViewById(R.id.file_type)
         isDismissing = false
 
@@ -506,25 +565,6 @@ class MediaLongPressPreviewHelper(
         }
         attachListener = listener
         itemView.addOnAttachStateChangeListener(listener)
-
-        val startScale = computeUniformScale(
-            srcW = startRect.width().toFloat(),
-            srcH = startRect.height().toFloat(),
-            dstW = targetW,
-            dstH = targetH
-        )
-        val startTx = startRect.exactCenterX() - safeCenterX
-        val startTy = startRect.exactCenterY() - safeCenterY
-        val startCornerRadius = (START_CORNER_RADIUS_DP * density) / startScale
-
-        card.pivotX = targetW / 2f
-        card.pivotY = targetH / 2f
-        card.scaleX = startScale
-        card.scaleY = startScale
-        card.translationX = startTx
-        card.translationY = startTy
-        currentCornerRadiusPx = startCornerRadius
-        card.invalidateOutline()
 
         if (areAnimationsEnabled()) {
             val onPreDraw = object : ViewTreeObserver.OnPreDrawListener {
@@ -543,11 +583,11 @@ class MediaLongPressPreviewHelper(
                         bgContent.pivotX = bgContent.width / 2f
                         bgContent.pivotY = bgContent.height / 2f
                     }
-                    // Dim the source tile once and cache the background hierarchy in a hardware layer
+                    // Start exactly on top of the tile; the media is only measurable after layout.
+                    applyFrame(cellFrame(cell))
+                    // Hide the source tile once and cache the background hierarchy in a hardware layer
                     // so scaling it every frame doesn't re-draw the entire RecyclerView.
-                    thumbnailView.alpha = SOURCE_DIM_ALPHA
-                    // The badge is a sibling of the thumbnail, so dimming the latter leaves it floating.
-                    sourceFileTypeView?.alpha = 0f
+                    hideSource(viewToHide)
                     enableBackgroundHardwareLayer(bgContent)
 
                     activeAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
@@ -561,17 +601,7 @@ class MediaLongPressPreviewHelper(
                             bgContent?.scaleX = bgScale
                             bgContent?.scaleY = bgScale
 
-                            val scale = startScale + (1f - startScale) * eased
-                            card.scaleX = scale
-                            card.scaleY = scale
-                            card.translationX = startTx * (1f - eased)
-                            card.translationY = startTy * (1f - eased)
-
-                            val nextRadius = startCornerRadius + (targetCornerRadiusPx - startCornerRadius) * eased
-                            if (abs(nextRadius - currentCornerRadiusPx) >= OUTLINE_RADIUS_EPSILON_PX) {
-                                currentCornerRadiusPx = nextRadius
-                                card.invalidateOutline()
-                            }
+                            applyFrame(cellFrame(cell).lerpTo(expandedFrame(), eased))
                         }
                         addListener(object : AnimatorListenerAdapter() {
                             private var cancelled = false
@@ -589,12 +619,7 @@ class MediaLongPressPreviewHelper(
                                 scrim.alpha = MAX_SCRIM_ALPHA
                                 bgContent?.scaleX = BACKGROUND_DIM_SCALE
                                 bgContent?.scaleY = BACKGROUND_DIM_SCALE
-                                card.scaleX = 1f
-                                card.scaleY = 1f
-                                card.translationX = 0f
-                                card.translationY = 0f
-                                currentCornerRadiusPx = targetCornerRadiusPx
-                                card.invalidateOutline()
+                                applyFrame(expandedFrame())
 
                                 // Defer ExoPlayer prepare until the zoom settles so playback initialization
                                 // never competes with the opening animation frames (and is skipped on quick release).
@@ -642,14 +667,8 @@ class MediaLongPressPreviewHelper(
             scrim.alpha = MAX_SCRIM_ALPHA
             bgContent?.scaleX = BACKGROUND_DIM_SCALE
             bgContent?.scaleY = BACKGROUND_DIM_SCALE
-            card.scaleX = 1f
-            card.scaleY = 1f
-            card.translationX = 0f
-            card.translationY = 0f
-            currentCornerRadiusPx = targetCornerRadiusPx
-            card.invalidateOutline()
-            thumbnailView.alpha = SOURCE_DIM_ALPHA
-            sourceFileTypeView?.alpha = 0f
+            applyFrame(expandedFrame())
+            hideSource(viewToHide)
             if (textureView != null) {
                 startVideoPlayback(
                     textureView = textureView,
@@ -679,6 +698,8 @@ class MediaLongPressPreviewHelper(
             return
         }
 
+        // Nothing has been drawn yet, so there is nothing to animate back.
+        val isAwaitingFirstFrame = preDrawListener != null
         detachPreDrawListener()
         pendingLoadRunnable?.let { container.removeCallbacks(it) }
         pendingLoadRunnable = null
@@ -694,9 +715,15 @@ class MediaLongPressPreviewHelper(
         val scrim = scrimView
         val card = previewCard
         val srcThumb = sourceThumbnailView
+        val srcItem = sourceView
         val bgContent = backgroundContentView
+        val host = container.parent as? ViewGroup
+        val fromFrame = currentFrame
+        val openedCell = sourceCell
 
-        if (immediate || !areAnimationsEnabled() || scrim == null || card == null) {
+        if (immediate || isAwaitingFirstFrame || !areAnimationsEnabled() || scrim == null || card == null ||
+            host == null || fromFrame == null || openedCell == null
+        ) {
             removeOverlayImmediately()
             return
         }
@@ -704,58 +731,19 @@ class MediaLongPressPreviewHelper(
         isDismissing = true
         detachSourceListener()
 
-        val endRect = Rect(startRect)
-        val host = container.parent as? ViewGroup
-        if (srcThumb != null && srcThumb.isAttachedToWindow && srcThumb.width > 0 && srcThumb.height > 0 && host != null) {
-            val loc = IntArray(2)
-            val hostLoc = IntArray(2)
-            srcThumb.getLocationInWindow(loc)
-            host.getLocationInWindow(hostLoc)
-            val scaledLeft = (loc[0] - hostLoc[0]).toFloat()
-            val scaledTop = (loc[1] - hostLoc[1]).toFloat()
-            val scaledW = srcThumb.width.toFloat()
-            val scaledH = srcThumb.height.toFloat()
-
-            // Invert the active background depth scale so the preview lands on the tile's final unscaled bounds.
-            val bgScale = bgContent?.scaleX?.takeIf { it > 0.01f } ?: 1f
-            val pivotX = if (bgContent != null) bgContent.left + bgContent.pivotX else host.width / 2f
-            val pivotY = if (bgContent != null) bgContent.top + bgContent.pivotY else host.height / 2f
-            val unscaledCenterX = pivotX + ((scaledLeft + scaledW / 2f) - pivotX) / bgScale
-            val unscaledCenterY = pivotY + ((scaledTop + scaledH / 2f) - pivotY) / bgScale
-            val unscaledW = scaledW / bgScale
-            val unscaledH = scaledH / bgScale
-            endRect.set(
-                (unscaledCenterX - unscaledW / 2f).roundToInt(),
-                (unscaledCenterY - unscaledH / 2f).roundToInt(),
-                (unscaledCenterX + unscaledW / 2f).roundToInt(),
-                (unscaledCenterY + unscaledH / 2f).roundToInt()
-            )
+        val endCell = if (srcThumb != null && srcItem != null && srcThumb.isAttachedToWindow &&
+            srcThumb.width > 0 && srcThumb.height > 0
+        ) {
+            captureThumbnailCell(srcThumb, srcItem, host, bgContent)
+        } else {
+            openedCell
         }
 
-        val density = activity.resources.displayMetrics.density
         val fromScrimAlpha = scrim.alpha
         val fromBgScale = bgContent?.scaleX ?: 1f
-        val fromScaleX = card.scaleX
-        val fromScaleY = card.scaleY
-        val fromTx = card.translationX
-        val fromTy = card.translationY
-        val fromCornerRadius = currentCornerRadiusPx
-        val fromCardAlpha = card.alpha
 
-        val toScale = computeUniformScale(
-            srcW = endRect.width().toFloat(),
-            srcH = endRect.height().toFloat(),
-            dstW = max(1f, currentCardWidth),
-            dstH = max(1f, currentCardHeight)
-        )
-        val toTx = endRect.exactCenterX() - safeCenterX
-        val toTy = endRect.exactCenterY() - safeCenterY
-        val toCornerRadius = (START_CORNER_RADIUS_DP * density) / toScale
-
-        // Restore source alpha before capturing the background into a hardware layer so the close
-        // animation scales a static GPU texture while the opaque card fades out at the end.
-        srcThumb?.alpha = 1f
-        sourceFileTypeView?.alpha = 1f
+        // The source tile stays hidden until the card has landed on it, so the media is never
+        // on screen twice; the hardware layer lets the background scale without re-drawing.
         enableBackgroundHardwareLayer(bgContent)
 
         activeAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
@@ -767,22 +755,7 @@ class MediaLongPressPreviewHelper(
                 val bgScale = fromBgScale + (1f - fromBgScale) * fraction
                 bgContent?.scaleX = bgScale
                 bgContent?.scaleY = bgScale
-
-                card.scaleX = fromScaleX + (toScale - fromScaleX) * fraction
-                card.scaleY = fromScaleY + (toScale - fromScaleY) * fraction
-                card.translationX = fromTx + (toTx - fromTx) * fraction
-                card.translationY = fromTy + (toTy - fromTy) * fraction
-
-                val nextRadius = fromCornerRadius + (toCornerRadius - fromCornerRadius) * fraction
-                if (abs(nextRadius - currentCornerRadiusPx) >= OUTLINE_RADIUS_EPSILON_PX) {
-                    currentCornerRadiusPx = nextRadius
-                    card.invalidateOutline()
-                }
-
-                if (fraction > CLOSE_FADE_START_FRACTION) {
-                    val fadeProgress = (fraction - CLOSE_FADE_START_FRACTION) / (1f - CLOSE_FADE_START_FRACTION)
-                    card.alpha = fromCardAlpha * (1f - fadeProgress)
-                }
+                applyFrame(fromFrame.lerpTo(cellFrame(endCell), fraction))
             }
             addListener(object : AnimatorListenerAdapter() {
                 private var cancelled = false
@@ -794,13 +767,173 @@ class MediaLongPressPreviewHelper(
 
                 override fun onAnimationEnd(animation: Animator) {
                     restoreBackgroundLayer()
-                    if (!cancelled && overlayContainer === container) {
-                        removeOverlayImmediately(cancelPending = false)
+                    if (cancelled || overlayContainer !== container) {
+                        return
+                    }
+
+                    // Bring the tile back underneath the card first and drop the overlay on the
+                    // next frame, so the hand-off has no blank frame and no cross-fade.
+                    restoreSource()
+                    val removeOverlay = Runnable {
+                        if (overlayContainer === container) {
+                            removeOverlayImmediately(cancelPending = false)
+                        }
+                    }
+                    if (container.isAttachedToWindow) {
+                        container.postOnAnimation(removeOverlay)
+                    } else {
+                        removeOverlay.run()
                     }
                 }
             })
             start()
         }
+    }
+
+    private fun captureThumbnailCell(
+        thumbnail: ImageView,
+        itemView: View,
+        host: View,
+        bgContent: View?
+    ): ThumbnailCell {
+        // Measure the tile as it will look once the background depth scale is gone.
+        val savedScaleX = bgContent?.scaleX ?: 1f
+        val savedScaleY = bgContent?.scaleY ?: 1f
+        bgContent?.scaleX = 1f
+        bgContent?.scaleY = 1f
+
+        val location = IntArray(2)
+        val hostLocation = IntArray(2)
+        thumbnail.getLocationInWindow(location)
+        host.getLocationInWindow(hostLocation)
+        val visibleBounds = Rect()
+        val hasVisibleBounds = (itemView.parent as? View)?.getGlobalVisibleRect(visibleBounds) == true
+
+        bgContent?.scaleX = savedScaleX
+        bgContent?.scaleY = savedScaleY
+
+        val left = (location[0] - hostLocation[0]).toFloat()
+        val top = (location[1] - hostLocation[1]).toFloat()
+        val tile = RectF(left, top, left + thumbnail.width, top + thumbnail.height)
+
+        // Cropped thumbnails fill the tile while uncropped ones are letterboxed inside it.
+        // The CENTER scale type is only used for the error icon, which isn't the media itself.
+        val content = RectF(tile)
+        val drawable = thumbnail.drawable
+        if (drawable != null && drawable.intrinsicWidth > 0 && drawable.intrinsicHeight > 0 &&
+            thumbnail.scaleType != ImageView.ScaleType.CENTER
+        ) {
+            val drawn = RectF(0f, 0f, drawable.intrinsicWidth.toFloat(), drawable.intrinsicHeight.toFloat())
+            thumbnail.imageMatrix.mapRect(drawn)
+            drawn.offset(left + thumbnail.paddingLeft, top + thumbnail.paddingTop)
+            if (drawn.intersect(tile)) {
+                content.set(drawn)
+            }
+        }
+
+        // Don't let the landing card cover toolbars when the tile is only partially scrolled in.
+        val clip = RectF(content)
+        if (hasVisibleBounds) {
+            val visible = RectF(visibleBounds)
+            visible.offset(-hostLocation[0].toFloat(), -hostLocation[1].toFloat())
+            if (!clip.intersect(visible)) {
+                clip.set(content)
+            }
+        }
+
+        return ThumbnailCell(content, clip, thumbnailCornerRadiusPx)
+    }
+
+    /** Bounds of the media as currently drawn, in card coordinates. May exceed the card when cropped. */
+    private fun cardMediaBounds(): RectF {
+        val full = RectF(0f, 0f, cardBounds.width(), cardBounds.height())
+        val texture = previewTextureView
+        if (texture != null && texture.alpha > 0.5f) {
+            return full.also { texture.getTransform(Matrix()).mapRect(it) }
+        }
+
+        val image = previewImage ?: return full
+        val drawable = image.drawable ?: return full
+        if (drawable.intrinsicWidth <= 0 || drawable.intrinsicHeight <= 0) {
+            return full
+        }
+
+        val bounds = RectF(0f, 0f, drawable.intrinsicWidth.toFloat(), drawable.intrinsicHeight.toFloat())
+        image.imageMatrix.mapRect(bounds)
+        return bounds
+    }
+
+    private fun expandedFrame() = CardFrame(
+        scale = 1f,
+        translationX = 0f,
+        translationY = 0f,
+        clip = RectF(cardBounds),
+        cornerRadiusPx = targetCornerRadiusPx,
+        elevationPx = maxElevationPx,
+        backgroundAlpha = 1f
+    )
+
+    // Recomputed on every frame because the high-res image can replace the thumbnail mid-flight.
+    private fun cellFrame(cell: ThumbnailCell): CardFrame {
+        val media = cardMediaBounds()
+        val scale = max(
+            cell.content.width() / max(1f, media.width()),
+            cell.content.height() / max(1f, media.height())
+        )
+        return CardFrame(
+            scale = scale,
+            translationX = cell.content.centerX() - cardBounds.centerX() -
+                (media.centerX() - cardBounds.width() / 2f) * scale,
+            translationY = cell.content.centerY() - cardBounds.centerY() -
+                (media.centerY() - cardBounds.height() / 2f) * scale,
+            clip = cell.clip,
+            cornerRadiusPx = cell.cornerRadiusPx,
+            elevationPx = 0f,
+            backgroundAlpha = 0f
+        )
+    }
+
+    private fun applyFrame(frame: CardFrame) {
+        val card = previewCard ?: return
+        val scale = max(0.01f, frame.scale)
+        card.pivotX = cardBounds.width() / 2f
+        card.pivotY = cardBounds.height() / 2f
+        card.scaleX = scale
+        card.scaleY = scale
+        card.translationX = frame.translationX
+        card.translationY = frame.translationY
+        card.elevation = frame.elevationPx
+        card.background?.mutate()?.alpha = (frame.backgroundAlpha * 255f).roundToInt().coerceIn(0, 255)
+
+        val centerX = cardBounds.centerX() + frame.translationX
+        val centerY = cardBounds.centerY() + frame.translationY
+        val halfW = cardBounds.width() / 2f
+        val halfH = cardBounds.height() / 2f
+        cardClip.set(
+            ((frame.clip.left - centerX) / scale + halfW).roundToInt(),
+            ((frame.clip.top - centerY) / scale + halfH).roundToInt(),
+            ((frame.clip.right - centerX) / scale + halfW).roundToInt(),
+            ((frame.clip.bottom - centerY) / scale + halfH).roundToInt()
+        )
+        cardClipRadiusPx = frame.cornerRadiusPx / scale
+        card.invalidateOutline()
+        currentFrame = frame
+    }
+
+    private fun hideSource(view: View) {
+        restoreSource()
+        hiddenSourceView = view
+        hiddenSourceAlpha = view.alpha
+        view.alpha = 0f
+        // In list rows the badge isn't part of the thumbnail, so it has to be hidden on its own.
+        sourceFileTypeView?.alpha = 0f
+    }
+
+    private fun restoreSource() {
+        val view = hiddenSourceView ?: return
+        hiddenSourceView = null
+        view.alpha = hiddenSourceAlpha
+        sourceFileTypeView?.alpha = 1f
     }
 
     fun release() {
@@ -1316,8 +1449,7 @@ class MediaLongPressPreviewHelper(
                 Glide.with(activity).clear(image)
             }
         }
-        sourceThumbnailView?.alpha = 1f
-        sourceFileTypeView?.alpha = 1f
+        restoreSource()
         backgroundContentView?.let { content ->
             content.scaleX = 1f
             content.scaleY = 1f
@@ -1335,6 +1467,8 @@ class MediaLongPressPreviewHelper(
         sourceView = null
         sourceThumbnailView = null
         sourceFileTypeView = null
+        sourceCell = null
+        currentFrame = null
         isDismissing = false
     }
 
@@ -1394,10 +1528,6 @@ class MediaLongPressPreviewHelper(
         return max(1f, width) to max(1f, height)
     }
 
-    private fun computeUniformScale(srcW: Float, srcH: Float, dstW: Float, dstH: Float): Float {
-        return min(srcW / max(1f, dstW), srcH / max(1f, dstH)).coerceIn(0.05f, 1f)
-    }
-
     // Match Android/VaultScreenTransition default (1f) because commons' areSystemAnimationsEnabled defaults to 0f when unset.
     private fun areAnimationsEnabled(): Boolean {
         return Settings.Global.getFloat(
@@ -1412,20 +1542,16 @@ class MediaLongPressPreviewHelper(
         private const val VERTICAL_MARGIN_DP = 14f
         private const val MAX_WIDTH_FRACTION = 0.98f
         private const val MAX_HEIGHT_FRACTION = 0.92f
-        private const val START_CORNER_RADIUS_DP = 6f
         private const val CARD_CORNER_RADIUS_DP = 14f
         private const val CARD_ELEVATION_DP = 24f
         private const val PREVIEW_CARD_BACKGROUND = 0xFF141414.toInt()
         private const val MAX_SCRIM_ALPHA = 0.78f
         private const val BACKGROUND_DIM_SCALE = 0.945f
-        private const val SOURCE_DIM_ALPHA = 0.15f
         private const val PREVIEW_DELAY_MS = 200L
         private const val ASPECT_WAIT_TIMEOUT_MS = 150L
         private const val SHOW_DURATION_MS = 260L
-        private const val HIDE_DURATION_MS = 200L
+        private const val HIDE_DURATION_MS = 220L
         private const val VIDEO_FADE_IN_MS = 120L
-        private const val CLOSE_FADE_START_FRACTION = 0.78f
-        private const val OUTLINE_RADIUS_EPSILON_PX = 1f
         private const val MIN_ASPECT_RATIO = 0.1f
         private const val MAX_ASPECT_RATIO = 10f
         private const val ASPECT_RATIO_CACHE_SIZE = 64

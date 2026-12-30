@@ -254,6 +254,7 @@ class DirectoryAdapter(
                 },
                 hasOTGConnected = hasOTGConnected,
                 isVaultMode = isVaultMode,
+                isListViewType = isListViewType,
                 vaultThumbnails = { vaultThumbnails },
                 animateGifs = { animateGifs }
             )

@@ -195,6 +195,7 @@ class MediaAdapter(
             mediumAt = { pos -> media.getOrNull(pos) as? Medium },
             hasOTGConnected = hasOTGConnected,
             isVaultMode = isVaultMode,
+            isListViewType = isListViewType,
             vaultThumbnails = { vaultThumbnails },
             animateGifs = { animateGifs },
             skipMemoryCache = { path -> rotatedImagePaths.contains(path) }
