@@ -30,7 +30,6 @@ import android.view.animation.DecelerateInterpolator
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.content.res.AppCompatResources
-import androidx.core.graphics.drawable.toDrawable
 import androidx.exifinterface.media.ExifInterface
 import androidx.print.PrintHelper
 import androidx.viewpager.widget.ViewPager
@@ -127,6 +126,7 @@ import org.fossify.gallery.extensions.setAs
 import org.fossify.gallery.extensions.shareMediumPath
 import org.fossify.gallery.extensions.showFileOnMap
 import org.fossify.gallery.extensions.showSystemUI
+import org.fossify.gallery.extensions.finishWithoutTransition
 import org.fossify.gallery.extensions.toggleFileVisibility
 import org.fossify.gallery.extensions.tryCopyMoveFilesTo
 import org.fossify.gallery.extensions.tryDeleteFileDirItem
@@ -159,6 +159,8 @@ import org.fossify.gallery.helpers.GO_TO_PREV_ITEM
 import org.fossify.gallery.helpers.HIDE_SYSTEM_UI_DELAY
 import org.fossify.gallery.helpers.IS_VIEW_INTENT
 import org.fossify.gallery.helpers.MAX_PRINT_SIDE_SIZE
+import org.fossify.gallery.helpers.MediaDragDismissHelper
+import org.fossify.gallery.helpers.MediaDragDismissTarget
 import org.fossify.gallery.helpers.OverflowPopupHelper
 import org.fossify.gallery.helpers.PATH
 import org.fossify.gallery.helpers.PORTRAIT_PATH
@@ -227,6 +229,8 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
     private var mIgnoredPaths = ArrayList<String>()
     private var mOriginalBrightness: Float? = null
     private var overflowPopupHelper: OverflowPopupHelper? = null
+    private var dragDismissHelper: MediaDragDismissHelper? = null
+    private var isFinishingByDrag = false
 
     private val binding by viewBinding(ActivityMediumBinding::inflate)
 
@@ -247,6 +251,7 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
         refreshMenuItems()
 
         window.decorView.setBackgroundColor(getProperBackgroundColor())
+        setupDragDismiss()
         (MediaActivity.mMedia.clone() as ArrayList<ThumbnailItem>).filterIsInstanceTo(mMediaFiles, Medium::class.java)
 
         requestMediaPermissions {
@@ -266,6 +271,7 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
         }
 
         initBottomActions()
+        dragDismissHelper?.updateBackdropColor(getBackdropColor())
         mOriginalBrightness = window.updateBrightness(config.maxBrightness, mOriginalBrightness)
         setupOrientation()
         refreshMenuItems()
@@ -280,6 +286,9 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
     }
 
     override fun onDestroy() {
+        dragDismissHelper?.cancelAnimations()
+        dragDismissHelper = null
+        binding.viewPagerDragContainer.dragDismissHelper = null
         super.onDestroy()
         ColorModeHelper.resetColorMode(this)
 
@@ -429,8 +438,51 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
         super.onActivityResult(requestCode, resultCode, resultData)
     }
 
+    override fun onEnterAnimationComplete() {
+        super.onEnterAnimationComplete()
+        dragDismissHelper?.enableWindowTranslucency()
+    }
+
+    override fun finish() {
+        if (!isFinishingByDrag) {
+            dragDismissHelper?.disableWindowTranslucency()
+        }
+        super.finish()
+    }
+
+    private fun getBackdropColor(): Int {
+        return if (config.blackBackground) Color.BLACK else getProperBackgroundColor()
+    }
+
+    private fun setupDragDismiss() {
+        val helper = MediaDragDismissHelper(
+            activity = this,
+            rootContainer = binding.fragmentHolder,
+            dragContainer = binding.viewPagerDragContainer,
+            viewPager = binding.viewPager,
+            chromeViews = listOf(binding.mediumViewerAppbar, binding.topShadow, binding.bottomActions.root),
+            targetProvider = { getCurrentFragment() as? MediaDragDismissTarget },
+            allowDownDrag = { config.allowDownGesture && !mIsSlideshowActive },
+            allowUpShare = { !mIsSlideshowActive && getCurrentPath().isNotEmpty() },
+            onDismiss = {
+                isFinishingByDrag = true
+                finishWithoutTransition()
+            },
+            onShare = {
+                val path = getCurrentPath()
+                if (path.isNotEmpty()) {
+                    shareMediumPath(path)
+                }
+            }
+        )
+        helper.updateBackdropColor(getBackdropColor())
+        dragDismissHelper = helper
+        binding.viewPagerDragContainer.dragDismissHelper = helper
+    }
+
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        dragDismissHelper?.cancelAnimations()
         overflowPopupHelper?.hideImmediately()
         initBottomActionsLayout()
     }
@@ -532,10 +584,7 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
         refreshViewPager(true)
         binding.viewPager.offscreenPageLimit = 2
 
-        if (config.blackBackground) {
-            binding.fragmentHolder.background = Color.BLACK.toDrawable()
-            binding.viewPager.background = Color.BLACK.toDrawable()
-        }
+        dragDismissHelper?.updateBackdropColor(getBackdropColor())
 
         if (config.hideSystemUI) {
             binding.viewPager.onGlobalLayout {

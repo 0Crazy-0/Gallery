@@ -1674,6 +1674,17 @@ fun Activity.suppressNextTransition(isClose: Boolean = false) {
     }
 }
 
+@Suppress("DEPRECATION")
+fun Activity.finishWithoutTransition() {
+    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        overrideActivityTransition(Activity.OVERRIDE_TRANSITION_CLOSE, 0, 0)
+        finish()
+    } else {
+        finish()
+        overridePendingTransition(0, 0)
+    }
+}
+
 fun Activity.noAnimationBundle(): android.os.Bundle {
     return android.app.ActivityOptions.makeCustomAnimation(this, 0, 0).toBundle()
 }

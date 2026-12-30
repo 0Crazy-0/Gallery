@@ -42,6 +42,8 @@ import org.fossify.gallery.extensions.getBottomActionsHeight
 import org.fossify.gallery.extensions.getFormattedDuration
 import org.fossify.gallery.fragments.PlaybackSpeedFragment
 import org.fossify.gallery.helpers.FAST_FORWARD_VIDEO_MS
+import org.fossify.gallery.helpers.MediaDragDismissTarget
+import org.fossify.gallery.helpers.containsRawPoint
 import org.fossify.gallery.interfaces.PlaybackSpeedListener
 import java.text.DecimalFormat
 import kotlin.math.min
@@ -52,7 +54,7 @@ internal class VaultVideoPage(
     private val activity: VaultViewerActivity,
     override val item: VaultItem,
     container: ViewGroup
-) : VaultViewerPage, SeekBar.OnSeekBarChangeListener, PlaybackSpeedListener {
+) : VaultViewerPage, SeekBar.OnSeekBarChangeListener, PlaybackSpeedListener, MediaDragDismissTarget {
     private val binding = ItemVaultVideoBinding.inflate(LayoutInflater.from(activity), container, false)
     private val timeHolder = binding.bottomVideoTimeHolder
     private val config get() = activity.config
@@ -70,6 +72,7 @@ internal class VaultVideoPage(
     private var durationMs = (item.videoDuration * 1000L).coerceAtLeast(0L)
     private var positionAtPause = 0L
     private var pendingSeekMs = 0L
+    private var savedTimeHolderAlpha = 1f
 
     private val timerRunnable = object : Runnable {
         override fun run() {
@@ -458,5 +461,45 @@ internal class VaultVideoPage(
             RelativeLayout.LayoutParams((width * scale).toInt(), (height * scale).toInt()).apply {
                 addRule(RelativeLayout.CENTER_IN_PARENT)
             }
+    }
+
+    override fun isZoomedOutForDrag(): Boolean = !isDragged
+
+    override fun shouldIgnoreVerticalDrag(rawX: Float, rawY: Float): Boolean {
+        return !isFullScreen &&
+            timeHolder.videoTimeHolder.alpha > 0f &&
+            timeHolder.videoTimeHolder.containsRawPoint(rawX, rawY)
+    }
+
+    override fun onVerticalDragStarted() {
+        savedTimeHolderAlpha = timeHolder.videoTimeHolder.alpha
+    }
+
+    override fun onVerticalDragChanged(
+        translationX: Float,
+        translationY: Float,
+        scale: Float,
+        chromeAlpha: Float,
+        mediaAlpha: Float
+    ) {
+        applyMediaTransform(binding.vaultVideoPreview, translationX, translationY, scale, mediaAlpha)
+        applyMediaTransform(binding.vaultVideoSurface, translationX, translationY, scale, mediaAlpha)
+        applyMediaTransform(binding.vaultVideoPlayButton, translationX, translationY, scale, mediaAlpha)
+        timeHolder.videoTimeHolder.alpha = savedTimeHolderAlpha * chromeAlpha
+    }
+
+    override fun onVerticalDragEnded() {
+        applyMediaTransform(binding.vaultVideoPreview, 0f, 0f, 1f, 1f)
+        applyMediaTransform(binding.vaultVideoSurface, 0f, 0f, 1f, 1f)
+        applyMediaTransform(binding.vaultVideoPlayButton, 0f, 0f, 1f, 1f)
+        timeHolder.videoTimeHolder.alpha = savedTimeHolderAlpha
+    }
+
+    private fun applyMediaTransform(view: View, tx: Float, ty: Float, scale: Float, alpha: Float) {
+        view.translationX = tx
+        view.translationY = ty
+        view.scaleX = scale
+        view.scaleY = scale
+        view.alpha = alpha
     }
 }

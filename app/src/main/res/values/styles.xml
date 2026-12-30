@@ -2,6 +2,11 @@
 
     <style name="AppTheme" parent="AppTheme.Base" />
 
+    <!-- Avoid animating the underlying activity when a viewer calls setTranslucent(true). -->
+    <style name="AppTheme.WindowAnimation" parent="@android:style/Animation.Activity">
+        <item name="android:taskToFrontEnterAnimation">@null</item>
+    </style>
+
     <style name="CustomBottomSheetDialogTheme" parent="Theme.Design.Light.BottomSheetDialog">
         <item name="bottomSheetStyle">@style/CustomBottomSheetStyle</item>
     </style>

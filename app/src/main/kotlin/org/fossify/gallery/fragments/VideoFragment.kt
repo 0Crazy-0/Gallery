@@ -71,6 +71,7 @@ import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.gallery.R
 import org.fossify.gallery.activities.BaseViewerActivity
 import org.fossify.gallery.activities.VideoActivity
+import org.fossify.gallery.activities.ViewPagerActivity
 import org.fossify.gallery.databinding.PagerVideoItemBinding
 import org.fossify.gallery.extensions.config
 import org.fossify.gallery.extensions.getActionBarHeight
@@ -84,8 +85,11 @@ import org.fossify.gallery.helpers.Config
 import org.fossify.gallery.helpers.EXOPLAYER_MAX_BUFFER_MS
 import org.fossify.gallery.helpers.EXOPLAYER_MIN_BUFFER_MS
 import org.fossify.gallery.helpers.FAST_FORWARD_VIDEO_MS
+import org.fossify.gallery.helpers.MAX_ZOOM_EQUALITY_TOLERANCE
 import org.fossify.gallery.helpers.MEDIUM
+import org.fossify.gallery.helpers.MediaDragDismissTarget
 import org.fossify.gallery.helpers.SHOULD_INIT_FRAGMENT
+import org.fossify.gallery.helpers.containsRawPoint
 import org.fossify.gallery.interfaces.PlaybackSpeedListener
 import org.fossify.gallery.models.Medium
 import org.fossify.gallery.views.MediaSideScroll
@@ -95,7 +99,7 @@ import java.text.DecimalFormat
 import kotlin.math.abs
 
 class VideoFragment : ViewPagerFragment(), TextureView.SurfaceTextureListener,
-    SeekBar.OnSeekBarChangeListener, PlaybackSpeedListener {
+    SeekBar.OnSeekBarChangeListener, PlaybackSpeedListener, MediaDragDismissTarget {
     companion object {
         private const val PROGRESS = "progress"
         private const val UPDATE_INTERVAL_MS = 250L
@@ -159,6 +163,10 @@ class VideoFragment : ViewPagerFragment(), TextureView.SurfaceTextureListener,
     private var mTouchSlop = 0
     private var mInitialX = 0f
     private var mInitialY = 0f
+    private var mSavedVideoDetailsAlpha = 1f
+    private var mSavedTimeHolderAlpha = 1f
+    private var mSavedSpeedPillAlpha = 1f
+    private var mSavedPanoramaAlpha = 1f
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -240,12 +248,14 @@ class VideoFragment : ViewPagerFragment(), TextureView.SurfaceTextureListener,
                 })
 
             videoPreview.setOnTouchListener { view, event ->
-                handleEvent(event)
+                if (activity !is ViewPagerActivity) {
+                    handleEvent(event)
+                }
                 false
             }
 
             videoSurfaceFrame.setOnTouchListener { view, event ->
-                if (videoSurfaceFrame.controller.state.zoom == 1f) {
+                if (activity !is ViewPagerActivity && videoSurfaceFrame.controller.state.zoom == 1f) {
                     handleEvent(event)
                 }
                 handleTouchHoldEvent(event)
@@ -1015,5 +1025,78 @@ class VideoFragment : ViewPagerFragment(), TextureView.SurfaceTextureListener,
             mIsLongPressActive = false
             mPlaybackSpeedPill.fadeOut()
         }
+    }
+
+    override fun isZoomedOutForDrag(): Boolean {
+        if (!::binding.isInitialized || mIsDragged || mIsLongPressActive) {
+            return false
+        }
+        return binding.videoSurfaceFrame.isGone() ||
+            binding.videoSurfaceFrame.controller.state.zoom <= 1f + MAX_ZOOM_EQUALITY_TOLERANCE
+    }
+
+    override fun shouldIgnoreVerticalDrag(rawX: Float, rawY: Float): Boolean {
+        if (!::binding.isInitialized) {
+            return false
+        }
+        val hitsBrightness = binding.videoBrightnessController.containsRawPoint(rawX, rawY)
+        val hitsVolume = binding.videoVolumeController.containsRawPoint(rawX, rawY)
+        val hitsTimeHolder = !mIsFullscreen &&
+            mTimeHolder.alpha > 0f &&
+            mTimeHolder.containsRawPoint(rawX, rawY)
+        return hitsBrightness || hitsVolume || hitsTimeHolder
+    }
+
+    override fun onVerticalDragStarted() {
+        if (!::binding.isInitialized) {
+            return
+        }
+        mTimerHandler.removeCallbacks(mTouchHoldRunnable)
+        mSavedVideoDetailsAlpha = binding.videoDetails.alpha
+        mSavedTimeHolderAlpha = mTimeHolder.alpha
+        mSavedSpeedPillAlpha = mPlaybackSpeedPill.alpha
+        mSavedPanoramaAlpha = binding.panoramaOutline.alpha
+    }
+
+    override fun onVerticalDragChanged(
+        translationX: Float,
+        translationY: Float,
+        scale: Float,
+        chromeAlpha: Float,
+        mediaAlpha: Float
+    ) {
+        if (!::binding.isInitialized) {
+            return
+        }
+        applyMediaTransform(binding.videoPreview, translationX, translationY, scale, mediaAlpha)
+        applyMediaTransform(binding.videoSurfaceFrame, translationX, translationY, scale, mediaAlpha)
+        applyMediaTransform(binding.videoPlayOutline, translationX, translationY, scale, mediaAlpha)
+        applyMediaTransform(binding.panoramaOutline, translationX, translationY, scale, mSavedPanoramaAlpha * mediaAlpha)
+
+        binding.videoDetails.alpha = mSavedVideoDetailsAlpha * chromeAlpha
+        mTimeHolder.alpha = mSavedTimeHolderAlpha * chromeAlpha
+        mPlaybackSpeedPill.alpha = mSavedSpeedPillAlpha * chromeAlpha
+    }
+
+    override fun onVerticalDragEnded() {
+        if (!::binding.isInitialized) {
+            return
+        }
+        applyMediaTransform(binding.videoPreview, 0f, 0f, 1f, 1f)
+        applyMediaTransform(binding.videoSurfaceFrame, 0f, 0f, 1f, 1f)
+        applyMediaTransform(binding.videoPlayOutline, 0f, 0f, 1f, 1f)
+        applyMediaTransform(binding.panoramaOutline, 0f, 0f, 1f, mSavedPanoramaAlpha)
+
+        binding.videoDetails.alpha = mSavedVideoDetailsAlpha
+        mTimeHolder.alpha = mSavedTimeHolderAlpha
+        mPlaybackSpeedPill.alpha = mSavedSpeedPillAlpha
+    }
+
+    private fun applyMediaTransform(view: View, tx: Float, ty: Float, scale: Float, alpha: Float) {
+        view.translationX = tx
+        view.translationY = ty
+        view.scaleX = scale
+        view.scaleY = scale
+        view.alpha = alpha
     }
 }
