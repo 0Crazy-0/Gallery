@@ -1568,8 +1568,10 @@ class MediaLongPressPreviewHelper(
         }
         if (width < minW || height < minH) {
             val scaleUp = max(minW / max(1f, width), minH / max(1f, height))
-            width = min(maxW, width * scaleUp)
-            height = min(maxH, height * scaleUp)
+            val maxScale = min(maxW / max(1f, width), maxH / max(1f, height))
+            val scale = min(scaleUp, maxScale)
+            width *= scale
+            height *= scale
         }
         return max(1f, width) to max(1f, height)
     }
