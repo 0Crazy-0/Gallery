@@ -44,9 +44,10 @@ Resume where you left off with optional settings in **Settings**:
 ## Screenshots
 
 <div align="center">
-<img alt="App image" src="graphics/1_en-US.png" width="30%">
-<img alt="App image" src="graphics/2_en-US.png" width="30%">
-<img alt="Spaces view" src="graphics/spaces_screenshot.png" width="30%">
+<img alt="Folders view" src="graphics/folders_screenshot.png" width="23%">
+<img alt="Media viewer" src="graphics/viewer_screenshot.png" width="23%">
+<img alt="Spaces view" src="graphics/spaces_screenshot.png" width="23%">
+<img alt="Quick preview" src="graphics/quick_preview_screenshot.png" width="23%">
 </div>
 
 ## Credits & Upstream
