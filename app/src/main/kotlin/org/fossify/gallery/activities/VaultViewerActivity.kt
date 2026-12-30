@@ -13,7 +13,6 @@ import android.view.ViewGroup
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.graphics.drawable.toDrawable
 import androidx.core.view.children
 import androidx.viewpager.widget.PagerAdapter
 import androidx.viewpager.widget.ViewPager
@@ -35,6 +34,7 @@ import org.fossify.gallery.databinding.ActivityMediumBinding
 import org.fossify.gallery.extensions.config
 import org.fossify.gallery.extensions.hideSystemUI
 import org.fossify.gallery.extensions.showSystemUI
+import org.fossify.gallery.extensions.finishWithoutTransition
 import org.fossify.gallery.helpers.BOTTOM_ACTION_CHANGE_ORIENTATION
 import org.fossify.gallery.helpers.BOTTOM_ACTION_DELETE
 import org.fossify.gallery.helpers.BOTTOM_ACTION_EDIT
@@ -43,6 +43,9 @@ import org.fossify.gallery.helpers.BOTTOM_ACTION_ROTATE
 import org.fossify.gallery.helpers.BOTTOM_ACTION_SHARE
 import org.fossify.gallery.helpers.ColorModeHelper
 import org.fossify.gallery.helpers.HIDE_SYSTEM_UI_DELAY
+import org.fossify.gallery.helpers.MediaDragDismissHelper
+import org.fossify.gallery.helpers.MediaDragDismissTarget
+import org.fossify.gallery.helpers.MediaThumbnailBoundsRegistry
 import org.fossify.gallery.helpers.OverflowPopupHelper
 import org.fossify.gallery.helpers.ROTATE_BY_DEVICE_ROTATION
 import org.fossify.gallery.helpers.ROTATE_BY_SYSTEM_SETTING
@@ -94,6 +97,8 @@ class VaultViewerActivity : BaseViewerActivity() {
     private var editedId: String? = null
     private var isSharing = false
     private var overflowPopupHelper: OverflowPopupHelper? = null
+    private var dragDismissHelper: MediaDragDismissHelper? = null
+    private var isFinishingByDrag = false
     private val conflictWaits = VaultConflictWaits()
 
     private val editLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -127,10 +132,7 @@ class VaultViewerActivity : BaseViewerActivity() {
         setContentView(binding.root)
         setupEdgeToEdge(padBottomSystem = listOf(binding.bottomActions.bottomActionsWrapper))
         window.decorView.setBackgroundColor(getProperBackgroundColor())
-        if (config.blackBackground) {
-            binding.fragmentHolder.background = Color.BLACK.toDrawable()
-            binding.viewPager.background = Color.BLACK.toDrawable()
-        }
+        setupDragDismiss()
 
         setupToolbar()
         binding.viewPager.addOnPageChangeListener(object : ViewPager.SimpleOnPageChangeListener() {
@@ -163,6 +165,10 @@ class VaultViewerActivity : BaseViewerActivity() {
         super.onResume()
         // if the share sheet was dismissed we never left the vault
         isSharing = false
+        if (!isFinishing && !isDestroyed && vault.session.isUnlocked) {
+            vault.dragSuppression.onViewerResumed(this)
+        }
+        dragDismissHelper?.updateBackdropColor(getBackdropColor())
         originalBrightness = window.updateBrightness(config.maxBrightness, originalBrightness)
         if (!isOrientationLocked) {
             if (config.screenRotation == ROTATE_BY_DEVICE_ROTATION) {
@@ -174,6 +180,11 @@ class VaultViewerActivity : BaseViewerActivity() {
         updateChrome()
     }
 
+    override fun onPause() {
+        vault.dragSuppression.onViewerPaused(this)
+        super.onPause()
+    }
+
     override fun onStop() {
         (activePage as? VaultVideoPage)?.stop()
         super.onStop()
@@ -181,6 +192,10 @@ class VaultViewerActivity : BaseViewerActivity() {
     }
 
     override fun onDestroy() {
+        vault.dragSuppression.onViewerDestroyed(this)
+        dragDismissHelper?.cancelAnimations()
+        dragDismissHelper = null
+        binding.viewPagerDragContainer.dragDismissHelper = null
         conflictWaits.close()
         releasePages()
         sessionGuard.onDestroy()
@@ -188,10 +203,59 @@ class VaultViewerActivity : BaseViewerActivity() {
         super.onDestroy()
     }
 
+    override fun finish() {
+        vault.dragSuppression.onViewerPaused(this)
+        if (!isFinishingByDrag) {
+            dragDismissHelper?.disableWindowTranslucency()
+        }
+        super.finish()
+    }
+
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        dragDismissHelper?.cancelAnimations()
         overflowPopupHelper?.hideImmediately()
         pages.forEach { it.onConfigurationChanged() }
+    }
+
+    private fun getBackdropColor(): Int {
+        return if (config.blackBackground) Color.BLACK else getProperBackgroundColor()
+    }
+
+    private fun setupDragDismiss() {
+        val helper = MediaDragDismissHelper(
+            activity = this,
+            rootContainer = binding.fragmentHolder,
+            dragContainer = binding.viewPagerDragContainer,
+            viewPager = binding.viewPager,
+            chromeViews = listOf(binding.mediumViewerAppbar, binding.topShadow, binding.bottomActions.root),
+            targetProvider = { activePage as? MediaDragDismissTarget },
+            dismissTargetProvider = {
+                currentItem()?.let { item ->
+                    MediaThumbnailBoundsRegistry.getTargetIn(
+                        container = binding.viewPagerDragContainer,
+                        excludedActivity = this,
+                        mediaKey = "vault/${item.id}"
+                    )
+                }
+            },
+            allowDownDrag = { config.allowDownGesture },
+            allowUpShare = { currentItem() != null },
+            onDismiss = {
+                sessionGuard.suppressNextLock()
+                isFinishingByDrag = true
+                finishWithoutTransition()
+            },
+            onShare = {
+                currentItem()?.let(::shareItem)
+            },
+            onTranslucencyChanged = { translucent ->
+                vault.dragSuppression.onTranslucencyChanged(this, translucent)
+            }
+        )
+        helper.updateBackdropColor(getBackdropColor())
+        dragDismissHelper = helper
+        binding.viewPagerDragContainer.dragDismissHelper = helper
     }
 
     fun toggleFullScreen() {
@@ -225,12 +289,6 @@ class VaultViewerActivity : BaseViewerActivity() {
         // going back to the vault must not lock it
         sessionGuard.suppressNextLock()
         finish()
-    }
-
-    fun closeBySwipe() {
-        closeViewer()
-        @Suppress("DEPRECATION")
-        overridePendingTransition(0, org.fossify.commons.R.anim.slide_down)
     }
 
     private fun setupToolbar() {

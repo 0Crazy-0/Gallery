@@ -5,6 +5,7 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.RectF
 import android.graphics.Matrix
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.ColorDrawable
@@ -21,6 +22,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import androidx.core.graphics.drawable.toBitmapOrNull
+import androidx.core.graphics.drawable.toDrawable
 import androidx.core.os.BundleCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat.Type
@@ -90,11 +92,14 @@ import org.fossify.gallery.helpers.HIGH_TILE_DPI
 import org.fossify.gallery.helpers.LOW_TILE_DPI
 import org.fossify.gallery.helpers.MAX_ZOOM_EQUALITY_TOLERANCE
 import org.fossify.gallery.helpers.MEDIUM
+import org.fossify.gallery.helpers.MediaDragDismissTarget
+import org.fossify.gallery.helpers.computeCenteredFitBounds
 import org.fossify.gallery.helpers.MyGlideImageDecoder
 import org.fossify.gallery.helpers.NORMAL_TILE_DPI
 import org.fossify.gallery.helpers.PicassoRegionDecoder
 import org.fossify.gallery.helpers.SHOULD_INIT_FRAGMENT
 import org.fossify.gallery.helpers.WEIRD_TILE_DPI
+import org.fossify.gallery.helpers.containsRawPoint
 import org.fossify.gallery.models.Medium
 import org.fossify.gallery.svg.SvgSoftwareLayerSetter
 import pl.droidsonroids.gif.InputSource
@@ -105,7 +110,7 @@ import kotlin.math.abs
 import kotlin.math.abs
 import kotlin.math.ceil
 
-class PhotoFragment : ViewPagerFragment() {
+class PhotoFragment : ViewPagerFragment(), MediaDragDismissTarget {
     companion object {
         private const val DEFAULT_DOUBLE_TAP_ZOOM = 2f
         private const val ZOOMABLE_VIEW_LOAD_DELAY = 100L
@@ -124,6 +129,7 @@ class PhotoFragment : ViewPagerFragment() {
     private var mWasInit = false
     private var mIsPanorama = false
     private var mIsSubsamplingVisible = false    // checking view.visibility is unreliable, use an extra variable for it
+    private var mIsSubsamplingReady = false
     private var mShouldResetImage = false
     private var mCurrentPortraitPhotoPath = ""
     private var mOriginalPath = ""
@@ -135,6 +141,16 @@ class PhotoFragment : ViewPagerFragment() {
     private var mCurrentGestureViewZoom = 1f
     private var mInitialZoom = 1f
     private var mHasInitialZoom = false
+    private var mIsDraggingVertically = false
+    @Volatile
+    private var mGifWidth = 0
+    @Volatile
+    private var mGifHeight = 0
+    private var mSavedGesturesVisibility: Int? = null
+    private var mSavedSubsamplingBackground: Drawable? = null
+    private var mSavedPhotoDetailsAlpha = 1f
+    private var mSavedPortraitStripeAlpha = 1f
+    private var mSavedPanoramaAlpha = 1f
 
     private var mStoredShowExtendedDetails = false
     private var mStoredHideExtendedDetails = false
@@ -183,21 +199,21 @@ class PhotoFragment : ViewPagerFragment() {
             })
 
             gifView.setOnTouchListener { v, event ->
-                if (context.config.allowDownGesture && gifViewFrame.controller.state.zoom == 1f) handleEvent(event)
+                if (activity !is ViewPagerActivity && context.config.allowDownGesture && gifViewFrame.controller.state.zoom == 1f) handleEvent(event)
                 false
             }
 
             setupGesturesViewStateListener()
             gesturesView.setOnTouchListener { v, event ->
                 val allowDownGesture = context.config.allowDownGesture
-                if (allowDownGesture && abs(mCurrentGestureViewZoom - mInitialZoom) < MAX_ZOOM_EQUALITY_TOLERANCE) {
+                if (activity !is ViewPagerActivity && allowDownGesture && abs(mCurrentGestureViewZoom - mInitialZoom) < MAX_ZOOM_EQUALITY_TOLERANCE) {
                     handleEvent(event)
                 }
                 false
             }
 
             subsamplingView.setOnTouchListener { v, event ->
-                if (subsamplingView.isZoomedOut() && context.config.allowDownGesture) handleEvent(event)
+                if (activity !is ViewPagerActivity && subsamplingView.isZoomedOut() && context.config.allowDownGesture) handleEvent(event)
                 false
             }
         }
@@ -459,9 +475,17 @@ class PhotoFragment : ViewPagerFragment() {
 
     private fun loadGif() {
         try {
+            mGifWidth = 0
+            mGifHeight = 0
             val pathToLoad = getPathToLoad(mMedium)
-            val source = if (pathToLoad.startsWith("content://") || pathToLoad.startsWith("file://")) {
-                InputSource.UriSource(requireContext().contentResolver, Uri.parse(pathToLoad))
+            val contentResolver = requireContext().contentResolver
+            val uri = if (pathToLoad.startsWith("content://") || pathToLoad.startsWith("file://")) {
+                Uri.parse(pathToLoad)
+            } else {
+                null
+            }
+            val source = if (uri != null) {
+                InputSource.UriSource(contentResolver, uri)
             } else {
                 InputSource.FileSource(pathToLoad)
             }
@@ -470,6 +494,11 @@ class PhotoFragment : ViewPagerFragment() {
                 gesturesView.beGone()
                 gifViewFrame.beVisible()
                 ensureBackgroundThread {
+                    val dimensions = readGifDimensions(contentResolver, pathToLoad, uri)
+                    if (dimensions != null) {
+                        mGifWidth = dimensions.first
+                        mGifHeight = dimensions.second
+                    }
                     gifView.setInputSource(source)
                 }
             }
@@ -477,6 +506,30 @@ class PhotoFragment : ViewPagerFragment() {
             loadBitmap()
         } catch (e: OutOfMemoryError) {
             loadBitmap()
+        }
+    }
+
+    private fun readGifDimensions(
+        contentResolver: android.content.ContentResolver,
+        pathToLoad: String,
+        uri: Uri?
+    ): Pair<Int, Int>? {
+        return try {
+            val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            if (uri != null) {
+                contentResolver.openInputStream(uri)?.use { input ->
+                    BitmapFactory.decodeStream(input, null, options)
+                }
+            } else {
+                BitmapFactory.decodeFile(pathToLoad, options)
+            }
+            if (options.outWidth > 0 && options.outHeight > 0) {
+                options.outWidth to options.outHeight
+            } else {
+                null
+            }
+        } catch (_: Exception) {
+            null
         }
     }
 
@@ -761,6 +814,7 @@ class PhotoFragment : ViewPagerFragment() {
     private fun addZoomableView() {
         val rotation = degreesForRotation(mImageOrientation)
         mIsSubsamplingVisible = true
+        mIsSubsamplingReady = false
         val config = requireContext().config
         val showHighestQuality = config.showHighestQuality
         val minTileDpi = if (showHighestQuality) -1 else getMinTileDpi()
@@ -793,13 +847,24 @@ class PhotoFragment : ViewPagerFragment() {
 
             onImageEventListener = object : SubsamplingScaleImageView.OnImageEventListener {
                 override fun onReady() {
-                    background = ColorDrawable(
+                    mIsSubsamplingReady = true
+                    val backdrop = ColorDrawable(
                         if (config.blackBackground) {
                             Color.BLACK
                         } else {
                             context.getProperBackgroundColor()
                         }
                     )
+                    if (mIsDraggingVertically) {
+                        mSavedSubsamplingBackground = backdrop
+                        background = Color.TRANSPARENT.toDrawable()
+                        if (mSavedGesturesVisibility == null) {
+                            mSavedGesturesVisibility = binding.gesturesView.visibility
+                        }
+                        binding.gesturesView.visibility = View.INVISIBLE
+                    } else {
+                        background = backdrop
+                    }
 
                     val useWidth = if (mImageOrientation == ORIENTATION_ROTATE_90 || mImageOrientation == ORIENTATION_ROTATE_270) sHeight else sWidth
                     val useHeight = if (mImageOrientation == ORIENTATION_ROTATE_90 || mImageOrientation == ORIENTATION_ROTATE_270) sWidth else sHeight
@@ -810,6 +875,7 @@ class PhotoFragment : ViewPagerFragment() {
                     binding.gesturesView.controller.settings.isZoomEnabled = true
                     background = ColorDrawable(Color.TRANSPARENT)
                     mIsSubsamplingVisible = false
+                    mIsSubsamplingReady = false
                     beGone()
                 }
 
@@ -954,6 +1020,7 @@ class PhotoFragment : ViewPagerFragment() {
     private fun hideZoomableView() {
         if (context?.config?.allowZoomingImages == true) {
             mIsSubsamplingVisible = false
+            mIsSubsamplingReady = false
             binding.subsamplingView.recycle()
             binding.subsamplingView.beGone()
             mLoadZoomableViewHandler.removeCallbacksAndMessages(null)
@@ -1022,5 +1089,118 @@ class PhotoFragment : ViewPagerFragment() {
                 resetColorModeIfVisible()
             }
         }
+    }
+
+    override fun isZoomedOutForDrag(): Boolean {
+        if (!::binding.isInitialized || !mWasInit) {
+            return false
+        }
+        return when {
+            mIsSubsamplingVisible && mIsSubsamplingReady -> binding.subsamplingView.isZoomedOut()
+            binding.gifViewFrame.isVisible() -> binding.gifViewFrame.controller.state.zoom <= 1f + MAX_ZOOM_EQUALITY_TOLERANCE
+            else -> abs(mCurrentGestureViewZoom - mInitialZoom) < MAX_ZOOM_EQUALITY_TOLERANCE
+        }
+    }
+
+    override fun shouldIgnoreVerticalDrag(rawX: Float, rawY: Float): Boolean {
+        if (!::binding.isInitialized) {
+            return false
+        }
+        val hitsBrightness = binding.photoBrightnessController.containsRawPoint(rawX, rawY)
+        val hitsPortraitStripe = !mIsFullscreen &&
+            binding.photoPortraitStripeWrapper.alpha > 0f &&
+            binding.photoPortraitStripeWrapper.containsRawPoint(rawX, rawY)
+        return hitsBrightness || hitsPortraitStripe
+    }
+
+    override fun getDisplayedMediaBoundsIn(container: View): RectF? {
+        if (!::binding.isInitialized) {
+            return null
+        }
+        return when {
+            mIsSubsamplingVisible && mIsSubsamplingReady -> {
+                val fullRotation = ((degreesForRotation(mImageOrientation) + mCurrentRotationDegrees) % 360 + 360) % 360
+                val isSideways = fullRotation == 90 || fullRotation == 270
+                val w = if (isSideways) binding.subsamplingView.sHeight else binding.subsamplingView.sWidth
+                val h = if (isSideways) binding.subsamplingView.sWidth else binding.subsamplingView.sHeight
+                computeCenteredFitBounds(container, w, h)
+            }
+            binding.gifViewFrame.isVisible() -> {
+                computeCenteredFitBounds(container, mGifWidth, mGifHeight)
+            }
+            else -> {
+                binding.gesturesView.drawable?.let {
+                    computeCenteredFitBounds(container, it.intrinsicWidth, it.intrinsicHeight)
+                }
+            }
+        }
+    }
+
+    override fun onVerticalDragStarted() {
+        if (!::binding.isInitialized) {
+            return
+        }
+        mIsDraggingVertically = true
+        mSavedPhotoDetailsAlpha = binding.photoDetails.alpha
+        mSavedPortraitStripeAlpha = binding.photoPortraitStripeWrapper.alpha
+        mSavedPanoramaAlpha = binding.panoramaOutline.alpha
+
+        if (mIsSubsamplingVisible && mIsSubsamplingReady) {
+            mSavedSubsamplingBackground = binding.subsamplingView.background
+            binding.subsamplingView.background = Color.TRANSPARENT.toDrawable()
+            mSavedGesturesVisibility = binding.gesturesView.visibility
+            binding.gesturesView.visibility = View.INVISIBLE
+        }
+    }
+
+    override fun onVerticalDragChanged(
+        translationX: Float,
+        translationY: Float,
+        scale: Float,
+        chromeAlpha: Float,
+        mediaAlpha: Float
+    ) {
+        if (!::binding.isInitialized) {
+            return
+        }
+        applyMediaTransform(binding.gesturesView, translationX, translationY, scale, mediaAlpha)
+        applyMediaTransform(binding.gifViewFrame, translationX, translationY, scale, mediaAlpha)
+        applyMediaTransform(binding.subsamplingView, translationX, translationY, scale, mediaAlpha)
+
+        binding.photoDetails.alpha = mSavedPhotoDetailsAlpha * chromeAlpha
+        binding.photoPortraitStripeWrapper.alpha = mSavedPortraitStripeAlpha * chromeAlpha
+        binding.panoramaOutline.alpha = mSavedPanoramaAlpha * chromeAlpha
+    }
+
+    override fun onVerticalDragEnded() {
+        if (!::binding.isInitialized) {
+            return
+        }
+        mIsDraggingVertically = false
+        applyMediaTransform(binding.gesturesView, 0f, 0f, 1f, 1f)
+        applyMediaTransform(binding.gifViewFrame, 0f, 0f, 1f, 1f)
+        applyMediaTransform(binding.subsamplingView, 0f, 0f, 1f, 1f)
+
+        mSavedSubsamplingBackground?.let {
+            binding.subsamplingView.background = it
+        }
+        mSavedSubsamplingBackground = null
+
+        mSavedGesturesVisibility?.let {
+            binding.gesturesView.visibility = it
+        }
+        mSavedGesturesVisibility = null
+
+        binding.photoDetails.alpha = mSavedPhotoDetailsAlpha
+        binding.photoPortraitStripeWrapper.alpha = mSavedPortraitStripeAlpha
+        binding.panoramaOutline.alpha = mSavedPanoramaAlpha
+    }
+
+    private fun applyMediaTransform(view: View, tx: Float, ty: Float, scale: Float, alpha: Float) {
+        view.translationX = tx
+        view.translationY = ty
+        view.scaleX = scale
+        view.scaleY = scale
+        view.alpha = alpha
     }
 }

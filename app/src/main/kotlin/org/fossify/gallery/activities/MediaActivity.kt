@@ -115,6 +115,7 @@ import org.fossify.gallery.extensions.tryDeleteFileDirItem
 import org.fossify.gallery.extensions.updateWidgets
 import org.fossify.gallery.extensions.validateSubfoldersForSpace
 import org.fossify.gallery.helpers.ANIMATE_DRAWER_CLOSE_ON_ENTER
+import org.fossify.gallery.helpers.MediaThumbnailBoundsRegistry
 import org.fossify.gallery.helpers.DIRECTORY
 import org.fossify.gallery.helpers.DIRECTORY_PATH
 import org.fossify.gallery.helpers.GET_ANY_INTENT
@@ -1937,13 +1938,19 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
 
             when (config.videoPlayerType) {
                 VIDEO_PLAYER_SYSTEM -> openSystemDefaultPlayer(path)
-                VIDEO_PLAYER_APP -> if (config.gestureVideoPlayer) launchGesturePlayer(path) else openInViewPager(path)
+                VIDEO_PLAYER_APP -> if (config.gestureVideoPlayer) {
+                    MediaThumbnailBoundsRegistry.register(this, binding.mediaGrid)
+                    launchGesturePlayer(path, thumbnailPath = path)
+                } else {
+                    openInViewPager(path)
+                }
                 else -> openInViewPager(path) // unreachable by design
             }
         }
     }
 
     private fun openInViewPager(path: String) {
+        MediaThumbnailBoundsRegistry.register(this, binding.mediaGrid)
         Intent(this, ViewPagerActivity::class.java).apply {
             putExtra(PATH, path)
             putExtra(SHOW_ALL, mShowAll)
@@ -1958,10 +1965,14 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     }
 
     private fun openSystemDefaultPlayer(path: String) {
+        MediaThumbnailBoundsRegistry.register(this, binding.mediaGrid)
         openPath(
             path = path,
             forceChooser = false,
-            extras = hashMapOf(SHOW_FAVORITES to (mPath == FAVORITES)).apply {
+            extras = hashMapOf(
+                SHOW_FAVORITES to (mPath == FAVORITES),
+                IS_FROM_GALLERY to true
+            ).apply {
                 if (path.startsWith(recycleBinPath)) put(IS_IN_RECYCLE_BIN, true)
             }
         )

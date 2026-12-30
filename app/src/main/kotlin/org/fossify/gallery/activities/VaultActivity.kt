@@ -67,6 +67,7 @@ import org.fossify.gallery.helpers.TYPE_VIDEOS
 import org.fossify.gallery.models.Directory
 import org.fossify.gallery.models.Medium
 import org.fossify.gallery.models.ThumbnailItem
+import org.fossify.gallery.helpers.MediaThumbnailBoundsRegistry
 import org.fossify.gallery.models.ThumbnailSection
 import org.fossify.gallery.vault.PendingCommitResult
 import org.fossify.gallery.vault.PendingVaultKeys
@@ -240,7 +241,10 @@ class VaultActivity : SimpleActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         vault = Vault.getInstance(this)
-        sessionGuard = VaultSessionGuard(this) {
+        sessionGuard = VaultSessionGuard(
+            activity = this,
+            shouldSuppressStop = { vault.dragSuppression.consumeSuppressStop() }
+        ) {
             if (isSharing) {
                 vault.lockedBySharing = true
             }
@@ -1211,9 +1215,13 @@ class VaultActivity : SimpleActivity() {
 
     private fun navigate(isClosing: Boolean, changeLocation: () -> Unit) {
         val wasShowingAlbums = isShowingAlbums()
+        val previousAlbumId = currentAlbumId
+        val previousShowAll = showAllMedia
         changeLocation()
-        // outside of the vault, only going between folders and files changes the screen
-        if (!showingVaultContent || isShowingAlbums() == wasShowingAlbums) {
+        val locationChanged = currentAlbumId != previousAlbumId ||
+            showAllMedia != previousShowAll ||
+            isShowingAlbums() != wasShowingAlbums
+        if (!showingVaultContent || !locationChanged) {
             renderContents()
         } else {
             screenTransition.play(isClosing, getProperBackgroundColor()) {
@@ -1508,7 +1516,9 @@ class VaultActivity : SimpleActivity() {
     )
 
     private fun openViewer(itemId: String, orderedIds: List<String>) {
+        MediaThumbnailBoundsRegistry.register(this, binding.vaultGrid)
         reloadOnResume = true
+        vault.dragSuppression.clear()
         sessionGuard.suppressNextLock()
         startActivity(
             Intent(this, VaultViewerActivity::class.java).apply {

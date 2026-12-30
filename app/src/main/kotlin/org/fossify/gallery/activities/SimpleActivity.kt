@@ -202,6 +202,7 @@ open class SimpleActivity : BaseSimpleActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.setWindowAnimations(R.style.AppTheme_WindowAnimation)
         pendingCopyMovePaths = savedInstanceState?.getStringArrayList(SAVED_PENDING_COPY_MOVE_PATHS)
         pendingCopyMoveIsCopy = savedInstanceState?.getBoolean(SAVED_PENDING_COPY_MOVE_IS_COPY, false) ?: false
         pendingCopyMoveOriginatingSpaceId = savedInstanceState?.getString(SAVED_PENDING_COPY_MOVE_ORIGINATING_SPACE_ID)

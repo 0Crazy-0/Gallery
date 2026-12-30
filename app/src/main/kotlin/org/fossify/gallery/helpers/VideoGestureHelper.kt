@@ -81,6 +81,10 @@ class VideoGestureHelper(
         wasLongPressHandled = false
     }
 
+    fun cancelPending() {
+        handler.removeCallbacks(touchHoldRunnable)
+    }
+
     fun stop() {
         if (isLongPressActive) {
             wasLongPressHandled = true

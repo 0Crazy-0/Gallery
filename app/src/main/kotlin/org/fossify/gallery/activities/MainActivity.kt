@@ -154,6 +154,7 @@ import org.fossify.gallery.extensions.updateDBDirectory
 import org.fossify.gallery.extensions.updateWidgets
 import org.fossify.gallery.extensions.validateSubfoldersForSpace
 import org.fossify.gallery.helpers.ANIMATE_DRAWER_CLOSE_ON_ENTER
+import org.fossify.gallery.helpers.MediaThumbnailBoundsRegistry
 import org.fossify.gallery.helpers.DESTINATION_SOURCE_PATH
 import org.fossify.gallery.helpers.DIRECTORY
 import org.fossify.gallery.helpers.DIRECTORY_PATH
@@ -214,6 +215,7 @@ import org.fossify.gallery.models.Directory
 import org.fossify.gallery.models.Medium
 import org.fossify.gallery.models.ScrollPositionState
 import org.fossify.gallery.models.Space
+import org.fossify.gallery.vault.VaultScreenTransition
 import org.fossify.gallery.vault.showRemovedLockNotice
 import java.io.File
 import java.io.FileInputStream
@@ -310,6 +312,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     private var mShouldRefreshDirsOnStop = false
     // the grid still shows the folder that was left, so its scroll position does not belong to the current one
     private var mIsGridBehindNavigation = false
+    private val mScreenTransition by lazy { VaultScreenTransition(this, binding.root) }
 
     private var mDateFormat = ""
     private var mTimeFormat = ""
@@ -736,6 +739,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     }
 
     override fun onStop() {
+        mScreenTransition.cancel()
         super.onStop()
 
         if (mSnapDrawerClosedOnStop) {
@@ -826,17 +830,19 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             return true
         }
         if (mCurrentPathPrefix.isNotEmpty() || mOpenedSubfolders.size > 1) {
-            if (mOpenedSubfolders.size > 1) {
-                mOpenedSubfolders.removeAt(mOpenedSubfolders.lastIndex)
-                mCurrentPathPrefix = mOpenedSubfolders.last()
-            } else {
-                mOpenedSubfolders = arrayListOf("")
-                mCurrentPathPrefix = ""
+            mScreenTransition.play(isClosing = true, backgroundColor = getProperBackgroundColor()) {
+                if (mOpenedSubfolders.size > 1) {
+                    mOpenedSubfolders.removeAt(mOpenedSubfolders.lastIndex)
+                    mCurrentPathPrefix = mOpenedSubfolders.last()
+                } else {
+                    mOpenedSubfolders = arrayListOf("")
+                    mCurrentPathPrefix = ""
+                }
+                mPendingMainScrollRestore = null
+                updateDestinationUi()
+                saveMainActivityBrowsingState(mainScrollPosition = null)
+                setupAdapter(mDirs)
             }
-            mPendingMainScrollRestore = null
-            updateDestinationUi()
-            saveMainActivityBrowsingState(mainScrollPosition = null)
-            setupAdapter(mDirs)
             return true
         }
         if (mIsInPickMode) {
@@ -3216,13 +3222,26 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
 
         when (config.videoPlayerType) {
-            VIDEO_PLAYER_SYSTEM -> openPath(path = path, forceChooser = false)
-            VIDEO_PLAYER_APP -> if (config.gestureVideoPlayer) launchGesturePlayer(path) else openMediumInViewPager(path)
+            VIDEO_PLAYER_SYSTEM -> {
+                MediaThumbnailBoundsRegistry.register(this, binding.directoriesGrid)
+                openPath(
+                    path = path,
+                    forceChooser = false,
+                    extras = hashMapOf(org.fossify.commons.helpers.IS_FROM_GALLERY to true)
+                )
+            }
+            VIDEO_PLAYER_APP -> if (config.gestureVideoPlayer) {
+                MediaThumbnailBoundsRegistry.register(this, binding.directoriesGrid)
+                launchGesturePlayer(path, thumbnailPath = path)
+            } else {
+                openMediumInViewPager(path)
+            }
             else -> openMediumInViewPager(path)
         }
     }
 
     private fun openMediumInViewPager(path: String) {
+        MediaThumbnailBoundsRegistry.register(this, binding.directoriesGrid)
         Intent(this, ViewPagerActivity::class.java).apply {
             putExtra(PATH, path)
             putExtra(DIRECTORY_PATH, mCurrentPathPrefix.ifEmpty { SPACE_FILES })
@@ -3361,11 +3380,13 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                     if (clickedDir.subfoldersCount == 0 || !isGroupDirectSubfolders) {
                         confirmDestination(path)
                     } else {
-                        mCurrentPathPrefix = path
-                        mOpenedSubfolders.add(path)
-                        mPendingMainScrollRestore = null
-                        updateDestinationUi()
-                        setupAdapter(mDirs, "")
+                        mScreenTransition.play(isClosing = false, backgroundColor = getProperBackgroundColor()) {
+                            mCurrentPathPrefix = path
+                            mOpenedSubfolders.add(path)
+                            mPendingMainScrollRestore = null
+                            updateDestinationUi()
+                            setupAdapter(mDirs, "")
+                        }
                     }
                     return@DirectoryAdapter
                 }
@@ -3384,11 +3405,13 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 if ((!mIsInPickMode && config.getFolderIncludeSubfolders(path)) || clickedDir.subfoldersCount == 0 || !config.getSpaceGroupDirectSubfolders(config.getActiveSpace())) {
                     itemClicked(path)
                 } else {
-                    mCurrentPathPrefix = path
-                    mOpenedSubfolders.add(path)
-                    mPendingMainScrollRestore = null
-                    saveMainActivityBrowsingState()
-                    setupAdapter(mDirs, "")
+                    mScreenTransition.play(isClosing = false, backgroundColor = getProperBackgroundColor()) {
+                        mCurrentPathPrefix = path
+                        mOpenedSubfolders.add(path)
+                        mPendingMainScrollRestore = null
+                        saveMainActivityBrowsingState()
+                        setupAdapter(mDirs, "")
+                    }
                 }
             }.apply {
                 if (mIsPickSourceIntent) {

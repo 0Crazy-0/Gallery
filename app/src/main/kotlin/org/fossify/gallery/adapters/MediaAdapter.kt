@@ -12,6 +12,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.content.res.AppCompatResources
 import androidx.core.view.allViews
+import androidx.recyclerview.widget.RecyclerView
 import com.bumptech.glide.Glide
 import com.qtalk.recyclerviewfastscroller.RecyclerViewFastScroller
 import org.fossify.commons.activities.BaseSimpleActivity
@@ -80,6 +81,7 @@ import org.fossify.gallery.extensions.toggleFileVisibility
 import org.fossify.gallery.extensions.tryCopyMoveFilesTo
 import org.fossify.gallery.extensions.updateDBMediaPath
 import org.fossify.gallery.extensions.updateFavorite
+import org.fossify.gallery.helpers.MediaLongPressPreviewHelper
 import org.fossify.gallery.helpers.PATH
 import org.fossify.gallery.helpers.RECYCLE_BIN
 import org.fossify.gallery.helpers.ROUNDED_CORNERS_BIG
@@ -146,6 +148,7 @@ class MediaAdapter(
     var timeFormat = activity.getTimeFormat()
 
     private var pickedSourcePaths: Set<String> = emptySet()
+    private val previewHelper = MediaLongPressPreviewHelper(activity)
 
     init {
         setupDragListener(true)
@@ -184,6 +187,19 @@ class MediaAdapter(
                 setupSection(itemView, tmbItem as ThumbnailSection)
             }
         }
+        previewHelper.attachItemListeners(
+            holder = holder,
+            recyclerView = recyclerView,
+            allowLongPress = allowLongPress,
+            isPreviewAllowed = { actModeCallback.isSelectable },
+            mediumAt = { pos -> media.getOrNull(pos) as? Medium },
+            hasOTGConnected = hasOTGConnected,
+            isVaultMode = isVaultMode,
+            isListViewType = isListViewType,
+            vaultThumbnails = { vaultThumbnails },
+            animateGifs = { animateGifs },
+            skipMemoryCache = { path -> rotatedImagePaths.contains(path) }
+        )
         bindViewHolder(holder)
     }
 
@@ -383,7 +399,13 @@ class MediaAdapter(
     override fun onActionModeCreated() {}
 
     override fun onActionModeDestroyed() {
+        previewHelper.release()
         onSelectionActionStateChanged?.invoke(SelectionActionState.Hidden)
+    }
+
+    override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
+        previewHelper.release()
+        super.onDetachedFromRecyclerView(recyclerView)
     }
 
     fun updatePickedSourcePaths(paths: Set<String>) {
@@ -395,8 +417,10 @@ class MediaAdapter(
         super.onViewRecycled(holder)
         if (!activity.isDestroyed) {
             val itemView = holder.itemView
+            itemView.alpha = 1f
             val tmb = itemView.allViews.firstOrNull { it.id == R.id.medium_thumbnail }
             if (tmb != null) {
+                tmb.alpha = 1f
                 Glide.with(activity).clear(tmb)
             }
         }
