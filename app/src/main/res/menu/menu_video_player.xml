@@ -24,7 +24,7 @@
     </item>
     <item
         android:id="@+id/menu_share"
-        android:icon="@drawable/ic_share_vector"
+        android:icon="@drawable/ic_share_outline_vector"
         android:title="@string/share"
         app:showAsAction="always" />
     <item

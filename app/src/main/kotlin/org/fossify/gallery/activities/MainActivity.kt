@@ -193,6 +193,7 @@ import org.fossify.gallery.helpers.SPACE_PARENT_SUBFOLDERS
 import org.fossify.gallery.helpers.SpacePathMatcher
 import org.fossify.gallery.helpers.SpacesDrawerHelper
 import org.fossify.gallery.helpers.SelectionActionBarHelper
+import org.fossify.gallery.helpers.SelectionHeaderMorphHelper
 import org.fossify.gallery.helpers.TYPE_GIFS
 import org.fossify.gallery.helpers.TYPE_IMAGES
 import org.fossify.gallery.helpers.TYPE_PORTRAITS
@@ -381,6 +382,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     private var mPendingMainScrollRestore: ScrollPositionState? = null
     private var mSpacesDrawerHelper: SpacesDrawerHelper? = null
     private var mSelectionActionBarHelper: SelectionActionBarHelper? = null
+    private var mSelectionHeaderMorphHelper: SelectionHeaderMorphHelper? = null
     private val binding by viewBinding(ActivityMainBinding::inflate)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -481,6 +483,9 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 || mIsSetWallpaperIntent
 
         setupOptionsMenu()
+        mSelectionHeaderMorphHelper = SelectionHeaderMorphHelper(this, binding.mainMenu).also {
+            attachSelectionHeaderMorphHelper(it)
+        }
         refreshMenuItems()
         setupSpacesDrawer()
         setupDestinationUi()
@@ -1020,6 +1025,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
     private fun updateMenuColors() {
         binding.mainMenu.updateColors()
+        mSelectionHeaderMorphHelper?.updateColors()
         mSpacesDrawerHelper?.updateColors()
         mSelectionActionBarHelper?.updateColors()
         if (mIsInPickMode) {

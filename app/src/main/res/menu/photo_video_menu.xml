@@ -5,17 +5,17 @@
     tools:ignore="AppCompatResource">
     <item
         android:id="@+id/menu_share"
-        android:icon="@drawable/ic_share_vector"
+        android:icon="@drawable/ic_share_outline_vector"
         android:title="@string/share"
         app:showAsAction="always" />
     <item
         android:id="@+id/menu_properties"
-        android:icon="@drawable/ic_info_vector"
+        android:icon="@drawable/ic_properties_outline_vector"
         android:title="@string/properties"
         app:showAsAction="always" />
     <item
         android:id="@+id/menu_edit"
-        android:icon="@drawable/ic_edit_vector"
+        android:icon="@drawable/ic_edit_outline_vector"
         android:title="@string/edit"
         app:showAsAction="always" />
     <item

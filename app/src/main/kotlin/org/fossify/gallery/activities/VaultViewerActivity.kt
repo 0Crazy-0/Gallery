@@ -43,6 +43,7 @@ import org.fossify.gallery.helpers.BOTTOM_ACTION_ROTATE
 import org.fossify.gallery.helpers.BOTTOM_ACTION_SHARE
 import org.fossify.gallery.helpers.ColorModeHelper
 import org.fossify.gallery.helpers.HIDE_SYSTEM_UI_DELAY
+import org.fossify.gallery.helpers.OverflowPopupHelper
 import org.fossify.gallery.helpers.ROTATE_BY_DEVICE_ROTATION
 import org.fossify.gallery.helpers.ROTATE_BY_SYSTEM_SETTING
 import org.fossify.gallery.helpers.TYPE_IMAGES
@@ -92,6 +93,7 @@ class VaultViewerActivity : BaseViewerActivity() {
     private var originalBrightness: Float? = null
     private var editedId: String? = null
     private var isSharing = false
+    private var overflowPopupHelper: OverflowPopupHelper? = null
     private val conflictWaits = VaultConflictWaits()
 
     private val editLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -188,6 +190,7 @@ class VaultViewerActivity : BaseViewerActivity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        overflowPopupHelper?.hideImmediately()
         pages.forEach { it.onConfigurationChanged() }
     }
 
@@ -258,6 +261,9 @@ class VaultViewerActivity : BaseViewerActivity() {
                 }
                 true
             }
+        }
+        overflowPopupHelper = OverflowPopupHelper(this).also {
+            it.attachToToolbar(binding.mediumViewerToolbar, forceDarkSurface = true)
         }
         updateMenuItemColors(binding.mediumViewerToolbar.menu, forceWhiteIcons = true)
     }

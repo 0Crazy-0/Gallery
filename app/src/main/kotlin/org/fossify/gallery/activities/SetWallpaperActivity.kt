@@ -2,6 +2,7 @@ package org.fossify.gallery.activities
 
 import android.app.WallpaperManager
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
@@ -17,6 +18,7 @@ import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.commons.models.RadioItem
 import org.fossify.gallery.R
 import org.fossify.gallery.databinding.ActivitySetWallpaperBinding
+import org.fossify.gallery.helpers.OverflowPopupHelper
 
 class SetWallpaperActivity : BaseCropActivity() {
     companion object {
@@ -27,6 +29,7 @@ class SetWallpaperActivity : BaseCropActivity() {
 
     private var aspectRatio = RATIO_PORTRAIT
     private var wallpaperFlag = -1
+    private var overflowPopupHelper: OverflowPopupHelper? = null
 
     lateinit var uri: Uri
     lateinit var wallpaperManager: WallpaperManager
@@ -72,7 +75,15 @@ class SetWallpaperActivity : BaseCropActivity() {
         setupTopAppBar(binding.setWallpaperAppbar, NavigationIcon.Arrow)
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        overflowPopupHelper?.hideImmediately()
+    }
+
     private fun setupOptionsMenu() {
+        overflowPopupHelper = OverflowPopupHelper(this).also {
+            it.attachToToolbar(binding.setWallpaperToolbar)
+        }
         binding.setWallpaperToolbar.setOnMenuItemClickListener { menuItem ->
             when (menuItem.itemId) {
                 R.id.save -> confirmWallpaper()

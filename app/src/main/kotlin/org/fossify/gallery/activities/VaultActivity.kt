@@ -59,6 +59,7 @@ import org.fossify.gallery.helpers.SHOW_ALL
 import org.fossify.gallery.helpers.TYPE_GIFS
 import org.fossify.gallery.helpers.SelectionAction
 import org.fossify.gallery.helpers.SelectionActionBarHelper
+import org.fossify.gallery.helpers.SelectionHeaderMorphHelper
 import org.fossify.gallery.helpers.TYPE_IMAGES
 import org.fossify.gallery.helpers.TYPE_RAWS
 import org.fossify.gallery.helpers.TYPE_SVGS
@@ -116,6 +117,7 @@ class VaultActivity : SimpleActivity() {
     private lateinit var vault: Vault
     private lateinit var sessionGuard: VaultSessionGuard
     private var selectionActionBarHelper: SelectionActionBarHelper? = null
+    private var selectionHeaderMorphHelper: SelectionHeaderMorphHelper? = null
 
     private var contents = VaultContents(emptyList(), emptyList())
     private var showingVaultContent = false
@@ -259,6 +261,9 @@ class VaultActivity : SimpleActivity() {
         showAllMedia = isVaultShowAllEnabled()
 
         setupMenu()
+        selectionHeaderMorphHelper = SelectionHeaderMorphHelper(this, binding.vaultMenu).also {
+            attachSelectionHeaderMorphHelper(it)
+        }
         setupPickUi()
         setupLockScreen()
         selectionActionBarHelper = SelectionActionBarHelper(
@@ -274,6 +279,7 @@ class VaultActivity : SimpleActivity() {
         )
         setupEdgeToEdge()
         binding.vaultMenu.updateColors()
+        selectionHeaderMorphHelper?.updateColors()
         binding.vaultFastscroller.updateColors(getProperPrimaryColor())
         binding.vaultEmptyPlaceholder.setTextColor(getProperTextColor())
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -330,6 +336,7 @@ class VaultActivity : SimpleActivity() {
         isSharing = false
         VaultDialogs.clearExpiredRecoveryCodeClip(this, hasWindowFocus = hasWindowFocus())
         binding.vaultMenu.updateColors()
+        selectionHeaderMorphHelper?.updateColors()
         binding.vaultFastscroller.updateColors(getProperPrimaryColor())
         binding.vaultEmptyPlaceholder.setTextColor(getProperTextColor())
         selectionActionBarHelper?.updateColors()
@@ -359,6 +366,7 @@ class VaultActivity : SimpleActivity() {
     }
 
     override fun onDestroy() {
+        pendingDepositRefresh = false
         conflictWaits.close()
         pendingKeys?.discard()
         pendingKeys = null
@@ -489,6 +497,7 @@ class VaultActivity : SimpleActivity() {
         binding.vaultEmptyPlaceholder.beGone()
         binding.vaultPickHeaderHolder.beGone()
         binding.vaultPickFabHolder.beGone()
+        selectionHeaderMorphHelper?.hideImmediately()
         selectionActionBarHelper?.hideImmediately()
         binding.vaultLockScreen.beVisible()
         binding.vaultUnlockBiometric.beGone()
@@ -1047,11 +1056,29 @@ class VaultActivity : SimpleActivity() {
 
     override fun onSupportActionModeStarted(mode: androidx.appcompat.view.ActionMode) {
         super.onSupportActionModeStarted(mode)
-        isSelectionModeActive = true
+        handleSelectionModeStarted()
     }
 
     override fun onSupportActionModeFinished(mode: androidx.appcompat.view.ActionMode) {
         super.onSupportActionModeFinished(mode)
+        handleSelectionModeFinished()
+    }
+
+    override fun onSelectionActionModeStarted(mode: android.view.ActionMode) {
+        super.onSelectionActionModeStarted(mode)
+        handleSelectionModeStarted()
+    }
+
+    override fun onSelectionActionModeFinished(mode: android.view.ActionMode) {
+        super.onSelectionActionModeFinished(mode)
+        handleSelectionModeFinished()
+    }
+
+    private fun handleSelectionModeStarted() {
+        isSelectionModeActive = true
+    }
+
+    private fun handleSelectionModeFinished() {
         isSelectionModeActive = false
         if (pendingDepositRefresh && showingVaultContent && vault.session.isUnlocked && !isFinishing && !isDestroyed) {
             pendingDepositRefresh = false
@@ -1084,6 +1111,7 @@ class VaultActivity : SimpleActivity() {
         binding.vaultMenu.beGone()
         binding.vaultPickHeaderHolder.beGone()
         binding.vaultPickFabHolder.beGone()
+        selectionHeaderMorphHelper?.hideImmediately()
         selectionActionBarHelper?.hideImmediately()
         contents = VaultContents(emptyList(), emptyList())
         binding.vaultGrid.adapter = null

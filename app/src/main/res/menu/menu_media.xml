@@ -110,7 +110,7 @@
         app:showAsAction="ifRoom" />
     <item
         android:id="@+id/about"
-        android:icon="@drawable/ic_info_vector"
+        android:icon="@drawable/ic_properties_outline_vector"
         android:title="@string/about"
         app:showAsAction="ifRoom" />
 </menu>

@@ -2,11 +2,15 @@ package org.fossify.gallery.activities
 
 import android.content.Intent
 import android.content.IntentSender
+import android.content.res.Configuration
 import android.database.ContentObserver
 import android.net.Uri
 import android.os.Bundle
 import android.provider.MediaStore.Images
 import android.provider.MediaStore.Video
+import android.view.ActionMode
+import android.view.Menu
+import android.view.MenuItem
 import android.view.WindowManager
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
@@ -33,6 +37,7 @@ import org.fossify.gallery.helpers.IS_COPY_OPERATION
 import org.fossify.gallery.helpers.IS_PICK_DESTINATION_INTENT
 import org.fossify.gallery.helpers.PICKED_DESTINATION_PATH
 import org.fossify.gallery.helpers.PICKED_DESTINATION_SPACE_ID
+import org.fossify.gallery.helpers.SelectionHeaderMorphHelper
 import org.fossify.gallery.helpers.getPermissionsToRequest
 
 open class SimpleActivity : BaseSimpleActivity() {
@@ -64,6 +69,71 @@ open class SimpleActivity : BaseSimpleActivity() {
 
     // set while the callback of a transfer that never reported back runs
     var isTransferInterrupted = false
+
+    private var selectionHeaderMorphHelper: SelectionHeaderMorphHelper? = null
+
+    protected fun attachSelectionHeaderMorphHelper(helper: SelectionHeaderMorphHelper) {
+        selectionHeaderMorphHelper = helper
+    }
+
+    protected open fun onSelectionActionModeStarted(mode: ActionMode) {}
+
+    protected open fun onSelectionActionModeFinished(mode: ActionMode) {}
+
+    override fun startActionMode(callback: ActionMode.Callback?): ActionMode? {
+        val helper = selectionHeaderMorphHelper
+        if (helper != null && callback != null) {
+            return helper.startActionMode(wrapSelectionActionModeCallback(callback))
+        }
+        return super.startActionMode(callback)
+    }
+
+    override fun startActionMode(callback: ActionMode.Callback?, type: Int): ActionMode? {
+        val helper = selectionHeaderMorphHelper
+        if (helper != null && callback != null && type == ActionMode.TYPE_PRIMARY) {
+            return helper.startActionMode(wrapSelectionActionModeCallback(callback))
+        }
+        return super.startActionMode(callback, type)
+    }
+
+    private fun wrapSelectionActionModeCallback(callback: ActionMode.Callback): ActionMode.Callback {
+        return object : ActionMode.Callback {
+            override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
+                val created = callback.onCreateActionMode(mode, menu)
+                if (created) {
+                    onSelectionActionModeStarted(mode)
+                }
+                return created
+            }
+
+            override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean {
+                return callback.onPrepareActionMode(mode, menu)
+            }
+
+            override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
+                return callback.onActionItemClicked(mode, item)
+            }
+
+            override fun onDestroyActionMode(mode: ActionMode) {
+                try {
+                    callback.onDestroyActionMode(mode)
+                } finally {
+                    onSelectionActionModeFinished(mode)
+                }
+            }
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        selectionHeaderMorphHelper?.dismissOverflowPopup()
+    }
+
+    override fun onDestroy() {
+        selectionHeaderMorphHelper?.hideImmediately()
+        selectionHeaderMorphHelper = null
+        super.onDestroy()
+    }
 
     private var dialog: AlertDialog? = null
     private var pendingCopyMoveDestinationCallback: ((String) -> Unit)? = null

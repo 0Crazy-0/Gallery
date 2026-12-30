@@ -21,6 +21,7 @@ import org.fossify.gallery.helpers.MediaFetcher
 import org.fossify.gallery.helpers.PATH
 import org.fossify.gallery.helpers.SHOW_ALL
 import org.fossify.gallery.helpers.SelectionActionBarHelper
+import org.fossify.gallery.helpers.SelectionHeaderMorphHelper
 import org.fossify.gallery.helpers.VIDEO_PLAYER_APP
 import org.fossify.gallery.helpers.VIDEO_PLAYER_SYSTEM
 import org.fossify.gallery.interfaces.MediaOperationsListener
@@ -36,6 +37,7 @@ class SearchActivity : SimpleActivity(), MediaOperationsListener {
     private var mCurrAsyncTask: GetMediaAsynctask? = null
     private var mAllMedia = ArrayList<ThumbnailItem>()
     private var mSelectionActionBarHelper: SelectionActionBarHelper? = null
+    private var mSelectionHeaderMorphHelper: SelectionHeaderMorphHelper? = null
 
     private val binding by viewBinding(ActivitySearchBinding::inflate)
 
@@ -43,6 +45,9 @@ class SearchActivity : SimpleActivity(), MediaOperationsListener {
         super.onCreate(savedInstanceState)
         setContentView(binding.root)
         setupOptionsMenu()
+        mSelectionHeaderMorphHelper = SelectionHeaderMorphHelper(this, binding.searchMenu).also {
+            attachSelectionHeaderMorphHelper(it)
+        }
         setupEdgeToEdge(
             padTopSystem = listOf(binding.searchMenu)
         )
@@ -98,6 +103,7 @@ class SearchActivity : SimpleActivity(), MediaOperationsListener {
 
     private fun updateMenuColors() {
         binding.searchMenu.updateColors()
+        mSelectionHeaderMorphHelper?.updateColors()
         mSelectionActionBarHelper?.updateColors()
     }
 
