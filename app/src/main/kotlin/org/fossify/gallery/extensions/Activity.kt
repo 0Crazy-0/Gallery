@@ -48,6 +48,7 @@ import org.fossify.gallery.dialogs.ResizeMultipleImagesDialog
 import org.fossify.gallery.dialogs.ResizeWithPathDialog
 import org.fossify.gallery.dialogs.isBulkOperation
 import org.fossify.gallery.helpers.DIRECTORY
+import org.fossify.gallery.helpers.PATH
 import org.fossify.gallery.helpers.RECYCLE_BIN
 import org.fossify.gallery.helpers.TEMP_FOLDER_NAME
 import org.fossify.gallery.models.DateTaken
@@ -84,7 +85,11 @@ fun Activity.openPath(path: String, forceChooser: Boolean, extras: HashMap<Strin
     openPathIntent(path, forceChooser, BuildConfig.APPLICATION_ID, extras = extras)
 }
 
-fun Activity.launchGesturePlayer(path: String, extras: HashMap<String, Boolean> = HashMap()) {
+fun Activity.launchGesturePlayer(
+    path: String,
+    extras: HashMap<String, Boolean> = HashMap(),
+    thumbnailPath: String? = null
+) {
     ensureBackgroundThread {
         val newUri = getFinalUriFromPath(path, BuildConfig.APPLICATION_ID)
         if (newUri == null) {
@@ -96,6 +101,9 @@ fun Activity.launchGesturePlayer(path: String, extras: HashMap<String, Boolean> 
         runOnUiThread {
             Intent(applicationContext, VideoPlayerActivity::class.java).apply {
                 setDataAndType(newUri, mimeType)
+                if (!thumbnailPath.isNullOrEmpty()) {
+                    putExtra(PATH, thumbnailPath)
+                }
                 for ((key, value) in extras) putExtra(key, value)
                 startActivity(this)
             }

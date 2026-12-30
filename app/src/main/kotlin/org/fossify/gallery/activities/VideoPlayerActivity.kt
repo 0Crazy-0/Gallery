@@ -12,8 +12,8 @@ import android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Point
+import android.graphics.RectF
 import android.graphics.SurfaceTexture
-import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -59,6 +59,7 @@ import org.fossify.commons.extensions.fadeOut
 import org.fossify.commons.extensions.getColoredDrawableWithColor
 import org.fossify.commons.extensions.getFilenameFromUri
 import org.fossify.commons.extensions.getFormattedDuration
+import org.fossify.commons.extensions.getProperBackgroundColor
 import org.fossify.commons.extensions.getProperTextColor
 import org.fossify.commons.extensions.onGlobalLayout
 import org.fossify.commons.extensions.setDrawablesRelativeWithIntrinsicBounds
@@ -71,6 +72,7 @@ import org.fossify.commons.helpers.isRPlus
 import org.fossify.gallery.R
 import org.fossify.gallery.databinding.ActivityVideoPlayerBinding
 import org.fossify.gallery.extensions.config
+import org.fossify.gallery.extensions.finishWithoutTransition
 import org.fossify.gallery.extensions.getActionBarHeight
 import org.fossify.gallery.extensions.getFormattedDuration
 import org.fossify.gallery.extensions.getFriendlyMessage
@@ -87,8 +89,12 @@ import org.fossify.gallery.helpers.FAST_FORWARD_VIDEO_MS
 import org.fossify.gallery.helpers.GO_TO_NEXT_ITEM
 import org.fossify.gallery.helpers.GO_TO_PREV_ITEM
 import org.fossify.gallery.helpers.HIDE_SYSTEM_UI_DELAY
-import org.fossify.gallery.helpers.MAX_CLOSE_DOWN_GESTURE_DURATION
+import org.fossify.gallery.helpers.MAX_ZOOM_EQUALITY_TOLERANCE
+import org.fossify.gallery.helpers.MediaDragDismissHelper
+import org.fossify.gallery.helpers.MediaDragDismissTarget
+import org.fossify.gallery.helpers.MediaThumbnailBoundsRegistry
 import org.fossify.gallery.helpers.OverflowPopupHelper
+import org.fossify.gallery.helpers.PATH
 import org.fossify.gallery.helpers.ROTATE_BY_ASPECT_RATIO
 import org.fossify.gallery.helpers.ROTATE_BY_DEVICE_ROTATION
 import org.fossify.gallery.helpers.ROTATE_BY_SYSTEM_SETTING
@@ -96,6 +102,8 @@ import org.fossify.gallery.helpers.SHOW_NEXT_ITEM
 import org.fossify.gallery.helpers.SHOW_PREV_ITEM
 import org.fossify.gallery.helpers.VideoGestureCallbacks
 import org.fossify.gallery.helpers.VideoGestureHelper
+import org.fossify.gallery.helpers.computeCenteredFitBounds
+import org.fossify.gallery.helpers.containsRawPoint
 import org.fossify.gallery.interfaces.PlaybackSpeedListener
 import java.text.DecimalFormat
 import kotlin.math.abs
@@ -122,22 +130,76 @@ open class VideoPlayerActivity : BaseViewerActivity(), SeekBar.OnSeekBarChangeLi
     private var mDragThreshold = 0f
     private var mTouchDownX = 0f
     private var mTouchDownY = 0f
-    private var mTouchDownTime = 0L
     private var mProgressAtDown = 0L
-    private var mCloseDownThreshold = 100f
 
     private var mUri: Uri? = null
+    private var mMediaPath = ""
     private var mExoPlayer: ExoPlayer? = null
     private var mVideoSize = Point(0, 0)
     private var mTimerHandler = Handler(Looper.getMainLooper())
     private var mPlayWhenReadyHandler = Handler(Looper.getMainLooper())
 
-    private var mIgnoreCloseDown = false
     private var mTouchSlop = 0
     private var mOriginalBrightness: Float? = null
     private lateinit var mPlaybackSpeedPill: TextView
     private lateinit var videoGestureHelper: VideoGestureHelper
     private var overflowPopupHelper: OverflowPopupHelper? = null
+    private var dragDismissHelper: MediaDragDismissHelper? = null
+    private var isFinishingByDrag = false
+
+    private val videoDragTarget = object : MediaDragDismissTarget {
+        override fun isZoomedOutForDrag(): Boolean {
+            return !mIsDragged &&
+                !videoGestureHelper.isLongPressActive &&
+                binding.videoSurfaceFrame.controller.state.zoom <= 1f + MAX_ZOOM_EQUALITY_TOLERANCE
+        }
+
+        override fun shouldIgnoreVerticalDrag(rawX: Float, rawY: Float): Boolean {
+            val hitsBrightness = binding.videoBrightnessController.containsRawPoint(rawX, rawY)
+            val hitsVolume = binding.videoVolumeController.containsRawPoint(rawX, rawY)
+            val hitsTimeHolder = !mIsFullscreen &&
+                binding.bottomVideoTimeHolder.videoTimeHolder.alpha > 0f &&
+                binding.bottomVideoTimeHolder.videoTimeHolder.containsRawPoint(rawX, rawY)
+            return hitsBrightness || hitsVolume || hitsTimeHolder
+        }
+
+        override fun getDisplayedMediaBoundsIn(container: View): RectF? {
+            if (mVideoSize.x > 0 && mVideoSize.y > 0) {
+                return computeCenteredFitBounds(container, mVideoSize.x, mVideoSize.y)
+            }
+            val surface = binding.videoSurface
+            if (surface.width > 0 && surface.height > 0) {
+                return computeCenteredFitBounds(container, surface.width, surface.height)
+            }
+            return null
+        }
+
+        override fun onVerticalDragStarted() {
+            videoGestureHelper.cancelPending()
+        }
+
+        override fun onVerticalDragChanged(
+            translationX: Float,
+            translationY: Float,
+            scale: Float,
+            chromeAlpha: Float,
+            mediaAlpha: Float
+        ) {
+            binding.videoSurfaceFrame.translationX = translationX
+            binding.videoSurfaceFrame.translationY = translationY
+            binding.videoSurfaceFrame.scaleX = scale
+            binding.videoSurfaceFrame.scaleY = scale
+            binding.videoSurfaceFrame.alpha = mediaAlpha
+        }
+
+        override fun onVerticalDragEnded() {
+            binding.videoSurfaceFrame.translationX = 0f
+            binding.videoSurfaceFrame.translationY = 0f
+            binding.videoSurfaceFrame.scaleX = 1f
+            binding.videoSurfaceFrame.scaleY = 1f
+            binding.videoSurfaceFrame.alpha = 1f
+        }
+    }
 
     private val binding by viewBinding(ActivityVideoPlayerBinding::inflate)
 
@@ -169,6 +231,9 @@ open class VideoPlayerActivity : BaseViewerActivity(), SeekBar.OnSeekBarChangeLi
         setupEdgeToEdge(
             padBottomSystem = listOf(binding.bottomVideoTimeHolder.root),
         )
+        mMediaPath = intent.getStringExtra(PATH).orEmpty()
+        window.decorView.setBackgroundColor(getProperBackgroundColor())
+        setupDragDismiss()
         setupOptionsMenu()
         setupOrientation()
         initPlayer()
@@ -182,9 +247,7 @@ open class VideoPlayerActivity : BaseViewerActivity(), SeekBar.OnSeekBarChangeLi
             @Suppress("DEPRECATION")
             window.navigationBarColor = Color.TRANSPARENT
         }
-        if (config.blackBackground) {
-            binding.videoPlayerHolder.background = ColorDrawable(Color.BLACK)
-        }
+        dragDismissHelper?.updateBackdropColor(getBackdropColor())
 
         mOriginalBrightness = window.updateBrightness(config.maxBrightness, mOriginalBrightness)
         updateTextColors(binding.videoPlayerHolder)
@@ -200,6 +263,9 @@ open class VideoPlayerActivity : BaseViewerActivity(), SeekBar.OnSeekBarChangeLi
     }
 
     override fun onDestroy() {
+        dragDismissHelper?.cancelAnimations()
+        dragDismissHelper = null
+        binding.videoDragContainer.dragDismissHelper = null
         super.onDestroy()
         if (!isChangingConfigurations) {
             pauseVideo()
@@ -209,6 +275,53 @@ open class VideoPlayerActivity : BaseViewerActivity(), SeekBar.OnSeekBarChangeLi
             mTimerHandler.removeCallbacksAndMessages(null)
             mPlayWhenReadyHandler.removeCallbacksAndMessages(null)
         }
+    }
+
+    override fun finish() {
+        if (!isFinishingByDrag) {
+            dragDismissHelper?.disableWindowTranslucency()
+        }
+        super.finish()
+    }
+
+    private fun getBackdropColor(): Int {
+        return if (config.blackBackground) Color.BLACK else getProperBackgroundColor()
+    }
+
+    private fun setupDragDismiss() {
+        val helper = MediaDragDismissHelper(
+            activity = this,
+            rootContainer = binding.videoPlayerHolder,
+            dragContainer = binding.videoDragContainer,
+            viewPager = binding.videoSurfaceFrame,
+            chromeViews = listOf(
+                binding.videoAppbar,
+                binding.topShadow,
+                binding.videoBottomGradient,
+                binding.bottomVideoTimeHolder.root,
+                binding.playbackSpeedPill
+            ),
+            targetProvider = { videoDragTarget },
+            dismissTargetProvider = {
+                MediaThumbnailBoundsRegistry.getTargetIn(
+                    container = binding.videoDragContainer,
+                    excludedActivity = this,
+                    mediaKey = mMediaPath
+                )
+            },
+            allowDownDrag = { config.allowDownGesture },
+            allowUpShare = { mUri != null },
+            onDismiss = {
+                isFinishingByDrag = true
+                finishWithoutTransition()
+            },
+            onShare = {
+                mUri?.let { shareMediumPath(it.toString()) }
+            }
+        )
+        helper.updateBackdropColor(getBackdropColor())
+        dragDismissHelper = helper
+        binding.videoDragContainer.dragDismissHelper = helper
     }
 
     private fun setupOptionsMenu() {
@@ -249,6 +362,7 @@ open class VideoPlayerActivity : BaseViewerActivity(), SeekBar.OnSeekBarChangeLi
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        dragDismissHelper?.cancelAnimations()
         overflowPopupHelper?.hideImmediately()
         setVideoSize()
         initTimeHolder()
@@ -778,14 +892,11 @@ open class VideoPlayerActivity : BaseViewerActivity(), SeekBar.OnSeekBarChangeLi
             MotionEvent.ACTION_DOWN -> {
                 mTouchDownX = event.rawX
                 mTouchDownY = event.rawY
-                mTouchDownTime = System.currentTimeMillis()
-                mProgressAtDown = mExoPlayer!!.currentPosition
+                mProgressAtDown = mExoPlayer?.currentPosition ?: 0L
             }
 
-            MotionEvent.ACTION_POINTER_DOWN -> {
-                mIgnoreCloseDown = true
-            }
             MotionEvent.ACTION_MOVE -> {
+                val player = mExoPlayer ?: return
                 val diffX = event.rawX - mTouchDownX
                 val diffY = event.rawY - mTouchDownY
 
@@ -802,32 +913,19 @@ open class VideoPlayerActivity : BaseViewerActivity(), SeekBar.OnSeekBarChangeLi
                             it.animate().alpha(1f).start()
                         }
                     }
-                    mIgnoreCloseDown = true
                     mIsDragged = true
                     var percent = ((diffX / mScreenWidth) * 100).toInt()
                     percent = min(100, max(-100, percent))
 
                     val skipLength = mDuration * (percent.toDouble() / 100)
                     var newProgress = mProgressAtDown + skipLength
-                    newProgress = newProgress.coerceIn(0.0, mExoPlayer!!.duration.toDouble())
+                    newProgress = newProgress.coerceIn(0.0, player.duration.coerceAtLeast(0L).toDouble())
                     setPosition(newProgress.toLong())
                     resetPlayWhenReady()
                 }
             }
 
-            MotionEvent.ACTION_UP -> {
-                val diffX = mTouchDownX - event.rawX
-                val diffY = mTouchDownY - event.rawY
-
-                val downGestureDuration = System.currentTimeMillis() - mTouchDownTime
-                if (config.allowDownGesture && !mIgnoreCloseDown && abs(diffY) > abs(diffX) && diffY < -mCloseDownThreshold &&
-                    downGestureDuration < MAX_CLOSE_DOWN_GESTURE_DURATION &&
-                    binding.videoSurfaceFrame.controller.state.zoom == 1f
-                ) {
-                    supportFinishAfterTransition()
-                }
-
-                mIgnoreCloseDown = false
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 if (mIsDragged) {
                     if (mIsFullscreen) {
                         arrayOf(

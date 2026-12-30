@@ -1054,7 +1054,7 @@ class VideoFragment : ViewPagerFragment(), TextureView.SurfaceTextureListener,
             return null
         }
         val preview = binding.videoPreview.drawable
-        if (preview != null && preview.intrinsicWidth > 0 && preview.intrinsicHeight > 0) {
+        if (binding.videoPreview.isVisible() && preview != null && preview.intrinsicWidth > 0 && preview.intrinsicHeight > 0) {
             return computeCenteredFitBounds(container, preview.intrinsicWidth, preview.intrinsicHeight)
         }
         val surface = binding.videoSurface

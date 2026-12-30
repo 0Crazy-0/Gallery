@@ -32,6 +32,7 @@ import org.fossify.commons.extensions.beGoneIf
 import org.fossify.commons.extensions.beVisible
 import org.fossify.commons.extensions.fadeIn
 import org.fossify.commons.extensions.fadeOut
+import org.fossify.commons.extensions.isVisible
 import org.fossify.commons.extensions.setDrawablesRelativeWithIntrinsicBounds
 import org.fossify.commons.extensions.toast
 import org.fossify.commons.helpers.DEFAULT_ANIMATION_DURATION
@@ -475,7 +476,7 @@ internal class VaultVideoPage(
 
     override fun getDisplayedMediaBoundsIn(container: View): RectF? {
         val preview = binding.vaultVideoPreview.drawable
-        if (preview != null && preview.intrinsicWidth > 0 && preview.intrinsicHeight > 0) {
+        if (binding.vaultVideoPreview.isVisible() && preview != null && preview.intrinsicWidth > 0 && preview.intrinsicHeight > 0) {
             return computeCenteredFitBounds(container, preview.intrinsicWidth, preview.intrinsicHeight)
         }
         val surface = binding.vaultVideoSurface

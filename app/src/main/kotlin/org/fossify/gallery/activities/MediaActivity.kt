@@ -1938,7 +1938,12 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
 
             when (config.videoPlayerType) {
                 VIDEO_PLAYER_SYSTEM -> openSystemDefaultPlayer(path)
-                VIDEO_PLAYER_APP -> if (config.gestureVideoPlayer) launchGesturePlayer(path) else openInViewPager(path)
+                VIDEO_PLAYER_APP -> if (config.gestureVideoPlayer) {
+                    MediaThumbnailBoundsRegistry.register(this, binding.mediaGrid)
+                    launchGesturePlayer(path, thumbnailPath = path)
+                } else {
+                    openInViewPager(path)
+                }
                 else -> openInViewPager(path) // unreachable by design
             }
         }
@@ -1960,10 +1965,14 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     }
 
     private fun openSystemDefaultPlayer(path: String) {
+        MediaThumbnailBoundsRegistry.register(this, binding.mediaGrid)
         openPath(
             path = path,
             forceChooser = false,
-            extras = hashMapOf(SHOW_FAVORITES to (mPath == FAVORITES)).apply {
+            extras = hashMapOf(
+                SHOW_FAVORITES to (mPath == FAVORITES),
+                IS_FROM_GALLERY to true
+            ).apply {
                 if (path.startsWith(recycleBinPath)) put(IS_IN_RECYCLE_BIN, true)
             }
         )

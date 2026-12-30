@@ -3222,8 +3222,20 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
 
         when (config.videoPlayerType) {
-            VIDEO_PLAYER_SYSTEM -> openPath(path = path, forceChooser = false)
-            VIDEO_PLAYER_APP -> if (config.gestureVideoPlayer) launchGesturePlayer(path) else openMediumInViewPager(path)
+            VIDEO_PLAYER_SYSTEM -> {
+                MediaThumbnailBoundsRegistry.register(this, binding.directoriesGrid)
+                openPath(
+                    path = path,
+                    forceChooser = false,
+                    extras = hashMapOf(org.fossify.commons.helpers.IS_FROM_GALLERY to true)
+                )
+            }
+            VIDEO_PLAYER_APP -> if (config.gestureVideoPlayer) {
+                MediaThumbnailBoundsRegistry.register(this, binding.directoriesGrid)
+                launchGesturePlayer(path, thumbnailPath = path)
+            } else {
+                openMediumInViewPager(path)
+            }
             else -> openMediumInViewPager(path)
         }
     }

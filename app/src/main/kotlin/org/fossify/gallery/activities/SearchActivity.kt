@@ -184,8 +184,20 @@ class SearchActivity : SimpleActivity(), MediaOperationsListener {
         }
 
         when (config.videoPlayerType) {
-            VIDEO_PLAYER_SYSTEM -> openPath(path = path, forceChooser = false)
-            VIDEO_PLAYER_APP -> if (config.gestureVideoPlayer) launchGesturePlayer(path) else openInViewPager(path)
+            VIDEO_PLAYER_SYSTEM -> {
+                MediaThumbnailBoundsRegistry.register(this, binding.searchGrid)
+                openPath(
+                    path = path,
+                    forceChooser = false,
+                    extras = hashMapOf(org.fossify.commons.helpers.IS_FROM_GALLERY to true)
+                )
+            }
+            VIDEO_PLAYER_APP -> if (config.gestureVideoPlayer) {
+                MediaThumbnailBoundsRegistry.register(this, binding.searchGrid)
+                launchGesturePlayer(path, thumbnailPath = path)
+            } else {
+                openInViewPager(path)
+            }
             else -> openInViewPager(path) // unreachable by design
         }
     }

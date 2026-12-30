@@ -26,18 +26,25 @@
         android:visibility="gone"
         tools:visibility="visible" />
 
-    <com.alexvasilkov.gestures.GestureFrameLayout
-        android:id="@+id/video_surface_frame"
+    <org.fossify.gallery.views.MediaDragDismissContainer
+        android:id="@+id/video_drag_container"
         android:layout_width="match_parent"
         android:layout_height="match_parent">
 
-        <TextureView
-            android:id="@+id/video_surface"
+        <com.alexvasilkov.gestures.GestureFrameLayout
+            android:id="@+id/video_surface_frame"
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:layout_centerInParent="true" />
+            android:layout_height="match_parent">
 
-    </com.alexvasilkov.gestures.GestureFrameLayout>
+            <TextureView
+                android:id="@+id/video_surface"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:layout_centerInParent="true" />
+
+        </com.alexvasilkov.gestures.GestureFrameLayout>
+
+    </org.fossify.gallery.views.MediaDragDismissContainer>
 
     <org.fossify.gallery.views.MediaSideScroll
         android:id="@+id/video_volume_controller"
