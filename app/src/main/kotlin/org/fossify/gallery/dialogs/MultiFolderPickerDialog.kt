@@ -43,9 +43,9 @@ import org.fossify.commons.views.Breadcrumbs
 import org.fossify.gallery.R
 import org.fossify.gallery.databinding.DialogMultiFolderPickerBinding
 import org.fossify.gallery.databinding.ItemMultiFolderPickerBinding
-import org.fossify.gallery.extensions.isMediumInSpace
 import org.fossify.gallery.extensions.isPathInSpace
 import org.fossify.gallery.extensions.normalizeSpacePath
+import org.fossify.gallery.helpers.SpacePathMatcher
 import org.fossify.gallery.models.Space
 import java.io.File
 
@@ -90,6 +90,8 @@ class MultiFolderPickerDialog(
             .ifEmpty { null }
             ?.let { ArrayList(it) }
     )
+    // existingSpace is an immutable snapshot, so reusing one matcher across binds avoids re-resolving paths.
+    private val existingSpaceMatcher = SpacePathMatcher(existingSpace)
     private val selectedFolderPaths = LinkedHashMap<String, String>()
     private val selectedFilePaths = LinkedHashMap<String, String>()
     private val scrollStates = HashMap<String, Parcelable>()
@@ -288,14 +290,14 @@ class MultiFolderPickerDialog(
 
     private fun isAlreadyInSpace(item: FileDirItem, normalizedPath: String): Boolean {
         return if (item.isDirectory) {
-            normalizedPath.isPathInSpace(existingSpace) && !hasExcludedDescendants(normalizedPath)
+            existingSpaceMatcher.containsFolder(normalizedPath) && !hasExcludedDescendants(normalizedPath)
         } else {
-            normalizedPath.isMediumInSpace(existingSpace)
+            existingSpaceMatcher.containsMedium(normalizedPath, normalizedPath.getParentPath())
         }
     }
 
     private fun isPartiallyInSpace(item: FileDirItem, normalizedPath: String): Boolean {
-        return item.isDirectory && normalizedPath.isPathInSpace(existingSpace) && hasExcludedDescendants(normalizedPath)
+        return item.isDirectory && existingSpaceMatcher.containsFolder(normalizedPath) && hasExcludedDescendants(normalizedPath)
     }
 
     private fun isCoveredBySelectedParent(item: FileDirItem, normalizedPath: String, key: String): Boolean {
