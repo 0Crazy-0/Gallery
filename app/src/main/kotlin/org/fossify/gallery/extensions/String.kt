@@ -98,27 +98,37 @@ fun String.isThisOrParentFolderHidden(): Boolean {
 
 fun String.normalizeSpacePath(): String = if (length > 1) trimEnd('/') else this
 
+// resolving a canonical path hits the file system, so each path of a list being compacted is resolved only once
+private class CompactablePath(val normalized: String) {
+    val distinct by lazy { normalized.getDistinctPath().normalizeSpacePath() }
+
+    fun isInside(folder: CompactablePath) =
+        matchesSpaceFolder(normalized, folder.normalized) || matchesSpaceFolder(distinct, folder.distinct)
+}
+
 fun Collection<String>.compactSpaceFolders(
     excludedFolders: Collection<String> = emptyList()
 ): ArrayList<String> {
     val normalized = map { it.normalizeSpacePath() }
         .filter { it.isNotEmpty() }
-        .distinctBy { it.getDistinctPath().normalizeSpacePath() }
+        .map { CompactablePath(it) }
+        .distinctBy { it.distinct }
     val normalizedExcluded = excludedFolders
         .map { it.normalizeSpacePath() }
         .filter { it.isNotEmpty() }
+        .map { CompactablePath(it) }
 
     return normalized.filter { candidate ->
         normalized.none { other ->
-            !other.equals(candidate, ignoreCase = true) &&
-                candidate.isPathInSpace(listOf(other)) &&
+            !other.normalized.equals(candidate.normalized, ignoreCase = true) &&
+                candidate.isInside(other) &&
                 normalizedExcluded.none { excluded ->
-                    candidate.isPathInSpace(listOf(excluded)) &&
-                        !other.isPathInSpace(listOf(excluded)) &&
-                        !excluded.isPathInSpace(listOf(candidate))
+                    candidate.isInside(excluded) &&
+                        !other.isInside(excluded) &&
+                        !excluded.isInside(candidate)
                 }
         }
-    }.toCollection(ArrayList())
+    }.mapTo(ArrayList()) { it.normalized }
 }
 
 fun String.isPathInSpace(space: Space) = SpacePathMatcher(space).containsFolder(this)

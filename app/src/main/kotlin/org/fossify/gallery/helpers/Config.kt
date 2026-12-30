@@ -43,6 +43,11 @@ class Config(context: Context) : BaseConfig(context) {
          * the latest state inside the block and save before leaving it. The lock is reentrant.
          */
         inline fun <T> withSpacesLock(block: () -> T): T = synchronized(spacesLock, block)
+
+        // Compacting resolves every folder against the file system, and the Spaces are read many times while switching
+        // between them. Only the compacted paths are kept, keyed by the exact saved JSON, so any change discards them
+        @Volatile
+        private var compactedFoldersCache: Pair<String, List<List<String>>>? = null
     }
 
     var directorySorting: Int
@@ -1146,16 +1151,23 @@ class Config(context: Context) : BaseConfig(context) {
     }
 
     fun getSpaces(): ArrayList<Space> {
-        if (spacesJson.isEmpty()) {
+        val json = spacesJson
+        if (json.isEmpty()) {
             return ArrayList()
         }
 
         return try {
             val listType = object : TypeToken<List<Space>>() {}.type
-            val spaces = Gson().fromJson<ArrayList<Space>>(spacesJson, listType) ?: ArrayList()
-            spaces.mapTo(ArrayList(spaces.size)) { space ->
-                val compacted = space.folders.compactSpaceFolders(space.excludedFolders.orEmpty())
-                if (compacted == space.folders) space else space.copy(folders = compacted)
+            val spaces = Gson().fromJson<ArrayList<Space>>(json, listType) ?: ArrayList()
+            val compactedFolders = compactedFoldersCache?.takeIf { it.first == json }?.second
+                ?: spaces.map { it.folders.compactSpaceFolders(it.excludedFolders.orEmpty()) }
+                    .also { compactedFoldersCache = json to it }
+
+            spaces.indices.mapTo(ArrayList(spaces.size)) { index ->
+                val space = spaces[index]
+                val compacted = compactedFolders[index]
+                // callers get their own list, so changing it can never alter the cached one
+                if (compacted == space.folders) space else space.copy(folders = ArrayList(compacted))
             }
         } catch (ignored: Exception) {
             ArrayList()

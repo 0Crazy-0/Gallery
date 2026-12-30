@@ -2570,6 +2570,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             getProperDateTaken = true,
             dateTakens = dateTakens
         )
+        val spaceMatcher = activeSpace?.let { SpacePathMatcher(it) }
         try {
             for (directory in dirs) {
                 if (!shouldContinueDirectoryFetch(fetchIdentity)) {
@@ -2607,7 +2608,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                     return
                 }
 
-                val visibleMedia = filterMediaBySpace(curMedia, activeSpace)
+                val visibleMedia = filterMediaBySpace(curMedia, spaceMatcher)
                 val isFilteredBySpace = activeSpace != null && visibleMedia.size != curMedia.size
                 val newDir = if (visibleMedia.isNotEmpty()) {
                     createDirectoryFromMedia(
@@ -2643,6 +2644,9 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                     continue
                 }
 
+                // a cached folder has a database id and a freshly built one does not, so the check above lets every
+                // cached folder through. It is still saved below, redrawing the grid for each one is what stutters
+                val previousDir = directory.copy(subfoldersCount = 0, subfoldersMediaCount = 0)
                 directory.apply {
                     tmb = newDir.tmb
                     name = newDir.name
@@ -2654,7 +2658,9 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                     sortValue = getDirectorySortingValue(visibleMedia, path, name, size, mediaCnt)
                 }
 
-                setupAdapter(dirs, fetchGeneration = fetchIdentity.generation)
+                if (directory.copy(subfoldersCount = 0, subfoldersMediaCount = 0) != previousDir) {
+                    setupAdapter(dirs, fetchGeneration = fetchIdentity.generation)
+                }
 
                 // a folder created from the app is a regular folder once it has media files
                 val createdFolderPaths = createdFolders.filter { it.equals(directory.path, true) }
@@ -2778,7 +2784,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 continue
             }
 
-            val visibleMedia = filterMediaBySpace(newMedia, activeSpace)
+            val visibleMedia = filterMediaBySpace(newMedia, spaceMatcher)
             if (visibleMedia.isEmpty()) {
                 if (folder != RECYCLE_BIN && folder != FAVORITES) {
                     Thread {
@@ -2915,13 +2921,12 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
     private fun filterMediaBySpace(
         media: ArrayList<Medium>,
-        activeSpace: Space?
+        matcher: SpacePathMatcher?
     ): ArrayList<Medium> {
-        if (activeSpace == null) {
+        if (matcher == null) {
             return media
         }
 
-        val matcher = SpacePathMatcher(activeSpace)
         return media.filterTo(ArrayList(media.size)) { medium ->
             val parentPath = medium.parentPath.ifEmpty { medium.path.getParentPath() }
             matcher.containsFolder(parentPath) && !matcher.isFileExcluded(medium.path)
