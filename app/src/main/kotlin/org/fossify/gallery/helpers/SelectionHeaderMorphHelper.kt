@@ -158,11 +158,11 @@ class SelectionHeaderMorphHelper(
         installToolbarOverflowInterceptor()
     }
 
-    fun startActionMode(callback: ActionMode.Callback): ActionMode {
+    fun startActionMode(callback: ActionMode.Callback): ActionMode? {
         activeMode?.finish()
         val mode = FloatingActionMode(callback)
         if (!mode.start()) {
-            return mode
+            return null
         }
         activeMode = mode
         return mode
