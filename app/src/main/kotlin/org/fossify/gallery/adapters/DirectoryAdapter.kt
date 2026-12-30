@@ -898,7 +898,9 @@ class DirectoryAdapter(
             activity.toast(org.fossify.commons.R.string.moving_recycle_bin_items_disabled, Toast.LENGTH_LONG)
         }
 
-        val transferableFolders = selectedFolders.filter { it != RECYCLE_BIN && (isCopyOperation || !it.startsWith(recycleBinPath)) }
+        val transferableFolders = selectedFolders.filter {
+            it != RECYCLE_BIN && it != FAVORITES && (isCopyOperation || !it.startsWith(recycleBinPath))
+        }
         if (fileDirItems.isEmpty() && transferableFolders.isEmpty()) {
             return
         }
