@@ -13,12 +13,12 @@
         app:showAsAction="never" />
     <item
         android:id="@+id/edit"
-        android:icon="@drawable/ic_edit_vector"
+        android:icon="@drawable/ic_edit_outline_vector"
         android:title="@string/edit_with"
         app:showAsAction="never" />
     <item
         android:id="@+id/share"
-        android:icon="@drawable/ic_share_vector"
+        android:icon="@drawable/ic_share_outline_vector"
         android:title="@string/share"
         app:showAsAction="ifRoom" />
 </menu>

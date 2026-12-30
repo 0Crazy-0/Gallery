@@ -5,7 +5,7 @@
     tools:ignore="AppCompatResource,AlwaysShowAction">
     <item
         android:id="@+id/cab_properties"
-        android:icon="@drawable/ic_info_vector"
+        android:icon="@drawable/ic_properties_outline_vector"
         android:showAsAction="always"
         android:title="@string/properties"
         app:showAsAction="always" />

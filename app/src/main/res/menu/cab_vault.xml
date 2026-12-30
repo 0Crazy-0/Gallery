@@ -10,7 +10,7 @@
         app:showAsAction="never" />
     <item
         android:id="@+id/cab_edit"
-        android:icon="@drawable/ic_edit_vector"
+        android:icon="@drawable/ic_edit_outline_vector"
         android:title="@string/edit"
         app:showAsAction="ifRoom" />
     <item
@@ -45,7 +45,7 @@
         app:showAsAction="never" />
     <item
         android:id="@+id/cab_properties"
-        android:icon="@drawable/ic_info_vector"
+        android:icon="@drawable/ic_properties_outline_vector"
         android:title="@string/properties"
         app:showAsAction="ifRoom" />
     <item
