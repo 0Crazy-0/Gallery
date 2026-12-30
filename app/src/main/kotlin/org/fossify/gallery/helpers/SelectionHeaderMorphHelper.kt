@@ -49,6 +49,7 @@ class SelectionHeaderMorphHelper(
     private val searchIcon = menuBinding.topToolbarSearchIcon
     private val searchInput = menuBinding.topToolbarSearch
     private val toolbar = menuBinding.topToolbar
+    private val searchIconMorphHelper = SearchIconMorphHelper(searchMenu)
 
     private val showInterpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
     // Expanding back to the full search bar should decelerate gently into place instead of snapping shut.
@@ -205,6 +206,7 @@ class SelectionHeaderMorphHelper(
         pillsBinding.selectionHeaderSecondary.imageTintList = iconTint
         pillsBinding.selectionHeaderOverflow.imageTintList = iconTint
         countText.setTextColor(contentColor)
+        searchIconMorphHelper.updateColor(contentColor)
 
         applyCircularRipple(closeButton, rippleColor)
         applyCircularRipple(propertiesButton, rippleColor)
