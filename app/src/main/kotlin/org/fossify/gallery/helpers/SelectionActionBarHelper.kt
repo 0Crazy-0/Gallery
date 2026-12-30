@@ -62,8 +62,8 @@ class SelectionActionBarHelper(
 
     private var isBarShown = false
     private val baseContainerBottomPadding = root.paddingBottom
-    private var baseRecyclerBottomPadding: Int? = null
-    private var appliedRecyclerExtraPadding = 0
+    private val baseRecyclerBottomPadding = targetRecyclerView.paddingBottom
+    private var currentRecyclerBottomInset = 0
     private var currentState: SelectionActionState = SelectionActionState.Hidden
 
     init {
@@ -73,6 +73,17 @@ class SelectionActionBarHelper(
         binding.selectionActionMove.setOnClickListener { onAction(SelectionAction.MOVE) }
         binding.selectionActionDelete.setOnClickListener { onAction(SelectionAction.DELETE) }
         binding.selectionActionRemoveFromSpace.setOnClickListener { onAction(SelectionAction.REMOVE_FROM_SPACE) }
+
+        ViewCompat.setOnApplyWindowInsetsListener(targetRecyclerView) { _, insets ->
+            val bottomInset = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime()
+            ).bottom
+            if (currentRecyclerBottomInset != bottomInset) {
+                currentRecyclerBottomInset = bottomInset
+                syncRecyclerBottomPadding()
+            }
+            insets
+        }
 
         ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
             val bottomInset = insets.getInsets(
@@ -91,6 +102,7 @@ class SelectionActionBarHelper(
             }
         }
 
+        ViewCompat.requestApplyInsets(targetRecyclerView)
         updateColors()
     }
 
@@ -191,7 +203,7 @@ class SelectionActionBarHelper(
         binding.selectionActionPill.scaleX = 1f
         binding.selectionActionPill.scaleY = 1f
         root.visibility = View.GONE
-        restoreRecyclerBottomPadding()
+        syncRecyclerBottomPadding()
     }
 
     private fun show() {
@@ -233,7 +245,7 @@ class SelectionActionBarHelper(
         isBarShown = false
         root.animate().cancel()
         binding.selectionActionPill.animate().cancel()
-        restoreRecyclerBottomPadding()
+        syncRecyclerBottomPadding()
         val endOffset = 22f * root.resources.displayMetrics.density
         binding.selectionActionPill.animate()
             .scaleX(0.95f)
@@ -258,26 +270,14 @@ class SelectionActionBarHelper(
     }
 
     private fun syncRecyclerBottomPadding() {
-        val barHeight = root.height
-        if (barHeight <= 0) {
-            return
+        val barContentHeight = if (isBarShown && root.height > 0) {
+            (root.height - root.paddingBottom + baseContainerBottomPadding).coerceAtLeast(0)
+        } else {
+            0
         }
-        val currentBase = baseRecyclerBottomPadding ?: (targetRecyclerView.paddingBottom - appliedRecyclerExtraPadding).also {
-            baseRecyclerBottomPadding = it
-        }
-        val newBottom = currentBase + barHeight
+        val newBottom = baseRecyclerBottomPadding + currentRecyclerBottomInset + barContentHeight
         if (targetRecyclerView.paddingBottom != newBottom) {
             targetRecyclerView.updatePadding(bottom = newBottom)
-            appliedRecyclerExtraPadding = barHeight
         }
-    }
-
-    private fun restoreRecyclerBottomPadding() {
-        val base = baseRecyclerBottomPadding ?: return
-        if (appliedRecyclerExtraPadding != 0) {
-            targetRecyclerView.updatePadding(bottom = base)
-            appliedRecyclerExtraPadding = 0
-        }
-        baseRecyclerBottomPadding = null
     }
 }

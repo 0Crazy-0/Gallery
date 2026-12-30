@@ -491,9 +491,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             onAction = { action -> getRecyclerAdapter()?.performSelectionAction(action) }
         )
 
-        setupEdgeToEdge(
-            padBottomImeAndSystem = listOf(binding.directoriesGrid)
-        )
+        setupEdgeToEdge()
 
         binding.directoriesRefreshLayout.setOnRefreshListener { getDirectories() }
         binding.directoriesGrid.addOnScrollListener(object : RecyclerView.OnScrollListener() {

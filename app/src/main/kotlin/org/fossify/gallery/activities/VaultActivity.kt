@@ -272,9 +272,7 @@ class VaultActivity : SimpleActivity() {
                 }
             }
         )
-        setupEdgeToEdge(
-            padBottomImeAndSystem = listOf(binding.vaultGrid)
-        )
+        setupEdgeToEdge()
         binding.vaultMenu.updateColors()
         binding.vaultFastscroller.updateColors(getProperPrimaryColor())
         binding.vaultEmptyPlaceholder.setTextColor(getProperTextColor())

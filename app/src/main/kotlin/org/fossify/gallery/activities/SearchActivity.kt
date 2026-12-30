@@ -44,8 +44,7 @@ class SearchActivity : SimpleActivity(), MediaOperationsListener {
         setContentView(binding.root)
         setupOptionsMenu()
         setupEdgeToEdge(
-            padTopSystem = listOf(binding.searchMenu),
-            padBottomImeAndSystem = listOf(binding.searchGrid)
+            padTopSystem = listOf(binding.searchMenu)
         )
         binding.searchEmptyTextPlaceholder.setTextColor(getProperTextColor())
         mSelectionActionBarHelper = SelectionActionBarHelper(

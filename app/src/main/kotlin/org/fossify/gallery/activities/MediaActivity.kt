@@ -309,8 +309,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         }
         storeStateVariables()
         setupEdgeToEdge(
-            padTopSystem = listOf(binding.mediaMenu),
-            padBottomImeAndSystem = listOf(binding.mediaGrid)
+            padTopSystem = listOf(binding.mediaMenu)
         )
 
         if (mShowAll) {
