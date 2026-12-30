@@ -34,10 +34,10 @@ private const val DEPOSIT_PRIVATE_AAD = "gallery.vault.deposit.priv"
 private const val DEPOSIT_HKDF_SALT = "gallery.vault.v1"
 private const val DEPOSIT_HKDF_INFO = "deposit"
 private const val FREE_SPACE_MARGIN_BYTES = 33_554_432L
-// nothing past what older builds can read is written while the original is still there to be kept instead
+// new deposits stay well within the read limits below; oversized ones fail while the original is still kept
 private const val DEPOSIT_MAX_FOLDERS = 256
 private const val DEPOSIT_MAX_META_BYTES = 1_048_576
-// what is read: any folder chain that fits in a path of 4096 bytes, which earlier builds could write
+// what is read: any folder chain that fits in a path of 4096 bytes, and all the paths in it
 private const val DEPOSIT_MAX_READ_FOLDERS = 2048
 private const val DEPOSIT_MAX_READ_META_BYTES = 16_777_216
 internal const val DEPOSIT_INGEST_BATCH_SIZE = 16

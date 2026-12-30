@@ -38,8 +38,8 @@ internal class VaultKeySnapshot(
 )
 
 /**
- * Reads and writes vault credential records (version 1). There is no pre-release compatibility reader for older
- * unshipped layouts; unsupported versions are rejected with [IOException].
+ * Reads and writes vault credential records (version 1, the first released format). Unsupported versions are
+ * rejected with [IOException].
  */
 internal class VaultKeyStore(
     directory: File,
