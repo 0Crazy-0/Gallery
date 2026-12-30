@@ -161,6 +161,7 @@ import org.fossify.gallery.helpers.IS_VIEW_INTENT
 import org.fossify.gallery.helpers.MAX_PRINT_SIDE_SIZE
 import org.fossify.gallery.helpers.MediaDragDismissHelper
 import org.fossify.gallery.helpers.MediaDragDismissTarget
+import org.fossify.gallery.helpers.MediaThumbnailBoundsRegistry
 import org.fossify.gallery.helpers.OverflowPopupHelper
 import org.fossify.gallery.helpers.PATH
 import org.fossify.gallery.helpers.PORTRAIT_PATH
@@ -462,6 +463,13 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
             viewPager = binding.viewPager,
             chromeViews = listOf(binding.mediumViewerAppbar, binding.topShadow, binding.bottomActions.root),
             targetProvider = { getCurrentFragment() as? MediaDragDismissTarget },
+            dismissTargetProvider = {
+                MediaThumbnailBoundsRegistry.getTargetIn(
+                    container = binding.viewPagerDragContainer,
+                    excludedActivity = this,
+                    mediaKey = getCurrentPath()
+                )
+            },
             allowDownDrag = { config.allowDownGesture && !mIsSlideshowActive },
             allowUpShare = { !mIsSlideshowActive && getCurrentPath().isNotEmpty() },
             onDismiss = {

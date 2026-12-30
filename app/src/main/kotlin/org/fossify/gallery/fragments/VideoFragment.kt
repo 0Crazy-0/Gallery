@@ -5,6 +5,7 @@ package org.fossify.gallery.fragments
 import android.annotation.SuppressLint
 import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.RectF
 import android.graphics.Point
 import android.graphics.SurfaceTexture
 import android.net.Uri
@@ -88,6 +89,7 @@ import org.fossify.gallery.helpers.FAST_FORWARD_VIDEO_MS
 import org.fossify.gallery.helpers.MAX_ZOOM_EQUALITY_TOLERANCE
 import org.fossify.gallery.helpers.MEDIUM
 import org.fossify.gallery.helpers.MediaDragDismissTarget
+import org.fossify.gallery.helpers.computeCenteredFitBounds
 import org.fossify.gallery.helpers.SHOULD_INIT_FRAGMENT
 import org.fossify.gallery.helpers.containsRawPoint
 import org.fossify.gallery.interfaces.PlaybackSpeedListener
@@ -1045,6 +1047,21 @@ class VideoFragment : ViewPagerFragment(), TextureView.SurfaceTextureListener,
             mTimeHolder.alpha > 0f &&
             mTimeHolder.containsRawPoint(rawX, rawY)
         return hitsBrightness || hitsVolume || hitsTimeHolder
+    }
+
+    override fun getDisplayedMediaBoundsIn(container: View): RectF? {
+        if (!::binding.isInitialized) {
+            return null
+        }
+        val preview = binding.videoPreview.drawable
+        if (preview != null && preview.intrinsicWidth > 0 && preview.intrinsicHeight > 0) {
+            return computeCenteredFitBounds(container, preview.intrinsicWidth, preview.intrinsicHeight)
+        }
+        val surface = binding.videoSurface
+        if (surface.width > 0 && surface.height > 0) {
+            return computeCenteredFitBounds(container, surface.width, surface.height)
+        }
+        return null
     }
 
     override fun onVerticalDragStarted() {

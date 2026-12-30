@@ -525,6 +525,7 @@ class DirectoryAdapter(
     override fun onViewRecycled(holder: ViewHolder) {
         super.onViewRecycled(holder)
         if (!activity.isDestroyed) {
+            holder.itemView.alpha = 1f
             when (holder.itemViewType) {
                 ITEM_DIR -> Glide.with(activity).clear(bindItem(holder.itemView).dirThumbnail)
                 ITEM_SPACE_MEDIA_PHOTO -> {

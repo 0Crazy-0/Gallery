@@ -115,6 +115,7 @@ import org.fossify.gallery.extensions.tryDeleteFileDirItem
 import org.fossify.gallery.extensions.updateWidgets
 import org.fossify.gallery.extensions.validateSubfoldersForSpace
 import org.fossify.gallery.helpers.ANIMATE_DRAWER_CLOSE_ON_ENTER
+import org.fossify.gallery.helpers.MediaThumbnailBoundsRegistry
 import org.fossify.gallery.helpers.DIRECTORY
 import org.fossify.gallery.helpers.DIRECTORY_PATH
 import org.fossify.gallery.helpers.GET_ANY_INTENT
@@ -1944,6 +1945,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     }
 
     private fun openInViewPager(path: String) {
+        MediaThumbnailBoundsRegistry.register(this, binding.mediaGrid)
         Intent(this, ViewPagerActivity::class.java).apply {
             putExtra(PATH, path)
             putExtra(SHOW_ALL, mShowAll)

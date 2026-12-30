@@ -67,6 +67,7 @@ import org.fossify.gallery.helpers.TYPE_VIDEOS
 import org.fossify.gallery.models.Directory
 import org.fossify.gallery.models.Medium
 import org.fossify.gallery.models.ThumbnailItem
+import org.fossify.gallery.helpers.MediaThumbnailBoundsRegistry
 import org.fossify.gallery.models.ThumbnailSection
 import org.fossify.gallery.vault.PendingCommitResult
 import org.fossify.gallery.vault.PendingVaultKeys
@@ -1512,6 +1513,7 @@ class VaultActivity : SimpleActivity() {
     )
 
     private fun openViewer(itemId: String, orderedIds: List<String>) {
+        MediaThumbnailBoundsRegistry.register(this, binding.vaultGrid)
         reloadOnResume = true
         sessionGuard.suppressNextLock()
         startActivity(

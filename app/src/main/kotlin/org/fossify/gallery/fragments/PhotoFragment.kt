@@ -5,6 +5,7 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.RectF
 import android.graphics.Matrix
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.ColorDrawable
@@ -92,6 +93,7 @@ import org.fossify.gallery.helpers.LOW_TILE_DPI
 import org.fossify.gallery.helpers.MAX_ZOOM_EQUALITY_TOLERANCE
 import org.fossify.gallery.helpers.MEDIUM
 import org.fossify.gallery.helpers.MediaDragDismissTarget
+import org.fossify.gallery.helpers.computeCenteredFitBounds
 import org.fossify.gallery.helpers.MyGlideImageDecoder
 import org.fossify.gallery.helpers.NORMAL_TILE_DPI
 import org.fossify.gallery.helpers.PicassoRegionDecoder
@@ -815,6 +817,10 @@ class PhotoFragment : ViewPagerFragment(), MediaDragDismissTarget {
                     if (mIsDraggingVertically) {
                         mSavedSubsamplingBackground = backdrop
                         background = Color.TRANSPARENT.toDrawable()
+                        if (mSavedGesturesVisibility == null) {
+                            mSavedGesturesVisibility = binding.gesturesView.visibility
+                        }
+                        binding.gesturesView.visibility = View.INVISIBLE
                     } else {
                         background = backdrop
                     }
@@ -1064,6 +1070,31 @@ class PhotoFragment : ViewPagerFragment(), MediaDragDismissTarget {
             binding.photoPortraitStripeWrapper.alpha > 0f &&
             binding.photoPortraitStripeWrapper.containsRawPoint(rawX, rawY)
         return hitsBrightness || hitsPortraitStripe
+    }
+
+    override fun getDisplayedMediaBoundsIn(container: View): RectF? {
+        if (!::binding.isInitialized) {
+            return null
+        }
+        return when {
+            mIsSubsamplingVisible && mIsSubsamplingReady -> {
+                val fullRotation = ((degreesForRotation(mImageOrientation) + mCurrentRotationDegrees) % 360 + 360) % 360
+                val isSideways = fullRotation == 90 || fullRotation == 270
+                val w = if (isSideways) binding.subsamplingView.sHeight else binding.subsamplingView.sWidth
+                val h = if (isSideways) binding.subsamplingView.sWidth else binding.subsamplingView.sHeight
+                computeCenteredFitBounds(container, w, h)
+            }
+            binding.gifViewFrame.isVisible() -> {
+                binding.gesturesView.drawable?.let {
+                    computeCenteredFitBounds(container, it.intrinsicWidth, it.intrinsicHeight)
+                }
+            }
+            else -> {
+                binding.gesturesView.drawable?.let {
+                    computeCenteredFitBounds(container, it.intrinsicWidth, it.intrinsicHeight)
+                }
+            }
+        }
     }
 
     override fun onVerticalDragStarted() {

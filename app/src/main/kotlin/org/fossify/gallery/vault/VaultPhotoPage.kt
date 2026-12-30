@@ -2,6 +2,7 @@ package org.fossify.gallery.vault
 
 import android.annotation.SuppressLint
 import android.graphics.Color
+import android.graphics.RectF
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.PictureDrawable
@@ -48,6 +49,7 @@ import org.fossify.gallery.helpers.HIGH_TILE_DPI
 import org.fossify.gallery.helpers.LOW_TILE_DPI
 import org.fossify.gallery.helpers.MAX_ZOOM_EQUALITY_TOLERANCE
 import org.fossify.gallery.helpers.MediaDragDismissTarget
+import org.fossify.gallery.helpers.computeCenteredFitBounds
 import org.fossify.gallery.helpers.NORMAL_TILE_DPI
 import org.fossify.gallery.helpers.PicassoRegionDecoder
 import org.fossify.gallery.helpers.TYPE_GIFS
@@ -268,6 +270,10 @@ internal class VaultPhotoPage(
                     if (isDraggingVertically) {
                         savedSubsamplingBackground = backdrop
                         background = Color.TRANSPARENT.toDrawable()
+                        if (savedGesturesVisibility == null) {
+                            savedGesturesVisibility = binding.gesturesView.visibility
+                        }
+                        binding.gesturesView.visibility = View.INVISIBLE
                     } else {
                         background = backdrop
                     }
@@ -364,6 +370,27 @@ internal class VaultPhotoPage(
 
     override fun shouldIgnoreVerticalDrag(rawX: Float, rawY: Float): Boolean {
         return binding.photoBrightnessController.containsRawPoint(rawX, rawY)
+    }
+
+    override fun getDisplayedMediaBoundsIn(container: View): RectF? {
+        return when {
+            isZoomViewAdded && isZoomViewReady -> {
+                val sideways = isSideways(exifDegrees + rotationDegrees)
+                val w = if (sideways) binding.subsamplingView.sHeight else binding.subsamplingView.sWidth
+                val h = if (sideways) binding.subsamplingView.sWidth else binding.subsamplingView.sHeight
+                computeCenteredFitBounds(container, w, h)
+            }
+            binding.gifViewFrame.isVisible() -> {
+                binding.gesturesView.drawable?.let {
+                    computeCenteredFitBounds(container, it.intrinsicWidth, it.intrinsicHeight)
+                }
+            }
+            else -> {
+                binding.gesturesView.drawable?.let {
+                    computeCenteredFitBounds(container, it.intrinsicWidth, it.intrinsicHeight)
+                }
+            }
+        }
     }
 
     override fun onVerticalDragStarted() {

@@ -1,6 +1,7 @@
 package org.fossify.gallery.vault
 
 import android.annotation.SuppressLint
+import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
 import android.view.LayoutInflater
@@ -43,6 +44,7 @@ import org.fossify.gallery.extensions.getFormattedDuration
 import org.fossify.gallery.fragments.PlaybackSpeedFragment
 import org.fossify.gallery.helpers.FAST_FORWARD_VIDEO_MS
 import org.fossify.gallery.helpers.MediaDragDismissTarget
+import org.fossify.gallery.helpers.computeCenteredFitBounds
 import org.fossify.gallery.helpers.containsRawPoint
 import org.fossify.gallery.interfaces.PlaybackSpeedListener
 import java.text.DecimalFormat
@@ -469,6 +471,18 @@ internal class VaultVideoPage(
         return !isFullScreen &&
             timeHolder.videoTimeHolder.alpha > 0f &&
             timeHolder.videoTimeHolder.containsRawPoint(rawX, rawY)
+    }
+
+    override fun getDisplayedMediaBoundsIn(container: View): RectF? {
+        val preview = binding.vaultVideoPreview.drawable
+        if (preview != null && preview.intrinsicWidth > 0 && preview.intrinsicHeight > 0) {
+            return computeCenteredFitBounds(container, preview.intrinsicWidth, preview.intrinsicHeight)
+        }
+        val surface = binding.vaultVideoSurface
+        if (surface.width > 0 && surface.height > 0) {
+            return computeCenteredFitBounds(container, surface.width, surface.height)
+        }
+        return null
     }
 
     override fun onVerticalDragStarted() {

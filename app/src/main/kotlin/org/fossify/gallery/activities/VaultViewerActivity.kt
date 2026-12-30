@@ -45,6 +45,7 @@ import org.fossify.gallery.helpers.ColorModeHelper
 import org.fossify.gallery.helpers.HIDE_SYSTEM_UI_DELAY
 import org.fossify.gallery.helpers.MediaDragDismissHelper
 import org.fossify.gallery.helpers.MediaDragDismissTarget
+import org.fossify.gallery.helpers.MediaThumbnailBoundsRegistry
 import org.fossify.gallery.helpers.OverflowPopupHelper
 import org.fossify.gallery.helpers.ROTATE_BY_DEVICE_ROTATION
 import org.fossify.gallery.helpers.ROTATE_BY_SYSTEM_SETTING
@@ -224,6 +225,15 @@ class VaultViewerActivity : BaseViewerActivity() {
             viewPager = binding.viewPager,
             chromeViews = listOf(binding.mediumViewerAppbar, binding.topShadow, binding.bottomActions.root),
             targetProvider = { activePage as? MediaDragDismissTarget },
+            dismissTargetProvider = {
+                currentItem()?.let { item ->
+                    MediaThumbnailBoundsRegistry.getTargetIn(
+                        container = binding.viewPagerDragContainer,
+                        excludedActivity = this,
+                        mediaKey = "vault/${item.id}"
+                    )
+                }
+            },
             allowDownDrag = { config.allowDownGesture },
             allowUpShare = { currentItem() != null },
             onDismiss = {

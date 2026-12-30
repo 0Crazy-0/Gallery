@@ -5,21 +5,146 @@ import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.app.Activity
 import android.graphics.Color
+import android.graphics.Outline
+import android.graphics.Rect
+import android.graphics.RectF
 import android.os.Build
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import android.view.animation.AccelerateInterpolator
 import android.view.animation.DecelerateInterpolator
+import android.view.animation.PathInterpolator
 import androidx.core.graphics.drawable.toDrawable
+import androidx.recyclerview.widget.RecyclerView
+import org.fossify.commons.helpers.VIEW_TYPE_LIST
+import org.fossify.gallery.R
+import org.fossify.gallery.adapters.DirectoryAdapter
+import org.fossify.gallery.adapters.MediaAdapter
+import org.fossify.gallery.extensions.config
+import org.fossify.gallery.models.Medium
+import java.lang.ref.WeakReference
 import kotlin.math.abs
 import kotlin.math.exp
+import kotlin.math.roundToInt
+
+data class DismissThumbnailTarget(
+    val rect: RectF,
+    val isCropped: Boolean,
+    val cornerRadiusPx: Float,
+    val sourceViewRef: WeakReference<View>? = null
+)
+
+/**
+ * Tracks the source gallery RecyclerView so a viewer can morph the dismissed item straight back
+ * into its thumbnail cell without leaking Activity or View references.
+ */
+object MediaThumbnailBoundsRegistry {
+    private class Entry(
+        val owner: WeakReference<Activity>,
+        val recyclerView: WeakReference<RecyclerView>
+    )
+
+    private val entries = ArrayList<Entry>()
+
+    fun register(activity: Activity, recyclerView: RecyclerView) {
+        entries.removeAll { it.owner.get() == null || it.owner.get() === activity || it.recyclerView.get() == null }
+        entries.add(Entry(WeakReference(activity), WeakReference(recyclerView)))
+    }
+
+    fun getTargetIn(container: View, excludedActivity: Activity, mediaKey: String): DismissThumbnailTarget? {
+        if (mediaKey.isEmpty() || container.width <= 0 || container.height <= 0) {
+            return null
+        }
+        for (i in entries.lastIndex downTo 0) {
+            val entry = entries[i]
+            val owner = entry.owner.get()
+            val recyclerView = entry.recyclerView.get()
+            if (owner == null || recyclerView == null || owner.isDestroyed || owner.isFinishing) {
+                entries.removeAt(i)
+                continue
+            }
+            if (owner === excludedActivity || !recyclerView.isAttachedToWindow) {
+                continue
+            }
+            val (position, isListViewType) = when (val adapter = recyclerView.adapter) {
+                is MediaAdapter -> {
+                    val pos = adapter.media.indexOfFirst { (it as? Medium)?.path == mediaKey }
+                    if (pos < 0) continue
+                    val settingsPath = if (owner.config.showAll && !adapter.isVaultMode) SHOW_ALL else adapter.path
+                    pos to (owner.config.getFolderViewType(settingsPath) == VIEW_TYPE_LIST)
+                }
+
+                is DirectoryAdapter -> {
+                    val mediaIndex = adapter.spaceMedia.indexOfFirst { it.path == mediaKey }
+                    if (mediaIndex < 0) continue
+                    (adapter.dirs.size + mediaIndex) to (owner.config.viewTypeFolders == VIEW_TYPE_LIST)
+                }
+
+                else -> continue
+            }
+            val holder = recyclerView.findViewHolderForAdapterPosition(position) ?: return null
+            val thumbnail = holder.itemView.findViewById<View>(R.id.medium_thumbnail) ?: return null
+            if (!thumbnail.isAttachedToWindow || thumbnail.width <= 0 || thumbnail.height <= 0) {
+                return null
+            }
+            val rvRect = Rect()
+            if (!recyclerView.getGlobalVisibleRect(rvRect)) {
+                return null
+            }
+            val thumbLoc = IntArray(2)
+            thumbnail.getLocationOnScreen(thumbLoc)
+            val thumbCx = thumbLoc[0] + thumbnail.width * 0.5f
+            val thumbCy = thumbLoc[1] + thumbnail.height * 0.5f
+            if (!rvRect.contains(thumbCx.toInt(), thumbCy.toInt())) {
+                return null
+            }
+            val containerLoc = IntArray(2)
+            container.getLocationOnScreen(containerLoc)
+            val left = (thumbLoc[0] - containerLoc[0]).toFloat()
+            val top = (thumbLoc[1] - containerLoc[1]).toFloat()
+            val isCropped = owner.config.cropThumbnails && !isListViewType
+            val cornerRadiusPx = when {
+                isListViewType -> owner.resources.getDimension(org.fossify.commons.R.dimen.rounded_corner_radius_small)
+                owner.config.fileRoundedCorners -> owner.resources.getDimension(org.fossify.commons.R.dimen.rounded_corner_radius_big)
+                else -> 0f
+            }
+            return DismissThumbnailTarget(
+                rect = RectF(left, top, left + thumbnail.width, top + thumbnail.height),
+                isCropped = isCropped,
+                cornerRadiusPx = cornerRadiusPx,
+                sourceViewRef = WeakReference(if (isListViewType) thumbnail else holder.itemView)
+            )
+        }
+        return null
+    }
+}
+
+internal fun computeCenteredFitBounds(
+    container: View,
+    intrinsicWidth: Int,
+    intrinsicHeight: Int
+): RectF? {
+    val cw = container.width
+    val ch = container.height
+    if (intrinsicWidth <= 0 || intrinsicHeight <= 0 || cw <= 0 || ch <= 0) {
+        return null
+    }
+    val scale = minOf(cw.toFloat() / intrinsicWidth, ch.toFloat() / intrinsicHeight)
+    val drawW = intrinsicWidth * scale
+    val drawH = intrinsicHeight * scale
+    val left = (cw - drawW) * 0.5f
+    val top = (ch - drawH) * 0.5f
+    return RectF(left, top, left + drawW, top + drawH)
+}
 
 interface MediaDragDismissTarget {
     fun isZoomedOutForDrag(): Boolean
     fun shouldIgnoreVerticalDrag(rawX: Float, rawY: Float): Boolean
+    fun getDisplayedMediaBoundsIn(container: View): RectF? = null
     fun onVerticalDragStarted()
     fun onVerticalDragChanged(
         translationX: Float,
@@ -57,6 +182,7 @@ class MediaDragDismissHelper(
     private val viewPager: ViewGroup,
     private val chromeViews: List<View>,
     private val targetProvider: () -> MediaDragDismissTarget?,
+    private val dismissTargetProvider: (() -> DismissThumbnailTarget?)? = null,
     private val allowDownDrag: () -> Boolean,
     private val allowUpShare: () -> Boolean,
     private val onDismiss: () -> Unit,
@@ -89,8 +215,10 @@ class MediaDragDismissHelper(
         private const val SNAP_BACK_DURATION_MS = 220L
         private const val SHARE_RETURN_DURATION_MS = 180L
         private const val DISMISS_DURATION_MS = 200L
+        private const val DISMISS_RETURN_DURATION_MS = 220L
         private const val DISMISS_EXTRA_SCALE_DROP = 0.14f
         private const val DISMISS_EXTRA_TRANSLATE_DP = 120f
+        private const val OUTLINE_EPSILON_PX = 1f
     }
 
     private val density = activity.resources.displayMetrics.density
@@ -127,6 +255,11 @@ class MediaDragDismissHelper(
     private var savedRootClipChildren = true
     private var savedDragClipChildren = true
     private var savedPagerClipChildren = true
+    private var savedDragOutlineProvider: ViewOutlineProvider? = null
+    private var savedDragClipToOutline = false
+    private var isReturnClipActive = false
+    private var hiddenSourceViewRef: WeakReference<View>? = null
+    private var savedSourceViewAlpha = 1f
     private var isDragDownVisualActive = false
     private var animator: ValueAnimator? = null
 
@@ -173,6 +306,7 @@ class MediaDragDismissHelper(
     fun cancelAnimations() {
         animator?.cancel()
         animator = null
+        isDismissing = false
         releaseVelocityTracker()
         if (mode != DragMode.IDLE || isDragDownVisualActive || activeTarget != null) {
             resetVisualState()
@@ -392,6 +526,8 @@ class MediaDragDismissHelper(
         cancelEvent.recycle()
 
         if (newMode == DragMode.DRAG_DOWN) {
+            enableWindowTranslucency()
+            hideSourceThumbnail()
             savedRootClipChildren = rootContainer.clipChildren
             savedDragClipChildren = dragContainer.clipChildren
             savedPagerClipChildren = viewPager.clipChildren
@@ -508,10 +644,25 @@ class MediaDragDismissHelper(
         val target = activeTarget
         mode = DragMode.IDLE
 
+        val thumbnailTarget = dismissTargetProvider?.invoke()
+        if (thumbnailTarget != null) {
+            animateDismissToThumbnail(
+                target = target,
+                thumbnailTarget = thumbnailTarget,
+                startTx = startTx,
+                startTy = startTy,
+                startScale = startScale,
+                startBackdrop = startBackdrop,
+                startChrome = startChrome
+            )
+            return
+        }
+
         val endTx = startTx
         val extraY = maxOf(dismissExtraTranslate, (velocityY * 0.14f).coerceAtLeast(0f))
         val endTy = startTy + extraY
         val endScale = (startScale - DISMISS_EXTRA_SCALE_DROP).coerceAtLeast(0.35f)
+        restoreSourceThumbnail()
 
         animator?.cancel()
         animator = ValueAnimator.ofFloat(0f, 1f).apply {
@@ -532,21 +683,196 @@ class MediaDragDismissHelper(
                 target?.onVerticalDragChanged(tx, ty, scale, chromeAlpha, mediaAlpha)
             }
             addListener(object : AnimatorListenerAdapter() {
+                private var cancelled = false
+
+                override fun onAnimationCancel(animation: Animator) {
+                    cancelled = true
+                }
+
                 override fun onAnimationEnd(animation: Animator) {
-                    animator = null
-                    activeTarget = null
-                    onDismiss()
+                    if (!cancelled) {
+                        animator = null
+                        activeTarget = null
+                        onDismiss()
+                    }
                 }
             })
             start()
         }
     }
 
+    private fun animateDismissToThumbnail(
+        target: MediaDragDismissTarget?,
+        thumbnailTarget: DismissThumbnailTarget,
+        startTx: Float,
+        startTy: Float,
+        startScale: Float,
+        startBackdrop: Float,
+        startChrome: Float
+    ) {
+        val cw = dragContainer.width.toFloat()
+        val ch = dragContainer.height.toFloat()
+        val pivotX = cw * 0.5f
+        val pivotY = ch * 0.5f
+        val mediaBounds = target?.getDisplayedMediaBoundsIn(dragContainer)
+            ?: RectF(0f, 0f, cw, ch)
+        val thumbRect = thumbnailTarget.rect
+        val scaleX = thumbRect.width() / mediaBounds.width().coerceAtLeast(1f)
+        val scaleY = thumbRect.height() / mediaBounds.height().coerceAtLeast(1f)
+        val endScale = if (thumbnailTarget.isCropped) maxOf(scaleX, scaleY) else minOf(scaleX, scaleY)
+        val endTx = thumbRect.centerX() - (pivotX + (mediaBounds.centerX() - pivotX) * endScale)
+        val endTy = thumbRect.centerY() - (pivotY + (mediaBounds.centerY() - pivotY) * endScale)
+
+        val startCx = pivotX + (mediaBounds.centerX() - pivotX) * startScale + startTx
+        val startCy = pivotY + (mediaBounds.centerY() - pivotY) * startScale + startTy
+        val startHalfW = mediaBounds.width() * startScale * 0.5f
+        val startHalfH = mediaBounds.height() * startScale * 0.5f
+        val startClip = RectF(
+            startCx - startHalfW,
+            startCy - startHalfH,
+            startCx + startHalfW,
+            startCy + startHalfH
+        )
+        val endClip = if (thumbnailTarget.isCropped) {
+            RectF(thumbRect)
+        } else {
+            val endHalfW = mediaBounds.width() * endScale * 0.5f
+            val endHalfH = mediaBounds.height() * endScale * 0.5f
+            RectF(
+                thumbRect.centerX() - endHalfW,
+                thumbRect.centerY() - endHalfH,
+                thumbRect.centerX() + endHalfW,
+                thumbRect.centerY() + endHalfH
+            )
+        }
+
+        val currentClip = RectF(startClip)
+        var lastClipLeft = startClip.left
+        var lastClipTop = startClip.top
+        var lastClipRight = startClip.right
+        var lastClipBottom = startClip.bottom
+        var lastCornerRadius = 0f
+        var currentCornerRadius = 0f
+
+        savedDragOutlineProvider = dragContainer.outlineProvider
+        savedDragClipToOutline = dragContainer.clipToOutline
+        isReturnClipActive = true
+        dragContainer.outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: Outline) {
+                val left = currentClip.left.roundToInt()
+                val top = currentClip.top.roundToInt()
+                val right = currentClip.right.roundToInt()
+                val bottom = currentClip.bottom.roundToInt()
+                if (right > left && bottom > top) {
+                    outline.setRoundRect(left, top, right, bottom, currentCornerRadius)
+                }
+            }
+        }
+        dragContainer.clipToOutline = true
+        dragContainer.invalidateOutline()
+
+        animator?.cancel()
+        animator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = DISMISS_RETURN_DURATION_MS
+            interpolator = PathInterpolator(0.3f, 0f, 0.2f, 1f)
+            addUpdateListener { anim ->
+                val f = anim.animatedValue as Float
+                val tx = startTx + (endTx - startTx) * f
+                val ty = startTy + (endTy - startTy) * f
+                val scale = startScale + (endScale - startScale) * f
+                val backdropAlpha = startBackdrop * (1f - f)
+                val chromeAlpha = startChrome * (1f - f)
+
+                currentClip.set(
+                    startClip.left + (endClip.left - startClip.left) * f,
+                    startClip.top + (endClip.top - startClip.top) * f,
+                    startClip.right + (endClip.right - startClip.right) * f,
+                    startClip.bottom + (endClip.bottom - startClip.bottom) * f
+                )
+                currentCornerRadius = thumbnailTarget.cornerRadiusPx * f
+                if (abs(currentClip.left - lastClipLeft) >= OUTLINE_EPSILON_PX ||
+                    abs(currentClip.top - lastClipTop) >= OUTLINE_EPSILON_PX ||
+                    abs(currentClip.right - lastClipRight) >= OUTLINE_EPSILON_PX ||
+                    abs(currentClip.bottom - lastClipBottom) >= OUTLINE_EPSILON_PX ||
+                    abs(currentCornerRadius - lastCornerRadius) >= OUTLINE_EPSILON_PX
+                ) {
+                    lastClipLeft = currentClip.left
+                    lastClipTop = currentClip.top
+                    lastClipRight = currentClip.right
+                    lastClipBottom = currentClip.bottom
+                    lastCornerRadius = currentCornerRadius
+                    dragContainer.invalidateOutline()
+                }
+
+                backdropDrawable.alpha = (backdropAlpha * 255f).toInt()
+                for (i in chromeViews.indices) {
+                    chromeViews[i].alpha = savedChromeAlphas[i] * chromeAlpha
+                }
+                target?.onVerticalDragChanged(tx, ty, scale, chromeAlpha, mediaAlpha = 1f)
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                private var cancelled = false
+
+                override fun onAnimationCancel(animation: Animator) {
+                    cancelled = true
+                }
+
+                override fun onAnimationEnd(animation: Animator) {
+                    if (!cancelled) {
+                        animator = null
+                        activeTarget = null
+                        restoreSourceThumbnail()
+                        if (dragContainer.isAttachedToWindow) {
+                            dragContainer.postOnAnimation {
+                                if (isDismissing && !activity.isFinishing && !activity.isDestroyed) {
+                                    onDismiss()
+                                }
+                            }
+                        } else {
+                            onDismiss()
+                        }
+                    }
+                }
+            })
+            start()
+        }
+    }
+
+    private fun hideSourceThumbnail() {
+        val view = dismissTargetProvider?.invoke()?.sourceViewRef?.get() ?: return
+        val previous = hiddenSourceViewRef?.get()
+        if (previous === view) {
+            return
+        }
+        restoreSourceThumbnail()
+        savedSourceViewAlpha = view.alpha
+        hiddenSourceViewRef = WeakReference(view)
+        view.alpha = 0f
+    }
+
+    private fun restoreSourceThumbnail() {
+        val view = hiddenSourceViewRef?.get()
+        hiddenSourceViewRef = null
+        if (view != null) {
+            view.alpha = savedSourceViewAlpha
+        }
+        savedSourceViewAlpha = 1f
+    }
+
     private fun resetVisualState(
         target: MediaDragDismissTarget? = activeTarget,
         wasDragDown: Boolean = isDragDownVisualActive
     ) {
+        restoreSourceThumbnail()
         backdropDrawable.alpha = 255
+        dragContainer.alpha = 1f
+        if (isReturnClipActive) {
+            dragContainer.clipToOutline = savedDragClipToOutline
+            dragContainer.outlineProvider = savedDragOutlineProvider
+            dragContainer.invalidateOutline()
+            savedDragOutlineProvider = null
+            isReturnClipActive = false
+        }
         if (wasDragDown || isDragDownVisualActive) {
             rootContainer.clipChildren = savedRootClipChildren
             dragContainer.clipChildren = savedDragClipChildren

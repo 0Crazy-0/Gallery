@@ -154,6 +154,7 @@ import org.fossify.gallery.extensions.updateDBDirectory
 import org.fossify.gallery.extensions.updateWidgets
 import org.fossify.gallery.extensions.validateSubfoldersForSpace
 import org.fossify.gallery.helpers.ANIMATE_DRAWER_CLOSE_ON_ENTER
+import org.fossify.gallery.helpers.MediaThumbnailBoundsRegistry
 import org.fossify.gallery.helpers.DESTINATION_SOURCE_PATH
 import org.fossify.gallery.helpers.DIRECTORY
 import org.fossify.gallery.helpers.DIRECTORY_PATH
@@ -3228,6 +3229,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     }
 
     private fun openMediumInViewPager(path: String) {
+        MediaThumbnailBoundsRegistry.register(this, binding.directoriesGrid)
         Intent(this, ViewPagerActivity::class.java).apply {
             putExtra(PATH, path)
             putExtra(DIRECTORY_PATH, mCurrentPathPrefix.ifEmpty { SPACE_FILES })
