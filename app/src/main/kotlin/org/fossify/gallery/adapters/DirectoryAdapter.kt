@@ -96,6 +96,8 @@ import org.fossify.gallery.extensions.normalizeSpacePath
 import org.fossify.gallery.extensions.mediaDB
 import org.fossify.gallery.extensions.removeNoMedia
 import org.fossify.gallery.extensions.rescanFolderMedia
+import org.fossify.gallery.extensions.shareMediaPaths
+import org.fossify.gallery.extensions.shareMediumPath
 import org.fossify.gallery.extensions.showRecycleBinEmptyingDialog
 import org.fossify.gallery.extensions.tryCopyMoveFilesTo
 import org.fossify.gallery.helpers.DIRECTORY
@@ -110,6 +112,8 @@ import org.fossify.gallery.helpers.RECYCLE_BIN
 import org.fossify.gallery.helpers.ROUNDED_CORNERS_BIG
 import org.fossify.gallery.helpers.ROUNDED_CORNERS_NONE
 import org.fossify.gallery.helpers.ROUNDED_CORNERS_SMALL
+import org.fossify.gallery.helpers.SelectionAction
+import org.fossify.gallery.helpers.SelectionActionState
 import org.fossify.gallery.helpers.TYPE_GIFS
 import org.fossify.gallery.helpers.TYPE_IMAGES
 import org.fossify.gallery.helpers.TYPE_RAWS
@@ -142,7 +146,9 @@ class DirectoryAdapter(
     val isVaultMode: Boolean = false,
     var vaultThumbnails: Map<String, VaultImageRef> = emptyMap(),
     var vaultActionCallback: ((Int, List<String>, List<String>) -> Unit)? = null,
+    var vaultSelectionActionCallback: ((SelectionAction, List<String>, List<String>) -> Unit)? = null,
     var vaultReorderCallback: ((List<String>) -> Unit)? = null,
+    var onSelectionActionStateChanged: ((SelectionActionState) -> Unit)? = null,
     private val vaultPinnedPaths: Set<String> = emptySet(),
     itemClick: (Any) -> Unit
 ) :
@@ -253,9 +259,6 @@ class DirectoryAdapter(
             menu.findItem(R.id.cab_move_to_top)?.isVisible = hasDirs && !hasMedia && isDragAndDropping
             menu.findItem(R.id.cab_move_to_bottom)?.isVisible = hasDirs && !hasMedia && isDragAndDropping
             menu.findItem(R.id.cab_change_order)?.isVisible = hasDirs && !hasMedia && dirs.size > 1
-            menu.findItem(R.id.cab_share)?.isVisible = !hasDirs && hasMedia
-            menu.findItem(R.id.cab_copy_to)?.isVisible = hasDirs || hasMedia
-            menu.findItem(R.id.cab_move_to)?.isVisible = hasDirs || hasMedia
             menu.findItem(R.id.cab_rename)?.isVisible = isOneMediaSelected || isOneDirSelected
             menu.findItem(R.id.cab_edit)?.isVisible = isOneMediaSelected && firstMedia != null && firstMedia.type != TYPE_SVGS && firstMedia.type != TYPE_VIDEOS
             menu.findItem(R.id.cab_open_with)?.isVisible = isOneMediaSelected
@@ -266,18 +269,59 @@ class DirectoryAdapter(
                 menu.findItem(R.id.cab_pin)?.isVisible = false
                 menu.findItem(R.id.cab_unpin)?.isVisible = false
             }
+            val showBar = (hasDirs || hasMedia) && !isPickIntent && !isDragAndDropping
+            onSelectionActionStateChanged?.invoke(
+                SelectionActionState(
+                    isVisible = showBar,
+                    showShare = showBar && !hasDirs && hasMedia,
+                    showCopy = showBar,
+                    showMove = showBar,
+                    showDelete = showBar,
+                )
+            )
             return
         }
         val selectedDirs = getSelectedItems()
         val selectedMedia = getSelectedMediaItems()
         val selectedPaths = selectedDirs.map { it.path } as ArrayList<String>
         if (selectedDirs.isEmpty() && selectedMedia.isEmpty()) {
+            onSelectionActionStateChanged?.invoke(SelectionActionState.Hidden)
             return
         }
 
         val hasDirs = selectedDirs.isNotEmpty()
         val hasMedia = selectedMedia.isNotEmpty()
         val isOneItemSelected = isOneItemSelected()
+        val allMediaInRecycleBin = !hasDirs && selectedMedia.all { it.path.startsWith(activity.recycleBinPath) }
+        val isAddToSpaceAllowed =
+            !isPickIntent && listener != null && config.getSpaces().isNotEmpty() &&
+                ((hasDirs && !hasMedia && getAddableSelectedPaths(selectedPaths).isNotEmpty()) || (!hasDirs && hasMedia))
+        // media listed inside an album are not files of the space, so there is nothing to remove for them
+        val isRemoveFromSpaceAllowed = !config.isHomeSpaceActive() && listener != null
+        val hasRemovableSpaceMedia = if (isRemoveFromSpaceAllowed && !hasDirs && hasMedia) {
+            val spaceFiles = config.getActiveSpace()?.files
+            if (spaceFiles.isNullOrEmpty()) {
+                false
+            } else {
+                val normalizedSpaceFiles = HashSet<String>(spaceFiles.size)
+                val distinctSpaceFiles = HashSet<String>(spaceFiles.size)
+                spaceFiles.forEach { filePath ->
+                    normalizedSpaceFiles.add(filePath.normalizeSpacePath().lowercase())
+                    distinctSpaceFiles.add(filePath.getDistinctPath().normalizeSpacePath().lowercase())
+                }
+                selectedMedia.any { medium ->
+                    val path = medium.path
+                    path.isNotEmpty() && (
+                        path.normalizeSpacePath().lowercase() in normalizedSpaceFiles ||
+                            path.getDistinctPath().normalizeSpacePath().lowercase() in distinctSpaceFiles
+                    )
+                }
+            }
+        } else {
+            false
+        }
+        val canRemoveFromSpace = isRemoveFromSpaceAllowed && (hasDirs || hasRemovableSpaceMedia)
+
         menu.apply {
             findItem(R.id.cab_move_to_top).isVisible = !hasMedia && isDragAndDropping
             findItem(R.id.cab_move_to_bottom).isVisible = !hasMedia && isDragAndDropping
@@ -288,43 +332,14 @@ class DirectoryAdapter(
             findItem(R.id.cab_empty_recycle_bin).isVisible = !hasMedia && isOneItemSelected && selectedPaths.first() == RECYCLE_BIN
             findItem(R.id.cab_empty_disable_recycle_bin).isVisible = !hasMedia && isOneItemSelected && selectedPaths.first() == RECYCLE_BIN
 
-            val allMediaInRecycleBin = !hasDirs && selectedMedia.all { it.path.startsWith(activity.recycleBinPath) }
             findItem(R.id.cab_create_shortcut).isVisible = !hasMedia && isOneItemSelected
-            findItem(R.id.cab_copy_to).isVisible = true
-            findItem(R.id.cab_move_to).isVisible = !allMediaInRecycleBin
             findItem(R.id.cab_move_to_vault)?.isVisible = !isPickIntent && !allMediaInRecycleBin
             findItem(R.id.cab_exclude).isVisible = !hasMedia
             findItem(R.id.cab_change_order).isVisible = !hasMedia
 
-            findItem(R.id.cab_add_to_space)?.isVisible =
-                !isPickIntent && listener != null && config.getSpaces().isNotEmpty() &&
-                    ((hasDirs && !hasMedia && getAddableSelectedPaths(selectedPaths).isNotEmpty()) || (!hasDirs && hasMedia))
-            // media listed inside an album are not files of the space, so there is nothing to remove for them
-            val isRemoveFromSpaceAllowed = !config.isHomeSpaceActive() && listener != null
-            val hasRemovableSpaceMedia = if (isRemoveFromSpaceAllowed && !hasDirs && hasMedia) {
-                val spaceFiles = config.getActiveSpace()?.files
-                if (spaceFiles.isNullOrEmpty()) {
-                    false
-                } else {
-                    val normalizedSpaceFiles = HashSet<String>(spaceFiles.size)
-                    val distinctSpaceFiles = HashSet<String>(spaceFiles.size)
-                    spaceFiles.forEach { filePath ->
-                        normalizedSpaceFiles.add(filePath.normalizeSpacePath().lowercase())
-                        distinctSpaceFiles.add(filePath.getDistinctPath().normalizeSpacePath().lowercase())
-                    }
-                    selectedMedia.any { medium ->
-                        val path = medium.path
-                        path.isNotEmpty() && (
-                            path.normalizeSpacePath().lowercase() in normalizedSpaceFiles ||
-                                path.getDistinctPath().normalizeSpacePath().lowercase() in distinctSpaceFiles
-                        )
-                    }
-                }
-            } else {
-                false
-            }
-            findItem(R.id.cab_remove_from_space)?.isVisible =
-                isRemoveFromSpaceAllowed && (hasDirs || hasRemovableSpaceMedia)
+            // For albums, add/remove from space live in the bottom pill instead of the overflow menu.
+            findItem(R.id.cab_add_to_space)?.isVisible = !hasDirs && isAddToSpaceAllowed
+            findItem(R.id.cab_remove_from_space)?.isVisible = !hasDirs && canRemoveFromSpace
 
             if (hasMedia) {
                 findItem(R.id.cab_hide).isVisible = false
@@ -335,6 +350,52 @@ class DirectoryAdapter(
                 checkHideBtnVisibility(this, selectedPaths)
                 checkPinBtnVisibility(this, selectedPaths)
             }
+        }
+        val showBar = !isPickIntent && !isDragAndDropping
+        onSelectionActionStateChanged?.invoke(
+            SelectionActionState(
+                isVisible = showBar,
+                showAddToSpace = showBar && hasDirs && isAddToSpaceAllowed,
+                showShare = showBar && !hasDirs && hasMedia,
+                showCopy = showBar,
+                showMove = showBar && !allMediaInRecycleBin,
+                showDelete = showBar,
+                showRemoveFromSpace = showBar && hasDirs && isRemoveFromSpaceAllowed,
+            )
+        )
+    }
+
+    fun performSelectionAction(action: SelectionAction) {
+        if (selectedKeys.isEmpty()) {
+            return
+        }
+
+        if (isVaultMode) {
+            val dirPaths = getSelectedItems().map { it.path }
+            val mediaPaths = getSelectedMediaItems().map { it.path }
+            vaultSelectionActionCallback?.invoke(action, dirPaths, mediaPaths)
+            return
+        }
+
+        when (action) {
+            SelectionAction.ADD_TO_SPACE -> addSelectedFoldersToSpace()
+            SelectionAction.SHARE -> shareSelectedMedia()
+            SelectionAction.COPY -> copyFilesTo()
+            SelectionAction.MOVE -> moveFilesTo()
+            SelectionAction.DELETE -> askConfirmDelete()
+            SelectionAction.REMOVE_FROM_SPACE -> removeSelectedFoldersFromSpace()
+        }
+    }
+
+    private fun shareSelectedMedia() {
+        if (getSelectedItems().isNotEmpty()) {
+            return
+        }
+        val selectedMedia = getSelectedMediaItems()
+        if (selectedMedia.size == 1) {
+            activity.shareMediumPath(selectedMedia.first().path)
+        } else if (selectedMedia.size > 1) {
+            activity.shareMediaPaths(selectedMedia.mapTo(ArrayList()) { it.path })
         }
     }
 
@@ -373,12 +434,9 @@ class DirectoryAdapter(
             R.id.cab_add_to_space -> addSelectedFoldersToSpace()
             R.id.cab_remove_from_space -> removeSelectedFoldersFromSpace()
             R.id.cab_exclude -> tryExcludeFolder()
-            R.id.cab_copy_to -> copyFilesTo()
-            R.id.cab_move_to -> moveFilesTo()
             R.id.cab_move_to_vault -> moveSelectedToVault()
             R.id.cab_select_all -> selectAll()
             R.id.cab_create_shortcut -> createShortcut()
-            R.id.cab_delete -> askConfirmDelete()
             R.id.cab_select_photo -> changeAlbumCover(false)
             R.id.cab_use_default -> changeAlbumCover(true)
         }
@@ -439,6 +497,7 @@ class DirectoryAdapter(
         }
 
         isDragAndDropping = false
+        onSelectionActionStateChanged?.invoke(SelectionActionState.Hidden)
     }
 
     override fun onViewRecycled(holder: ViewHolder) {

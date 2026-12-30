@@ -10,18 +10,6 @@
         android:title="@string/confirm_selection"
         app:showAsAction="always" />
     <item
-        android:id="@+id/cab_delete"
-        android:icon="@drawable/ic_delete_vector"
-        android:showAsAction="always"
-        android:title="@string/delete"
-        app:showAsAction="always" />
-    <item
-        android:id="@+id/cab_share"
-        android:icon="@drawable/ic_share_vector"
-        android:showAsAction="always"
-        android:title="@string/share"
-        app:showAsAction="always" />
-    <item
         android:id="@+id/cab_rotate"
         android:icon="@drawable/ic_rotate_right_vector"
         android:title="@string/rotate"
@@ -57,16 +45,6 @@
         android:icon="@drawable/ic_unhide_vector"
         android:title="@string/unhide"
         app:showAsAction="ifRoom" />
-    <item
-        android:id="@+id/cab_copy_to"
-        android:showAsAction="never"
-        android:title="@string/copy_to"
-        app:showAsAction="never" />
-    <item
-        android:id="@+id/cab_move_to"
-        android:showAsAction="never"
-        android:title="@string/move_to"
-        app:showAsAction="never" />
     <item
         android:id="@+id/cab_move_to_vault"
         android:showAsAction="never"

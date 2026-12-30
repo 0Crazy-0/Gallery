@@ -192,6 +192,7 @@ import org.fossify.gallery.helpers.SPACE_FILES
 import org.fossify.gallery.helpers.SPACE_PARENT_SUBFOLDERS
 import org.fossify.gallery.helpers.SpacePathMatcher
 import org.fossify.gallery.helpers.SpacesDrawerHelper
+import org.fossify.gallery.helpers.SelectionActionBarHelper
 import org.fossify.gallery.helpers.TYPE_GIFS
 import org.fossify.gallery.helpers.TYPE_IMAGES
 import org.fossify.gallery.helpers.TYPE_PORTRAITS
@@ -379,6 +380,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     private var mReloadDirsOnResume = false
     private var mPendingMainScrollRestore: ScrollPositionState? = null
     private var mSpacesDrawerHelper: SpacesDrawerHelper? = null
+    private var mSelectionActionBarHelper: SelectionActionBarHelper? = null
     private val binding by viewBinding(ActivityMainBinding::inflate)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -482,6 +484,12 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         refreshMenuItems()
         setupSpacesDrawer()
         setupDestinationUi()
+        mSelectionActionBarHelper = SelectionActionBarHelper(
+            activity = this,
+            binding = binding.selectionActionBarLayout,
+            targetRecyclerView = binding.directoriesGrid,
+            onAction = { action -> getRecyclerAdapter()?.performSelectionAction(action) }
+        )
 
         setupEdgeToEdge(
             padBottomImeAndSystem = listOf(binding.directoriesGrid)
@@ -1015,6 +1023,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     private fun updateMenuColors() {
         binding.mainMenu.updateColors()
         mSpacesDrawerHelper?.updateColors()
+        mSelectionActionBarHelper?.updateColors()
         if (mIsInPickMode) {
             val primaryColor = getProperPrimaryColor()
             val contrastColor = primaryColor.getContrastColor()
@@ -3378,6 +3387,9 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                     updatePickedSourcePaths(mPickedSourcePaths)
                 }
                 setupZoomListener(mZoomListener)
+                onSelectionActionStateChanged = { state ->
+                    mSelectionActionBarHelper?.updateState(state)
+                }
                 runOnUiThread {
                     if (!isCurrentAdapterTarget(fetchGeneration, targetPathPrefix, targetNavigationGeneration)) {
                         return@runOnUiThread

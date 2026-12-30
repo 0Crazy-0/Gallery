@@ -509,4 +509,8 @@
     <string name="busy_moving">Moviendo…</string>
     <string name="busy_deleting">Borrando…</string>
     <string name="busy_moving_to_bin">Moviendo a la papelera…</string>
+    <string name="selection_action_copy">Copiar</string>
+    <string name="selection_action_move">Mover</string>
+    <string name="selection_action_add_to_space">Agregar</string>
+    <string name="selection_action_remove_from_space">Quitar</string>
 </resources>

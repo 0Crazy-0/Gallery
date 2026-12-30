@@ -525,4 +525,8 @@
     <string name="busy_moving">Moving…</string>
     <string name="busy_deleting">Deleting…</string>
     <string name="busy_moving_to_bin">Moving to the Recycle Bin…</string>
+    <string name="selection_action_copy">Copy</string>
+    <string name="selection_action_move">Move</string>
+    <string name="selection_action_add_to_space">Add</string>
+    <string name="selection_action_remove_from_space">Remove</string>
 </resources>
