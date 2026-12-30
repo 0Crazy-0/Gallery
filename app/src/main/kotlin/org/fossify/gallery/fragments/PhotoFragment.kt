@@ -142,6 +142,10 @@ class PhotoFragment : ViewPagerFragment(), MediaDragDismissTarget {
     private var mInitialZoom = 1f
     private var mHasInitialZoom = false
     private var mIsDraggingVertically = false
+    @Volatile
+    private var mGifWidth = 0
+    @Volatile
+    private var mGifHeight = 0
     private var mSavedGesturesVisibility: Int? = null
     private var mSavedSubsamplingBackground: Drawable? = null
     private var mSavedPhotoDetailsAlpha = 1f
@@ -471,9 +475,17 @@ class PhotoFragment : ViewPagerFragment(), MediaDragDismissTarget {
 
     private fun loadGif() {
         try {
+            mGifWidth = 0
+            mGifHeight = 0
             val pathToLoad = getPathToLoad(mMedium)
-            val source = if (pathToLoad.startsWith("content://") || pathToLoad.startsWith("file://")) {
-                InputSource.UriSource(requireContext().contentResolver, Uri.parse(pathToLoad))
+            val contentResolver = requireContext().contentResolver
+            val uri = if (pathToLoad.startsWith("content://") || pathToLoad.startsWith("file://")) {
+                Uri.parse(pathToLoad)
+            } else {
+                null
+            }
+            val source = if (uri != null) {
+                InputSource.UriSource(contentResolver, uri)
             } else {
                 InputSource.FileSource(pathToLoad)
             }
@@ -482,6 +494,11 @@ class PhotoFragment : ViewPagerFragment(), MediaDragDismissTarget {
                 gesturesView.beGone()
                 gifViewFrame.beVisible()
                 ensureBackgroundThread {
+                    val dimensions = readGifDimensions(contentResolver, pathToLoad, uri)
+                    if (dimensions != null) {
+                        mGifWidth = dimensions.first
+                        mGifHeight = dimensions.second
+                    }
                     gifView.setInputSource(source)
                 }
             }
@@ -489,6 +506,30 @@ class PhotoFragment : ViewPagerFragment(), MediaDragDismissTarget {
             loadBitmap()
         } catch (e: OutOfMemoryError) {
             loadBitmap()
+        }
+    }
+
+    private fun readGifDimensions(
+        contentResolver: android.content.ContentResolver,
+        pathToLoad: String,
+        uri: Uri?
+    ): Pair<Int, Int>? {
+        return try {
+            val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            if (uri != null) {
+                contentResolver.openInputStream(uri)?.use { input ->
+                    BitmapFactory.decodeStream(input, null, options)
+                }
+            } else {
+                BitmapFactory.decodeFile(pathToLoad, options)
+            }
+            if (options.outWidth > 0 && options.outHeight > 0) {
+                options.outWidth to options.outHeight
+            } else {
+                null
+            }
+        } catch (_: Exception) {
+            null
         }
     }
 
@@ -1085,9 +1126,7 @@ class PhotoFragment : ViewPagerFragment(), MediaDragDismissTarget {
                 computeCenteredFitBounds(container, w, h)
             }
             binding.gifViewFrame.isVisible() -> {
-                binding.gesturesView.drawable?.let {
-                    computeCenteredFitBounds(container, it.intrinsicWidth, it.intrinsicHeight)
-                }
+                computeCenteredFitBounds(container, mGifWidth, mGifHeight)
             }
             else -> {
                 binding.gesturesView.drawable?.let {
