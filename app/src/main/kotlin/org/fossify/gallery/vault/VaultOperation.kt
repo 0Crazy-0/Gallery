@@ -1,6 +1,7 @@
 package org.fossify.gallery.vault
 
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 
 // room left free beyond what a file needs, which also covers the little that encrypting adds
@@ -26,8 +27,18 @@ internal class VaultOperation(
     val blobs: VaultBlobs,
     val platform: VaultPlatform,
     private val usableSpace: (File) -> Long,
-    val checkpoint: (VaultStep) -> Unit
+    val checkpoint: (VaultStep) -> Unit,
+    private val directorySync: (File) -> Unit = File::syncDirectory
 ) : AutoCloseable {
+
+    fun trySyncDirectory(directory: File): Boolean {
+        return try {
+            directorySync(directory)
+            true
+        } catch (ignored: IOException) {
+            false
+        }
+    }
 
     fun hasSpaceFor(directory: File, size: Long) = usableSpace(directory) - FREE_SPACE_MARGIN_BYTES >= size
 

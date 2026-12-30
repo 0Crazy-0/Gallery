@@ -200,6 +200,8 @@ class MediaAdapter(
             val isOneItemSelected = selectedItems.size == 1
             val firstItem = selectedItems.firstOrNull()
             menu.findItem(R.id.cab_share)?.isVisible = selectedItems.isNotEmpty()
+            menu.findItem(R.id.cab_copy_to)?.isVisible = selectedItems.isNotEmpty()
+            menu.findItem(R.id.cab_move_to)?.isVisible = selectedItems.isNotEmpty()
             menu.findItem(R.id.cab_rename)?.isVisible = isOneItemSelected
             menu.findItem(R.id.cab_edit)?.isVisible = isOneItemSelected && firstItem != null && firstItem.type != TYPE_SVGS && firstItem.type != TYPE_VIDEOS
             menu.findItem(R.id.cab_open_with)?.isVisible = isOneItemSelected
@@ -412,6 +414,7 @@ class MediaAdapter(
         RenameItemDialog(activity, firstPath) {
             ensureBackgroundThread {
                 activity.updateDBMediaPath(firstPath, it)
+                config.renamePathInSpaces(firstPath, it)
 
                 activity.runOnUiThread {
                     listener?.refreshItems()
@@ -577,7 +580,18 @@ class MediaAdapter(
             return
         }
 
-        activity.tryCopyMoveFilesTo(fileDirItems, isCopyOperation) { destinationPath, movedPaths ->
+        activity.tryCopyMoveFilesTo(
+            fileDirItems = fileDirItems,
+            isCopyOperation = isCopyOperation,
+            originatingSpaceId = config.getActiveSpace()?.id,
+            originatingSpaceMediaPaths = paths,
+            onSpaceDestination = {
+                if (!isCopyOperation) {
+                    listener?.refreshItems()
+                }
+                finishActMode()
+            }
+        ) { destinationPath, movedPaths ->
             config.tempFolderPath = ""
             activity.applicationContext.rescanFolderMedia(destinationPath)
             activity.applicationContext.rescanFolderMedia(fileDirItems.first().getParentPath())

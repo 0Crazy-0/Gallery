@@ -175,6 +175,7 @@ import org.fossify.gallery.helpers.MONTH_MILLISECONDS
 import org.fossify.gallery.helpers.MediaFetcher
 import org.fossify.gallery.helpers.PATH
 import org.fossify.gallery.helpers.PICKED_DESTINATION_PATH
+import org.fossify.gallery.helpers.PICKED_DESTINATION_SPACE_ID
 import org.fossify.gallery.helpers.PICKED_PATHS
 import org.fossify.gallery.helpers.PICK_SOURCE_TARGET_PATH
 import org.fossify.gallery.helpers.RECYCLE_BIN
@@ -189,6 +190,7 @@ import org.fossify.gallery.helpers.SHOW_ALL
 import org.fossify.gallery.helpers.SHOW_TEMP_HIDDEN_DURATION
 import org.fossify.gallery.helpers.SPACE_FILES
 import org.fossify.gallery.helpers.SPACE_PARENT_SUBFOLDERS
+import org.fossify.gallery.helpers.SpacePathMatcher
 import org.fossify.gallery.helpers.SpacesDrawerHelper
 import org.fossify.gallery.helpers.TYPE_GIFS
 import org.fossify.gallery.helpers.TYPE_IMAGES
@@ -243,6 +245,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         val spaceFolders: List<String>?,
         val spaceExcludedFolders: List<String>?,
         val spaceFiles: List<String>?,
+        val spaceExcludedFiles: List<String>?,
         val shouldShowHidden: Boolean,
         val filterMedia: Int
     ) {
@@ -1204,6 +1207,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             spaceFolders = activeSpace?.folders?.toList(),
             spaceExcludedFolders = activeSpace?.excludedFolders?.toList(),
             spaceFiles = activeSpace?.files?.toList(),
+            spaceExcludedFiles = activeSpace?.excludedFiles?.toList(),
             shouldShowHidden = config.shouldShowHidden,
             filterMedia = config.filterMedia
         )
@@ -1230,6 +1234,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             activeSpace?.folders == fetchIdentity.spaceFolders &&
             activeSpace?.excludedFolders == fetchIdentity.spaceExcludedFolders &&
             activeSpace?.files == fetchIdentity.spaceFiles &&
+            activeSpace?.excludedFiles == fetchIdentity.spaceExcludedFiles &&
             config.shouldShowHidden == fetchIdentity.shouldShowHidden &&
             config.filterMedia == fetchIdentity.filterMedia
     }
@@ -2496,6 +2501,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         val createdFolders = config.appCreatedFolders
         val getProperFileSize = config.directorySorting and SORT_BY_SIZE != 0
         val dirPathsToRemove = ArrayList<String>()
+        val dirPathsToHide = ArrayList<String>()
         val lastModifieds = mediaFetcher.getLastModifieds()
         val dateTakens = mediaFetcher.getDateTakens()
 
@@ -2578,6 +2584,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 }
 
                 val visibleMedia = filterMediaBySpace(curMedia, activeSpace)
+                val isFilteredBySpace = activeSpace != null && visibleMedia.size != curMedia.size
                 val newDir = if (visibleMedia.isNotEmpty()) {
                     createDirectoryFromMedia(
                         path = directory.path,
@@ -2599,7 +2606,11 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                         subfoldersMediaCount = 0
                     )
                 } else {
-                    dirPathsToRemove.add(directory.path)
+                    if (isFilteredBySpace) {
+                        dirPathsToHide.add(directory.path)
+                    } else {
+                        dirPathsToRemove.add(directory.path)
+                    }
                     directory
                 }
 
@@ -2625,14 +2636,18 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 val createdFolderPaths = createdFolders.filter { it.equals(directory.path, true) }
                 if (visibleMedia.isNotEmpty() && createdFolderPaths.isNotEmpty()) {
                     config.removeAppCreatedFolders(createdFolderPaths)
-                    try {
-                        directoryDB.insert(directory)
-                    } catch (ignored: Exception) {
+                    if (!isFilteredBySpace) {
+                        try {
+                            directoryDB.insert(directory)
+                        } catch (ignored: Exception) {
+                        }
                     }
                 }
 
                 // update directories and media files in the local db, delete invalid items. Intentionally creating a new thread
-                updateDBDirectory(directory)
+                if (!isFilteredBySpace) {
+                    updateDBDirectory(directory)
+                }
                 if (!directory.isRecycleBin() && !directory.areFavorites()) {
                     Thread {
                         try {
@@ -2663,12 +2678,13 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 return
             }
 
-            if (dirPathsToRemove.isNotEmpty()) {
+            if (dirPathsToRemove.isNotEmpty() || dirPathsToHide.isNotEmpty()) {
                 val dirsToRemove = dirs.filter { dirPathsToRemove.contains(it.path) }
                 dirsToRemove.forEach {
                     directoryDB.deleteDirPath(it.path)
                 }
-                dirs.removeAll(dirsToRemove.toSet())
+                val dirsToHide = dirs.filter { dirPathsToHide.contains(it.path) }
+                dirs.removeAll((dirsToRemove + dirsToHide).toSet())
                 setupAdapter(dirs, fetchGeneration = fetchIdentity.generation)
             }
         } catch (ignored: Exception) {
@@ -2762,6 +2778,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                     }
                 }
 
+                val isFilteredBySpace = activeSpace != null && visibleMedia.size != newMedia.size
                 val newDir = createDirectoryFromMedia(
                     path = folder,
                     curMedia = visibleMedia,
@@ -2777,7 +2794,9 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 // make sure to create a new thread for these operations, dont just use the common bg thread
                 Thread {
                     try {
-                        directoryDB.insert(newDir)
+                        if (!isFilteredBySpace) {
+                            directoryDB.insert(newDir)
+                        }
                         if (folder != RECYCLE_BIN && folder != FAVORITES) {
                             mediaDB.insertAll(newMedia)
                         }
@@ -2878,9 +2897,10 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             return media
         }
 
+        val matcher = SpacePathMatcher(activeSpace)
         return media.filterTo(ArrayList(media.size)) { medium ->
             val parentPath = medium.parentPath.ifEmpty { medium.path.getParentPath() }
-            parentPath.isPathInSpace(activeSpace)
+            matcher.containsFolder(parentPath) && !matcher.isFileExcluded(medium.path)
         }
     }
 
@@ -3079,8 +3099,10 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             !config.getFolderIncludeSubfolders(pathPrefix)
     }
 
-    private fun getFolderMediaKey(path: String, activeSpace: Space?) =
-        "${activeSpace?.id.orEmpty()}|${config.shouldShowHidden}|${config.filterMedia}|$path"
+    private fun getFolderMediaKey(path: String, activeSpace: Space?): String {
+        val excludedFilesKey = activeSpace?.excludedFiles?.joinToString("\u0000").orEmpty()
+        return "${activeSpace?.id.orEmpty()}|${config.shouldShowHidden}|${config.filterMedia}|$path|$excludedFilesKey"
+    }
 
     private fun getFolderMediaToShow(path: String, activeSpace: Space?): ArrayList<Medium> {
         return if (mFolderMediaKey == getFolderMediaKey(path, activeSpace)) {
@@ -3829,6 +3851,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 setOnClickListener {
                     if (mCurrentPathPrefix.isNotEmpty()) {
                         confirmDestination(mCurrentPathPrefix)
+                    } else {
+                        config.getActiveSpace()?.let { finishWithSpaceDestination(it.id) }
                     }
                 }
             }
@@ -3841,13 +3865,15 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         if (!mIsPickDestinationIntent) {
             return
         }
+        val activeSpace = config.getActiveSpace()
         val hasCurrentPath = mCurrentPathPrefix.isNotEmpty()
-        binding.destinationCurrentPath.text = if (hasCurrentPath) {
-            humanizePath(mCurrentPathPrefix)
-        } else {
-            getString(R.string.choose_destination_folder)
+        val canConfirmHere = hasCurrentPath || activeSpace != null
+        binding.destinationCurrentPath.text = when {
+            hasCurrentPath -> humanizePath(mCurrentPathPrefix)
+            activeSpace != null -> activeSpace.name
+            else -> getString(R.string.choose_destination_folder)
         }
-        binding.destinationConfirmFab.beVisibleIf(hasCurrentPath)
+        binding.destinationConfirmFab.beVisibleIf(canConfirmHere)
     }
 
     private fun confirmDestination(path: String) {
@@ -3922,6 +3948,15 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         restoreOriginalActiveSpace()
         Intent().apply {
             putExtra(PICKED_DESTINATION_PATH, path)
+            setResult(RESULT_OK, this)
+        }
+        finish()
+    }
+
+    private fun finishWithSpaceDestination(spaceId: String) {
+        restoreOriginalActiveSpace()
+        Intent().apply {
+            putExtra(PICKED_DESTINATION_SPACE_ID, spaceId)
             setResult(RESULT_OK, this)
         }
         finish()
@@ -4111,6 +4146,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             existingFolders = activeSpace.folders,
             existingExcludedFolders = activeSpace.excludedFolders.orEmpty(),
             existingFiles = activeSpace.files.orEmpty(),
+            existingExcludedFiles = activeSpace.excludedFiles.orEmpty(),
             showHidden = config.shouldShowHidden,
             canAddShowHiddenButton = true,
             allowFolderSelection = allowFolderSelection,

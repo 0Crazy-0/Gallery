@@ -371,6 +371,8 @@
     <string name="copy_to_destination">Copy to…</string>
     <string name="move_to_destination">Move to…</string>
     <string name="choose_destination_folder">Choose a destination folder</string>
+    <string name="no_direct_files_to_copy">No direct files to copy to another album</string>
+    <string name="no_direct_files_to_move">No direct files to move to another album</string>
     <string name="pick_source_title">Select media</string>
     <string name="pick_source_add_media">Add media</string>
     <string name="selected_items_counter" translatable="false">%1$d / %2$d</string>

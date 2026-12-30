@@ -9,7 +9,6 @@ import androidx.recyclerview.widget.RecyclerView
 import org.fossify.commons.activities.BaseSimpleActivity
 import org.fossify.commons.extensions.getAlertDialogBuilder
 import org.fossify.commons.extensions.getColoredDrawableWithColor
-import org.fossify.commons.extensions.getParentPath
 import org.fossify.commons.extensions.getProperPrimaryColor
 import org.fossify.commons.extensions.getProperTextColor
 import org.fossify.commons.extensions.getTextSize
@@ -18,7 +17,7 @@ import org.fossify.gallery.R
 import org.fossify.gallery.databinding.DialogSelectSpaceBinding
 import org.fossify.gallery.databinding.ItemSelectSpaceBinding
 import org.fossify.gallery.extensions.config
-import org.fossify.gallery.extensions.isFileInSpace
+import org.fossify.gallery.extensions.isMediumInSpace
 import org.fossify.gallery.extensions.isPathInSpace
 import org.fossify.gallery.extensions.normalizeSpacePath
 import org.fossify.gallery.models.Space
@@ -65,16 +64,19 @@ class SelectSpaceDialog(
 
         if (isFilesSelection) {
             return selectedPaths.all { path ->
-                val normalized = path.normalizeSpacePath()
-                normalized.isFileInSpace(space) || normalized.getParentPath().isPathInSpace(space)
+                path.normalizeSpacePath().isMediumInSpace(space)
             }
         }
 
         return selectedPaths.all { path ->
             val normalized = path.normalizeSpacePath()
-            normalized.isPathInSpace(space) && space.excludedFolders.orEmpty().none { excluded ->
+            val hasExcludedFolder = space.excludedFolders.orEmpty().any { excluded ->
                 excluded.isPathInSpace(listOf(normalized))
             }
+            val hasExcludedFile = space.excludedFiles.orEmpty().any { excludedFile ->
+                excludedFile.isPathInSpace(listOf(normalized))
+            }
+            normalized.isPathInSpace(space) && !hasExcludedFolder && !hasExcludedFile
         }
     }
 

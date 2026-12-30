@@ -23,6 +23,8 @@ class ChangeViewTypeDialog(
     val allowIncludeSubfolders: Boolean = true,
     val customGroupDirectSubfolders: Boolean? = null,
     val onCustomGroupDirectSubfolders: (Boolean) -> Unit = {},
+    val customHasSubdirectories: Boolean? = null,
+    val customShowGroupDirectSubfolders: Boolean? = null,
     val callback: () -> Unit
 ) {
     private val binding = DialogChangeViewTypeBinding.inflate(activity.layoutInflater)
@@ -30,9 +32,12 @@ class ChangeViewTypeDialog(
     private var pathToUse = path.ifEmpty { SHOW_ALL }
     private val isValidFolderPath = path.isNotEmpty() && path != SHOW_ALL && path != FAVORITES && path != RECYCLE_BIN && path != SPACE_FILES
     private val isGroupDirectSubfoldersEnabled = customGroupDirectSubfolders ?: config.getSpaceGroupDirectSubfolders(spaceId)
-    private val canGroupDirectSubfolders = fromFoldersView && (path.isEmpty() || customGroupDirectSubfolders != null)
-    private val hasSubdirectories = !fromFoldersView && isValidFolderPath && !activity.isPathOnOTG(path) &&
-        (File(path).listFiles()?.any { it.isDirectory && !it.name.startsWith(".") } == true)
+    private val canGroupDirectSubfolders = customShowGroupDirectSubfolders
+        ?: (fromFoldersView && (path.isEmpty() || customGroupDirectSubfolders != null))
+    private val hasSubdirectories = customHasSubdirectories ?: (
+        !fromFoldersView && isValidFolderPath && !activity.isPathOnOTG(path) &&
+            (File(path).listFiles()?.any { it.isDirectory && !it.name.startsWith(".") } == true)
+        )
     private val canIncludeSubfolders = allowIncludeSubfolders && isValidFolderPath && (
         (fromFoldersView && isGroupDirectSubfoldersEnabled) ||
             (!fromFoldersView && (config.getFolderIncludeSubfolders(pathToUse) || (isGroupDirectSubfoldersEnabled && hasSubdirectories)))

@@ -5,12 +5,14 @@ import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import org.fossify.commons.activities.BaseSimpleActivity
 import org.fossify.commons.extensions.getAlertDialogBuilder
+import org.fossify.commons.extensions.getParentPath
 import org.fossify.commons.extensions.getProperTextColor
 import org.fossify.commons.extensions.setupDialogStuff
 import org.fossify.commons.views.MyTextView
 import org.fossify.gallery.R
 import org.fossify.gallery.extensions.compactSpaceFolders
 import org.fossify.gallery.extensions.config
+import org.fossify.gallery.extensions.isPathInSpace
 import org.fossify.gallery.extensions.normalizeSpacePath
 import org.fossify.gallery.models.Space
 import java.util.Locale
@@ -85,6 +87,7 @@ object SpacesBackupHelper {
         val folders: List<String?>? = null,
         val excludedFolders: List<String?>? = null,
         val files: List<String?>? = null,
+        val excludedFiles: List<String?>? = null,
         val groupDirectSubfolders: Boolean? = null,
         val showAll: Boolean? = null
     )
@@ -121,13 +124,19 @@ object SpacesBackupHelper {
                 val cleanExcluded = normalizePathList(raw.excludedFolders.orEmpty().filterNotNull())
                 val cleanFolders = rawFolders.compactSpaceFolders(cleanExcluded)
                 val cleanFiles = normalizePathList(raw.files.orEmpty().filterNotNull())
+                val baseSpace = Space(
+                    id = cleanId,
+                    name = trimmedName,
+                    folders = cleanFolders,
+                    excludedFolders = cleanExcluded.ifEmpty { null }
+                )
+                val cleanExcludedFiles = normalizePathList(raw.excludedFiles.orEmpty().filterNotNull())
+                    .filter { it.getParentPath().isPathInSpace(baseSpace) }
+                    .toCollection(ArrayList())
                 result.add(
-                    Space(
-                        id = cleanId,
-                        name = trimmedName,
-                        folders = cleanFolders,
-                        excludedFolders = cleanExcluded.ifEmpty { null },
+                    baseSpace.copy(
                         files = cleanFiles.ifEmpty { null },
+                        excludedFiles = cleanExcludedFiles.ifEmpty { null },
                         groupDirectSubfolders = raw.groupDirectSubfolders ?: false,
                         showAll = raw.showAll ?: false
                     )

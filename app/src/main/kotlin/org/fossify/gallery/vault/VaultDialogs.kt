@@ -413,7 +413,9 @@ internal object VaultDialogs {
             if (lastModified > 0L) {
                 add("${activity.getString(org.fossify.commons.R.string.last_modified)}: ${lastModified.formatDate(activity, dateFormat, timeFormat)}")
             }
-            add("${activity.getString(R.string.vault_property_source)}: ${album.sourcePath}")
+            if (album.sourcePath.isNotEmpty() && !album.sourcePath.startsWith(VAULT_VIRTUAL_PATH_PREFIX)) {
+                add("${activity.getString(R.string.vault_property_source)}: ${album.sourcePath}")
+            }
         }
 
         val view = TextView(activity).apply {

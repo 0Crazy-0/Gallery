@@ -59,6 +59,7 @@ internal class VaultRecovery(private val operation: VaultOperation) {
             return false
         }
         val used = items.mapNotNullTo(HashSet()) { it.albumId }
+        albums.filter { it.keepWhenEmpty }.mapTo(used) { it.id }
         albums.mapNotNullTo(used) { it.parentId }
         return albums.any { it.id !in used }
     }

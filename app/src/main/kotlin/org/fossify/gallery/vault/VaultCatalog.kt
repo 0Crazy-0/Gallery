@@ -34,10 +34,13 @@ internal class VaultCatalog(private val index: VaultIndex, masterKey: ByteArray)
 
     fun removeItem(id: String) = index.deleteItem(id)
 
+    fun removeAlbum(id: String) = index.deleteAlbum(id)
+
     fun pruneEmptyAlbums() {
         do {
             val albums = albums()
             val used = items().mapNotNullTo(HashSet()) { it.albumId }
+            albums.filter { it.keepWhenEmpty }.mapTo(used) { it.id }
             albums.mapNotNullTo(used) { it.parentId }
             val empty = albums.filterNot { it.id in used }
             empty.forEach { index.deleteAlbum(it.id) }
@@ -119,6 +122,7 @@ private fun DataOutputStream.writeAlbum(album: VaultAlbum) {
     writeUTF(album.sourcePath)
     writeInt(album.sortOrder)
     writeBoolean(album.isPinned)
+    writeBoolean(album.keepWhenEmpty)
 }
 
 private fun DataInputStream.readAlbum(id: String) = VaultAlbum(
@@ -128,5 +132,6 @@ private fun DataInputStream.readAlbum(id: String) = VaultAlbum(
     sourcePath = readUTF(),
     // albums saved before sort order was stored end right here
     sortOrder = if (available() > 0) readInt() else -1,
-    isPinned = available() > 0 && readBoolean()
+    isPinned = available() > 0 && readBoolean(),
+    keepWhenEmpty = available() > 0 && readBoolean()
 )

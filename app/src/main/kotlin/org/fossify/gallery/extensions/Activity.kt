@@ -310,6 +310,9 @@ fun BaseSimpleActivity.toggleFileVisibility(oldPath: String, hide: Boolean, call
 
         ensureBackgroundThread {
             updateDBMediaPath(oldPath, newPath)
+            if (success) {
+                config.renamePathInSpaces(oldPath, newPath)
+            }
         }
     }
 }
@@ -393,26 +396,41 @@ fun BaseSimpleActivity.tryCopyMoveFilesTo(
     isCopyOperation: Boolean,
     originatingSpaceId: String? = null,
     originatingSpaceMediaPaths: Collection<String> = emptyList(),
+    originatingSpaceFolders: Collection<String> = emptyList(),
     includesAlbums: Boolean = false,
+    onSpaceDestination: ((spaceId: String) -> Unit)? = null,
     callback: (destinationPath: String, movedPaths: Map<String, String>?) -> Unit
 ) {
-    if (fileDirItems.isEmpty()) {
+    val canPickSpaceRootOnly = this is SimpleActivity && originatingSpaceFolders.isNotEmpty()
+    if (fileDirItems.isEmpty() && !canPickSpaceRootOnly) {
         toast(org.fossify.commons.R.string.unknown_error_occurred)
         return
     }
 
-    val source = fileDirItems[0].getParentPath()
+    val source = fileDirItems.firstOrNull()?.getParentPath().orEmpty()
     val handleDestination: (String) -> Unit = { destination ->
-        performCopyMoveTo(fileDirItems, destination, isCopyOperation, includesAlbums) { destinationPath, movedPaths ->
-            removeMovedFilesFromSpace(
-                originatingSpaceId, originatingSpaceMediaPaths, isCopyOperation, destinationPath, movedPaths
-            )
-            callback(destinationPath, movedPaths)
+        if (fileDirItems.isEmpty() && originatingSpaceFolders.isNotEmpty()) {
+            toast(if (isCopyOperation) R.string.no_direct_files_to_copy else R.string.no_direct_files_to_move)
+        } else {
+            performCopyMoveTo(fileDirItems, destination, isCopyOperation, includesAlbums) { destinationPath, movedPaths ->
+                removeMovedFilesFromSpace(
+                    originatingSpaceId, originatingSpaceMediaPaths, isCopyOperation, destinationPath, movedPaths
+                )
+                callback(destinationPath, movedPaths)
+            }
         }
     }
 
     if (this is SimpleActivity) {
-        pickCopyMoveDestination(fileDirItems, isCopyOperation, originatingSpaceId, originatingSpaceMediaPaths, handleDestination)
+        pickCopyMoveDestination(
+            fileDirItems = fileDirItems,
+            isCopyOperation = isCopyOperation,
+            originatingSpaceId = originatingSpaceId,
+            originatingSpaceMediaPaths = originatingSpaceMediaPaths,
+            originatingSpaceFolders = originatingSpaceFolders,
+            onSpaceDestination = onSpaceDestination,
+            callback = handleDestination
+        )
     } else {
         PickDirectoryDialog(this, source, true, false, true, false, handleDestination)
     }

@@ -22,6 +22,7 @@ import org.fossify.gallery.extensions.MovedPaths
 import org.fossify.gallery.extensions.addPathToDB
 import org.fossify.gallery.extensions.config
 import org.fossify.gallery.extensions.fixDateTaken
+import org.fossify.gallery.extensions.isPathInSpace
 import org.fossify.gallery.extensions.performCopyMoveTo
 import org.fossify.gallery.extensions.removeMovedFilesFromSpace
 import org.fossify.gallery.extensions.rescanFolderMedia
@@ -31,6 +32,7 @@ import org.fossify.gallery.helpers.DESTINATION_SOURCE_PATH
 import org.fossify.gallery.helpers.IS_COPY_OPERATION
 import org.fossify.gallery.helpers.IS_PICK_DESTINATION_INTENT
 import org.fossify.gallery.helpers.PICKED_DESTINATION_PATH
+import org.fossify.gallery.helpers.PICKED_DESTINATION_SPACE_ID
 import org.fossify.gallery.helpers.getPermissionsToRequest
 
 open class SimpleActivity : BaseSimpleActivity() {
@@ -41,6 +43,8 @@ open class SimpleActivity : BaseSimpleActivity() {
         private const val SAVED_PENDING_COPY_MOVE_ORIGINATING_SPACE_ID = "saved_pending_copy_move_originating_space_id"
         private const val SAVED_PENDING_COPY_MOVE_ORIGINATING_SPACE_MEDIA_PATHS =
             "saved_pending_copy_move_originating_space_media_paths"
+        private const val SAVED_PENDING_COPY_MOVE_ORIGINATING_SPACE_FOLDERS =
+            "saved_pending_copy_move_originating_space_folders"
         private const val SAVED_PENDING_SPACE_MOVE_CLEANUP_BY_SPACE = "saved_pending_space_move_cleanup_by_space"
         // Matches BaseSimpleActivity.DELETE_FILE_SDK_30_HANDLER used by deleteSDK30Uris.
         private const val DELETE_FILE_SDK_30_REQUEST_CODE = 300
@@ -63,29 +67,46 @@ open class SimpleActivity : BaseSimpleActivity() {
 
     private var dialog: AlertDialog? = null
     private var pendingCopyMoveDestinationCallback: ((String) -> Unit)? = null
+    private var pendingCopyMoveSpaceCallback: ((String) -> Unit)? = null
     private var pendingCopyMovePaths: ArrayList<String>? = null
     private var pendingCopyMoveIsCopy = false
     private var pendingCopyMoveOriginatingSpaceId: String? = null
     private var pendingCopyMoveOriginatingSpaceMediaPaths: ArrayList<String>? = null
+    private var pendingCopyMoveOriginatingSpaceFolders: ArrayList<String>? = null
     // space id to (source path to expected destination path, null if the destination is unknown)
     private val pendingSpaceMoveCleanupBySpace = LinkedHashMap<String, LinkedHashMap<String, String?>>()
     private val copyMoveDestinationLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
         val callback = pendingCopyMoveDestinationCallback
+        val spaceCallback = pendingCopyMoveSpaceCallback
         val pendingPaths = pendingCopyMovePaths
         val isCopyOperation = pendingCopyMoveIsCopy
         val originatingSpaceId = pendingCopyMoveOriginatingSpaceId
         val originatingSpaceMediaPaths = pendingCopyMoveOriginatingSpaceMediaPaths
+        val originatingSpaceFolders = pendingCopyMoveOriginatingSpaceFolders
         pendingCopyMoveDestinationCallback = null
+        pendingCopyMoveSpaceCallback = null
         pendingCopyMovePaths = null
         pendingCopyMoveIsCopy = false
         pendingCopyMoveOriginatingSpaceId = null
         pendingCopyMoveOriginatingSpaceMediaPaths = null
+        pendingCopyMoveOriginatingSpaceFolders = null
 
         if (result.resultCode == RESULT_OK) {
+            val destinationSpaceId = result.data?.getStringExtra(PICKED_DESTINATION_SPACE_ID).orEmpty()
             val destination = result.data?.getStringExtra(PICKED_DESTINATION_PATH).orEmpty()
-            if (destination.isNotEmpty()) {
+            if (destinationSpaceId.isNotEmpty()) {
+                handleSpaceRootCopyMove(
+                    targetSpaceId = destinationSpaceId,
+                    pendingPaths = pendingPaths.orEmpty(),
+                    isCopyOperation = isCopyOperation,
+                    originatingSpaceId = originatingSpaceId,
+                    originatingSpaceMediaPaths = originatingSpaceMediaPaths.orEmpty(),
+                    originatingSpaceFolders = originatingSpaceFolders.orEmpty(),
+                    spaceCallback = spaceCallback
+                )
+            } else if (destination.isNotEmpty()) {
                 if (callback != null) {
                     callback.invoke(destination)
                 } else if (!pendingPaths.isNullOrEmpty()) {
@@ -102,6 +123,8 @@ open class SimpleActivity : BaseSimpleActivity() {
                         )
                         onCopyMoveCompleted(fileDirItems, destinationPath, isCopyOperation, movedPaths)
                     }
+                } else if (!originatingSpaceFolders.isNullOrEmpty()) {
+                    toast(if (isCopyOperation) R.string.no_direct_files_to_copy else R.string.no_direct_files_to_move)
                 }
             }
         }
@@ -114,6 +137,8 @@ open class SimpleActivity : BaseSimpleActivity() {
         pendingCopyMoveOriginatingSpaceId = savedInstanceState?.getString(SAVED_PENDING_COPY_MOVE_ORIGINATING_SPACE_ID)
         pendingCopyMoveOriginatingSpaceMediaPaths =
             savedInstanceState?.getStringArrayList(SAVED_PENDING_COPY_MOVE_ORIGINATING_SPACE_MEDIA_PATHS)
+        pendingCopyMoveOriginatingSpaceFolders =
+            savedInstanceState?.getStringArrayList(SAVED_PENDING_COPY_MOVE_ORIGINATING_SPACE_FOLDERS)
         savedInstanceState?.getBundle(SAVED_PENDING_SPACE_MOVE_CLEANUP_BY_SPACE)?.let { cleanupBundle ->
             for (spaceId in cleanupBundle.keySet()) {
                 val pathsBundle = cleanupBundle.getBundle(spaceId) ?: continue
@@ -133,6 +158,9 @@ open class SimpleActivity : BaseSimpleActivity() {
             }
             pendingCopyMoveOriginatingSpaceMediaPaths?.let {
                 outState.putStringArrayList(SAVED_PENDING_COPY_MOVE_ORIGINATING_SPACE_MEDIA_PATHS, it)
+            }
+            pendingCopyMoveOriginatingSpaceFolders?.let {
+                outState.putStringArrayList(SAVED_PENDING_COPY_MOVE_ORIGINATING_SPACE_FOLDERS, it)
             }
         }
         if (pendingSpaceMoveCleanupBySpace.isNotEmpty()) {
@@ -248,20 +276,139 @@ open class SimpleActivity : BaseSimpleActivity() {
         isCopyOperation: Boolean,
         originatingSpaceId: String? = null,
         originatingSpaceMediaPaths: Collection<String> = emptyList(),
+        originatingSpaceFolders: Collection<String> = emptyList(),
+        onSpaceDestination: ((spaceId: String) -> Unit)? = null,
         callback: (destinationPath: String) -> Unit
     ) {
         val sourcePath = fileDirItems.firstOrNull()?.getParentPath().orEmpty()
         pendingCopyMoveDestinationCallback = callback
+        pendingCopyMoveSpaceCallback = onSpaceDestination
         pendingCopyMovePaths = fileDirItems.mapTo(ArrayList()) { it.path }
         pendingCopyMoveIsCopy = isCopyOperation
         pendingCopyMoveOriginatingSpaceId = originatingSpaceId
         pendingCopyMoveOriginatingSpaceMediaPaths = ArrayList(originatingSpaceMediaPaths)
+        pendingCopyMoveOriginatingSpaceFolders = ArrayList(originatingSpaceFolders)
         Intent(this, MainActivity::class.java).apply {
             putExtra(IS_PICK_DESTINATION_INTENT, true)
             putExtra(DESTINATION_SOURCE_PATH, sourcePath)
             putExtra(IS_COPY_OPERATION, isCopyOperation)
             copyMoveDestinationLauncher.launch(this)
         }
+    }
+
+    private fun handleSpaceRootCopyMove(
+        targetSpaceId: String,
+        pendingPaths: List<String>,
+        isCopyOperation: Boolean,
+        originatingSpaceId: String?,
+        originatingSpaceMediaPaths: Collection<String>,
+        originatingSpaceFolders: Collection<String>,
+        spaceCallback: ((String) -> Unit)?
+    ) {
+        val spaces = config.getSpaces()
+        val targetSpace = spaces.firstOrNull { it.id == targetSpaceId }
+        if (targetSpace == null) {
+            toast(org.fossify.commons.R.string.unknown_error_occurred)
+            return
+        }
+
+        val sameDestinationToast = if (isCopyOperation) {
+            R.string.space_folder_already_added
+        } else {
+            org.fossify.commons.R.string.source_and_destination_same
+        }
+
+        if (!originatingSpaceId.isNullOrEmpty() && originatingSpaceId == targetSpace.id) {
+            toast(sameDestinationToast)
+            spaceCallback?.invoke(targetSpace.id)
+            return
+        }
+
+        val originSpace = if (!isCopyOperation && !originatingSpaceId.isNullOrEmpty()) {
+            spaces.firstOrNull { it.id == originatingSpaceId }
+        } else {
+            null
+        }
+        val selectedFiles = if (originatingSpaceFolders.isNotEmpty()) {
+            originatingSpaceMediaPaths
+        } else {
+            originatingSpaceMediaPaths.ifEmpty { pendingPaths }
+        }
+        var addedFolders = emptyList<String>()
+        var addedFiles = emptyList<String>()
+        var removedAny = false
+
+        if (originatingSpaceFolders.isNotEmpty()) {
+            addedFolders = config.addFoldersToSpace(targetSpace.id, originatingSpaceFolders)
+            if (originSpace != null) {
+                val updatedSpaces = config.getSpaces()
+                val updatedTargetSpace = updatedSpaces.firstOrNull { it.id == targetSpace.id }
+                val confirmedFolders = if (updatedTargetSpace != null) {
+                    originatingSpaceFolders.filter { it.isPathInSpace(updatedTargetSpace) }
+                } else {
+                    emptyList()
+                }
+                if (confirmedFolders.isNotEmpty()) {
+                    val hadFoldersInOrigin = confirmedFolders.any { it.isPathInSpace(originSpace) }
+                    config.removeFoldersFromSpace(originSpace.id, confirmedFolders)
+                    val explicitFilesInMovedFolders = updatedSpaces
+                        .firstOrNull { it.id == originSpace.id }
+                        ?.files
+                        .orEmpty()
+                        .filter { it.isPathInSpace(confirmedFolders) }
+                    val removedExplicitFiles = explicitFilesInMovedFolders.isNotEmpty() &&
+                        config.removeFilesFromSpace(originSpace.id, explicitFilesInMovedFolders, excludeIfInFolder = false)
+                    if (hadFoldersInOrigin || removedExplicitFiles) {
+                        removedAny = true
+                    }
+                }
+            }
+        }
+        if (selectedFiles.isNotEmpty()) {
+            addedFiles = config.addFilesToSpace(targetSpace.id, selectedFiles)
+            if (originSpace != null &&
+                config.removeFilesFromSpace(originSpace.id, selectedFiles, excludeIfInFolder = true)
+            ) {
+                removedAny = true
+            }
+        }
+
+        val didChangeMembership = addedFolders.isNotEmpty() || addedFiles.isNotEmpty() || removedAny
+        when {
+            addedFolders.isNotEmpty() && addedFiles.isEmpty() -> {
+                toast(
+                    resources.getQuantityString(
+                        R.plurals.space_folders_added,
+                        addedFolders.size,
+                        addedFolders.size,
+                        targetSpace.name
+                    )
+                )
+            }
+            addedFiles.isNotEmpty() -> {
+                toast(
+                    resources.getQuantityString(
+                        R.plurals.space_files_added,
+                        addedFiles.size,
+                        addedFiles.size,
+                        targetSpace.name
+                    )
+                )
+            }
+            removedAny -> toast(org.fossify.commons.R.string.moving_success)
+            else -> toast(sameDestinationToast)
+        }
+
+        spaceCallback?.invoke(targetSpace.id)
+        if (didChangeMembership) {
+            onSpaceCopyMoveCompleted(targetSpace.id, isCopyOperation)
+        }
+    }
+
+    protected open fun onSpaceCopyMoveCompleted(
+        destinationSpaceId: String,
+        isCopyOperation: Boolean
+    ) {
     }
 
     protected open fun onCopyMoveCompleted(

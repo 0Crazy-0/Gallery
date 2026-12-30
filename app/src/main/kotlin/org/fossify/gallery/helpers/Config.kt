@@ -6,6 +6,7 @@ import android.os.Environment
 import androidx.core.content.edit
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
+import org.fossify.commons.extensions.getParentPath
 import org.fossify.commons.helpers.BaseConfig
 import org.fossify.commons.helpers.FAVORITES
 import org.fossify.commons.helpers.PROTECTED_FOLDER_HASH
@@ -1264,6 +1265,7 @@ class Config(context: Context) : BaseConfig(context) {
             val currentSpace = spaces[index]
             val updatedFolders = ArrayList(currentSpace.folders)
             val updatedExcluded = ArrayList(currentSpace.excludedFolders.orEmpty())
+            val updatedExcludedFiles = ArrayList(currentSpace.excludedFiles.orEmpty())
             val addedOrRestored = ArrayList<String>()
 
             normalizedTargets.forEach { normalized ->
@@ -1271,11 +1273,17 @@ class Config(context: Context) : BaseConfig(context) {
                 updatedExcluded.removeAll { excluded ->
                     excluded.isPathInSpace(listOf(normalized))
                 }
-                val removedExclusion = updatedExcluded.size != beforeExcludedCount
+                val beforeExcludedFilesCount = updatedExcludedFiles.size
+                updatedExcludedFiles.removeAll { excludedFile ->
+                    excludedFile.isPathInSpace(listOf(normalized))
+                }
+                val removedExclusion = updatedExcluded.size != beforeExcludedCount ||
+                    updatedExcludedFiles.size != beforeExcludedFilesCount
 
                 val effectiveSpace = currentSpace.copy(
                     folders = updatedFolders,
-                    excludedFolders = updatedExcluded.ifEmpty { null }
+                    excludedFolders = updatedExcluded.ifEmpty { null },
+                    excludedFiles = updatedExcludedFiles.ifEmpty { null }
                 )
                 val alreadyIncluded = normalized.isPathInSpace(effectiveSpace)
                 if (!alreadyIncluded) {
@@ -1296,47 +1304,19 @@ class Config(context: Context) : BaseConfig(context) {
 
             spaces[index] = currentSpace.copy(
                 folders = compactedFolders,
-                excludedFolders = updatedExcluded.ifEmpty { null }
+                excludedFolders = updatedExcluded.ifEmpty { null },
+                excludedFiles = updatedExcludedFiles.ifEmpty { null }
             )
             saveSpaces(spaces)
             addedOrRestored
         }
     }
 
-    // keep the folders, excluded folders and files of every space pointing to the right place after renaming a folder
+    // keep the folders, excluded folders, files and excluded files of every space pointing to the right place after renaming a folder or file
     fun renamePathInSpaces(oldPath: String, newPath: String) {
         withSpacesLock {
-            val oldNormalized = oldPath.normalizeSpacePath()
-            val newNormalized = newPath.normalizeSpacePath()
-            if (oldNormalized.isEmpty() || newNormalized.isEmpty() || oldNormalized == newNormalized) {
-                return
-            }
-
-            val rewrite: (String) -> String = { path ->
-                val normalized = path.normalizeSpacePath()
-                when {
-                    normalized.equals(oldNormalized, true) -> newNormalized
-                    normalized.startsWith("$oldNormalized/", true) -> newNormalized + normalized.substring(oldNormalized.length)
-                    else -> path
-                }
-            }
-
-            var changed = false
-            val spaces = getSpaces().map { space ->
-                val folders = ArrayList(space.folders.map(rewrite))
-                val excludedFolders = space.excludedFolders?.let { ArrayList(it.map(rewrite)) }
-                val files = space.files?.let { ArrayList(it.map(rewrite)) }
-                if (folders != space.folders || excludedFolders != space.excludedFolders || files != space.files) {
-                    changed = true
-                    space.copy(folders = folders, excludedFolders = excludedFolders, files = files)
-                } else {
-                    space
-                }
-            }
-
-            if (changed) {
-                saveSpaces(spaces)
-            }
+            val updatedSpaces = getSpaces().rewriteRenamedPath(oldPath, newPath) ?: return
+            saveSpaces(updatedSpaces)
         }
     }
 
@@ -1369,9 +1349,19 @@ class Config(context: Context) : BaseConfig(context) {
                 }
             }
 
-            spaces[index] = currentSpace.copy(
+            val effectiveSpace = currentSpace.copy(
                 folders = updatedFolders,
                 excludedFolders = updatedExcluded.ifEmpty { null }
+            )
+            val updatedExcludedFiles = currentSpace.excludedFiles
+                ?.filter { it.getParentPath().isPathInSpace(effectiveSpace) }
+                ?.toCollection(ArrayList())
+                ?.ifEmpty { null }
+
+            spaces[index] = currentSpace.copy(
+                folders = updatedFolders,
+                excludedFolders = updatedExcluded.ifEmpty { null },
+                excludedFiles = updatedExcludedFiles
             )
             saveSpaces(spaces)
         }
@@ -1400,15 +1390,27 @@ class Config(context: Context) : BaseConfig(context) {
                     ?.toCollection(ArrayList())
                     ?.ifEmpty { null }
 
+                val effectiveSpace = space.copy(
+                    folders = updatedFolders,
+                    excludedFolders = updatedExcluded
+                )
+                val updatedExcludedFiles = space.excludedFiles
+                    ?.filterNot { it.isPathInSpace(targets) }
+                    ?.filter { it.getParentPath().isPathInSpace(effectiveSpace) }
+                    ?.toCollection(ArrayList())
+                    ?.ifEmpty { null }
+
                 if (updatedFolders != space.folders ||
                     updatedExcluded != space.excludedFolders ||
-                    updatedFiles != space.files
+                    updatedFiles != space.files ||
+                    updatedExcludedFiles != space.excludedFiles
                 ) {
                     changed = true
                     space.copy(
                         folders = updatedFolders,
                         excludedFolders = updatedExcluded,
-                        files = updatedFiles
+                        files = updatedFiles,
+                        excludedFiles = updatedExcludedFiles
                     )
                 } else {
                     space
@@ -1440,12 +1442,30 @@ class Config(context: Context) : BaseConfig(context) {
 
             val currentSpace = spaces[index]
             val updatedFiles = ArrayList(currentSpace.files.orEmpty())
+            val updatedExcludedFiles = ArrayList(currentSpace.excludedFiles.orEmpty())
             val added = ArrayList<String>()
 
             normalizedTargets.forEach { normalized ->
-                val effectiveSpace = currentSpace.copy(files = updatedFiles.ifEmpty { null })
-                if (!normalized.isFileInSpace(effectiveSpace)) {
+                val distinct = normalized.getDistinctPath().normalizeSpacePath()
+                val beforeExcludedCount = updatedExcludedFiles.size
+                updatedExcludedFiles.removeAll { excluded ->
+                    val excludedNorm = excluded.normalizeSpacePath()
+                    excludedNorm.equals(normalized, ignoreCase = true) ||
+                        excluded.getDistinctPath().normalizeSpacePath().equals(distinct, ignoreCase = true)
+                }
+                val removedExclusion = updatedExcludedFiles.size != beforeExcludedCount
+
+                val effectiveSpace = currentSpace.copy(
+                    files = updatedFiles.ifEmpty { null },
+                    excludedFiles = updatedExcludedFiles.ifEmpty { null }
+                )
+                val coveredByFolder = removedExclusion && normalized.getParentPath().isPathInSpace(effectiveSpace)
+                var addedToFiles = false
+                if (!coveredByFolder && !normalized.isFileInSpace(effectiveSpace)) {
                     updatedFiles.add(normalized)
+                    addedToFiles = true
+                }
+                if (addedToFiles || removedExclusion) {
                     added.add(normalized)
                 }
             }
@@ -1454,28 +1474,34 @@ class Config(context: Context) : BaseConfig(context) {
                 return emptyList()
             }
 
-            spaces[index] = currentSpace.copy(files = updatedFiles.ifEmpty { null })
+            spaces[index] = currentSpace.copy(
+                files = updatedFiles.ifEmpty { null },
+                excludedFiles = updatedExcludedFiles.ifEmpty { null }
+            )
             saveSpaces(spaces)
             added
         }
     }
 
-    fun removeFilesFromSpace(spaceId: String, filePaths: Collection<String>) {
-        withSpacesLock {
+    fun removeFilesFromSpace(
+        spaceId: String,
+        filePaths: Collection<String>,
+        excludeIfInFolder: Boolean = false
+    ): Boolean {
+        return withSpacesLock {
             val targets = filePaths
                 .map { it.normalizeSpacePath() }
                 .filter { it.isNotEmpty() }
+                .distinctBy { it.getDistinctPath().normalizeSpacePath().lowercase() }
             val spaces = getSpaces()
             val index = spaces.indexOfFirst { it.id == spaceId }
             if (targets.isEmpty() || index == -1) {
-                return
+                return false
             }
 
             val currentSpace = spaces[index]
-            val currentFiles = currentSpace.files
-            if (currentFiles.isNullOrEmpty()) {
-                return
-            }
+            val currentFiles = currentSpace.files.orEmpty()
+            val currentExcludedFiles = currentSpace.excludedFiles.orEmpty()
 
             val targetSet = targets.flatMap {
                 listOf(it.lowercase(), it.getDistinctPath().normalizeSpacePath().lowercase())
@@ -1486,13 +1512,75 @@ class Config(context: Context) : BaseConfig(context) {
                 val dist = existing.getDistinctPath().normalizeSpacePath().lowercase()
                 norm in targetSet || dist in targetSet
             }.toCollection(ArrayList())
+            val removedFromFiles = updatedFiles.size != currentFiles.size
 
-            if (updatedFiles.size == currentFiles.size) {
-                return
+            val updatedExcludedFiles = ArrayList(currentExcludedFiles)
+            var addedExclusion = false
+            if (excludeIfInFolder && currentSpace.folders.isNotEmpty()) {
+                val matcher = SpacePathMatcher(
+                    currentSpace.copy(files = updatedFiles.ifEmpty { null })
+                )
+                targets.forEach { target ->
+                    val parentPath = target.getParentPath()
+                    if (matcher.containsFolder(parentPath) && !matcher.isFileExcluded(target)) {
+                        updatedExcludedFiles.add(target)
+                        addedExclusion = true
+                    }
+                }
             }
 
-            spaces[index] = currentSpace.copy(files = updatedFiles.ifEmpty { null })
+            if (!removedFromFiles && !addedExclusion) {
+                return false
+            }
+
+            spaces[index] = currentSpace.copy(
+                files = updatedFiles.ifEmpty { null },
+                excludedFiles = updatedExcludedFiles.ifEmpty { null }
+            )
             saveSpaces(spaces)
+            true
         }
     }
+}
+
+internal fun List<Space>.rewriteRenamedPath(oldPath: String, newPath: String): List<Space>? {
+    val oldNormalized = oldPath.normalizeSpacePath()
+    val newNormalized = newPath.normalizeSpacePath()
+    if (oldNormalized.isEmpty() || newNormalized.isEmpty() || oldNormalized == newNormalized) {
+        return null
+    }
+
+    val rewrite: (String) -> String = { path ->
+        val normalized = path.normalizeSpacePath()
+        when {
+            normalized.equals(oldNormalized, true) -> newNormalized
+            normalized.startsWith("$oldNormalized/", true) -> newNormalized + normalized.substring(oldNormalized.length)
+            else -> path
+        }
+    }
+
+    var changed = false
+    val updated = map { space ->
+        val folders = ArrayList(space.folders.map(rewrite))
+        val excludedFolders = space.excludedFolders?.let { ArrayList(it.map(rewrite)) }
+        val files = space.files?.let { ArrayList(it.map(rewrite)) }
+        val excludedFiles = space.excludedFiles?.let { ArrayList(it.map(rewrite)) }
+        if (folders != space.folders ||
+            excludedFolders != space.excludedFolders ||
+            files != space.files ||
+            excludedFiles != space.excludedFiles
+        ) {
+            changed = true
+            space.copy(
+                folders = folders,
+                excludedFolders = excludedFolders,
+                files = files,
+                excludedFiles = excludedFiles
+            )
+        } else {
+            space
+        }
+    }
+
+    return if (changed) updated else null
 }

@@ -254,6 +254,8 @@ class DirectoryAdapter(
             menu.findItem(R.id.cab_move_to_bottom)?.isVisible = hasDirs && !hasMedia && isDragAndDropping
             menu.findItem(R.id.cab_change_order)?.isVisible = hasDirs && !hasMedia && dirs.size > 1
             menu.findItem(R.id.cab_share)?.isVisible = !hasDirs && hasMedia
+            menu.findItem(R.id.cab_copy_to)?.isVisible = hasDirs || hasMedia
+            menu.findItem(R.id.cab_move_to)?.isVisible = hasDirs || hasMedia
             menu.findItem(R.id.cab_rename)?.isVisible = isOneMediaSelected || isOneDirSelected
             menu.findItem(R.id.cab_edit)?.isVisible = isOneMediaSelected && firstMedia != null && firstMedia.type != TYPE_SVGS && firstMedia.type != TYPE_VIDEOS
             menu.findItem(R.id.cab_open_with)?.isVisible = isOneMediaSelected
@@ -892,11 +894,14 @@ class DirectoryAdapter(
             .map { FileDirItem(it, it.getFilenameFromPath()) }
             .toMutableList() as ArrayList
 
-        if (!isCopyOperation && paths.any { it.startsWith(recycleBinPath) }) {
+        if (!isCopyOperation && (paths.any { it.startsWith(recycleBinPath) } || selectedFolders.contains(RECYCLE_BIN))) {
             activity.toast(org.fossify.commons.R.string.moving_recycle_bin_items_disabled, Toast.LENGTH_LONG)
         }
 
-        if (fileDirItems.isEmpty()) {
+        val transferableFolders = selectedFolders.filter {
+            it != RECYCLE_BIN && it != FAVORITES && (isCopyOperation || !it.startsWith(recycleBinPath))
+        }
+        if (fileDirItems.isEmpty() && transferableFolders.isEmpty()) {
             return
         }
 
@@ -906,7 +911,12 @@ class DirectoryAdapter(
             isCopyOperation,
             originatingSpaceId = activeSpaceId,
             originatingSpaceMediaPaths = selectedMedia.map { it.path },
-            includesAlbums = selectedFolders.isNotEmpty()
+            originatingSpaceFolders = transferableFolders,
+            includesAlbums = transferableFolders.isNotEmpty(),
+            onSpaceDestination = {
+                listener?.refreshItems()
+                finishActMode()
+            }
         ) { destinationPath, movedPaths ->
             config.tempFolderPath = ""
             activity.applicationContext.rescanFolderMedia(destinationPath)

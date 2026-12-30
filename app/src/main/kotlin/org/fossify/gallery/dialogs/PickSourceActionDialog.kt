@@ -4,6 +4,7 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.view.WindowManager
 import androidx.core.graphics.ColorUtils
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
@@ -21,6 +22,7 @@ import org.fossify.gallery.databinding.DialogPickSourceActionBinding
 class PickSourceActionDialog(
     val activity: SimpleActivity,
     private val itemCount: Int,
+    private val secure: Boolean = false,
     private val onAction: (isCopyOperation: Boolean) -> Unit,
     private val onCancel: () -> Unit
 ) {
@@ -68,6 +70,9 @@ class PickSourceActionDialog(
         }
 
         val dialog = BottomSheetDialog(activity, R.style.CustomBottomSheetDialogTheme)
+        if (secure) {
+            dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
         dialog.setContentView(binding.root)
         dialog.behavior.apply {
             state = BottomSheetBehavior.STATE_EXPANDED

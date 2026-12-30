@@ -19,9 +19,11 @@ class SpacePathMatcher(private val space: Space) {
     private val includedFolders by lazy { space.folders.map { SpacePath(it) } }
     private val excludedFolders by lazy { space.excludedFolders.orEmpty().map { SpacePath(it) } }
     private val files by lazy { space.files.orEmpty().map { SpacePath(it) } }
+    private val excludedFiles by lazy { space.excludedFiles.orEmpty().map { SpacePath(it) } }
     private val folderResults = ConcurrentHashMap<String, Boolean>()
 
-    fun containsMedium(path: String, parentPath: String) = containsFolder(parentPath) || containsFile(path)
+    fun containsMedium(path: String, parentPath: String) =
+        !isFileExcluded(path) && (containsFolder(parentPath) || containsFile(path))
 
     fun containsFolder(path: String): Boolean {
         if (path.isEmpty() || space.folders.isEmpty()) {
@@ -39,8 +41,19 @@ class SpacePathMatcher(private val space: Space) {
             return false
         }
 
-        val candidate = SpacePath(path)
-        return files.any {
+        return matchesAnyFile(SpacePath(path), files)
+    }
+
+    fun isFileExcluded(path: String): Boolean {
+        if (path.isEmpty() || excludedFiles.isEmpty()) {
+            return false
+        }
+
+        return matchesAnyFile(SpacePath(path), excludedFiles)
+    }
+
+    private fun matchesAnyFile(candidate: SpacePath, list: List<SpacePath>): Boolean {
+        return list.any {
             candidate.normalized.equals(it.normalized, ignoreCase = true) ||
                 candidate.distinct.equals(it.distinct, ignoreCase = true)
         }

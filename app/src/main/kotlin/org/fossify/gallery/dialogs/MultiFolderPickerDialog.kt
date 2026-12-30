@@ -43,9 +43,9 @@ import org.fossify.commons.views.Breadcrumbs
 import org.fossify.gallery.R
 import org.fossify.gallery.databinding.DialogMultiFolderPickerBinding
 import org.fossify.gallery.databinding.ItemMultiFolderPickerBinding
-import org.fossify.gallery.extensions.isFileInSpace
 import org.fossify.gallery.extensions.isPathInSpace
 import org.fossify.gallery.extensions.normalizeSpacePath
+import org.fossify.gallery.helpers.SpacePathMatcher
 import org.fossify.gallery.models.Space
 import java.io.File
 
@@ -56,6 +56,7 @@ class MultiFolderPickerDialog(
     existingFolders: Collection<String> = emptyList(),
     existingExcludedFolders: Collection<String> = emptyList(),
     existingFiles: Collection<String> = emptyList(),
+    existingExcludedFiles: Collection<String> = emptyList(),
     private var showHidden: Boolean = false,
     private val canAddShowHiddenButton: Boolean = true,
     private val allowFolderSelection: Boolean = true,
@@ -82,8 +83,15 @@ class MultiFolderPickerDialog(
             .map { it.normalizeSpacePath() }
             .filter { it.isNotEmpty() }
             .ifEmpty { null }
+            ?.let { ArrayList(it) },
+        excludedFiles = existingExcludedFiles
+            .map { it.normalizeSpacePath() }
+            .filter { it.isNotEmpty() }
+            .ifEmpty { null }
             ?.let { ArrayList(it) }
     )
+    // existingSpace is an immutable snapshot, so reusing one matcher across binds avoids re-resolving paths.
+    private val existingSpaceMatcher = SpacePathMatcher(existingSpace)
     private val selectedFolderPaths = LinkedHashMap<String, String>()
     private val selectedFilePaths = LinkedHashMap<String, String>()
     private val scrollStates = HashMap<String, Parcelable>()
@@ -275,20 +283,21 @@ class MultiFolderPickerDialog(
     }
 
     private fun hasExcludedDescendants(path: String): Boolean {
-        val excluded = existingSpace.excludedFolders ?: return false
-        return excluded.any { it.isPathInSpace(listOf(path)) }
+        val hasExcludedFolder = existingSpace.excludedFolders.orEmpty().any { it.isPathInSpace(listOf(path)) }
+        val hasExcludedFile = existingSpace.excludedFiles.orEmpty().any { it.isPathInSpace(listOf(path)) }
+        return hasExcludedFolder || hasExcludedFile
     }
 
     private fun isAlreadyInSpace(item: FileDirItem, normalizedPath: String): Boolean {
         return if (item.isDirectory) {
-            normalizedPath.isPathInSpace(existingSpace) && !hasExcludedDescendants(normalizedPath)
+            existingSpaceMatcher.containsFolder(normalizedPath) && !hasExcludedDescendants(normalizedPath)
         } else {
-            normalizedPath.isFileInSpace(existingSpace) || normalizedPath.getParentPath().isPathInSpace(existingSpace)
+            existingSpaceMatcher.containsMedium(normalizedPath, normalizedPath.getParentPath())
         }
     }
 
     private fun isPartiallyInSpace(item: FileDirItem, normalizedPath: String): Boolean {
-        return item.isDirectory && normalizedPath.isPathInSpace(existingSpace) && hasExcludedDescendants(normalizedPath)
+        return item.isDirectory && existingSpaceMatcher.containsFolder(normalizedPath) && hasExcludedDescendants(normalizedPath)
     }
 
     private fun isCoveredBySelectedParent(item: FileDirItem, normalizedPath: String, key: String): Boolean {
