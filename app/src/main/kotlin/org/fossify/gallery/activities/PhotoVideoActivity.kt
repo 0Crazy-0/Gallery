@@ -142,6 +142,9 @@ open class PhotoVideoActivity : BaseViewerActivity(), ViewPagerFragment.Fragment
             navigationIcon = resources.getColoredDrawableWithColor(org.fossify.commons.R.drawable.ic_arrow_left_vector, Color.WHITE)
         }
 
+        org.fossify.gallery.helpers.OverflowPopupHelper(this)
+            .attachToToolbar(binding.fragmentViewerToolbar, forceDarkSurface = true)
+
         updateMenuItemColors(binding.fragmentViewerToolbar.menu, forceWhiteIcons = true)
         binding.fragmentViewerToolbar.setOnMenuItemClickListener { menuItem ->
             if (mMedium == null || mUri == null) {

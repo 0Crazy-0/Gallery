@@ -2,10 +2,7 @@ package org.fossify.gallery.helpers
 
 import android.animation.ValueAnimator
 import android.content.res.ColorStateList
-import android.graphics.Color
-import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
-import androidx.core.graphics.drawable.toDrawable
 import android.graphics.drawable.RippleDrawable
 import android.view.ActionMode
 import android.view.Gravity
@@ -17,13 +14,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
-import android.widget.LinearLayout
 import android.widget.PopupMenu
-import android.widget.PopupWindow
 import android.widget.TextView
-import androidx.appcompat.widget.ActionMenuView
-import androidx.core.graphics.ColorUtils
-import kotlin.math.min
 import kotlin.math.roundToInt
 import androidx.activity.OnBackPressedCallback
 import androidx.core.view.get
@@ -34,13 +26,10 @@ import org.fossify.commons.extensions.adjustAlpha
 import org.fossify.commons.extensions.getContrastColor
 import org.fossify.commons.extensions.getProperBackgroundColor
 import org.fossify.commons.extensions.getProperPrimaryColor
-import org.fossify.commons.extensions.getProperTextColor
 import org.fossify.commons.extensions.hideKeyboard
 import org.fossify.commons.views.MySearchMenu
 import org.fossify.gallery.R
-import org.fossify.gallery.databinding.ItemSelectionOverflowPopupBinding
 import org.fossify.gallery.databinding.LayoutSelectionHeaderPillsBinding
-import org.fossify.gallery.databinding.LayoutSelectionOverflowPopupBinding
 
 /**
  * Replaces the default AppCompat contextual ActionMode bar with a fluid morph of [MySearchMenu]'s
@@ -86,8 +75,7 @@ class SelectionHeaderMorphHelper(
     private var morphProgress = 0f
     private var isSelectionActive = false
     private var activeMode: FloatingActionMode? = null
-    private var activePopup: PopupWindow? = null
-    private var dimScrimView: View? = null
+    private val overflowPopupHelper = OverflowPopupHelper(activity)
 
     private var primaryActionId: Int? = null
     private var secondaryActionId: Int? = null
@@ -155,7 +143,11 @@ class SelectionHeaderMorphHelper(
         updateColors()
         syncPillHeights()
         syncCloseTabAndCounterLayout()
-        installToolbarOverflowInterceptor()
+        overflowPopupHelper.attachToToolbar(
+            toolbar = toolbar,
+            anchor = toolbarContainer,
+            shouldIntercept = { !isSelectionActive },
+        )
     }
 
     fun startActionMode(callback: ActionMode.Callback): ActionMode? {
@@ -175,9 +167,7 @@ class SelectionHeaderMorphHelper(
     }
 
     fun hideImmediately() {
-        activePopup?.dismiss()
-        activePopup = null
-        removeDimScrim(animate = false)
+        overflowPopupHelper.hideImmediately()
         activeMode?.let { mode ->
             activeMode = null
             mode.destroySilently()
@@ -450,8 +440,7 @@ class SelectionHeaderMorphHelper(
     }
 
     private fun animateToSearch() {
-        activePopup?.dismiss()
-        activePopup = null
+        overflowPopupHelper.dismiss()
         if (!isSelectionActive && morphProgress == 0f) {
             return
         }
@@ -660,428 +649,15 @@ class SelectionHeaderMorphHelper(
         return result
     }
 
-    private fun installToolbarOverflowInterceptor() {
-        toolbar.setOnHierarchyChangeListener(object : ViewGroup.OnHierarchyChangeListener {
-            override fun onChildViewAdded(parent: View?, child: View?) {
-                if (child is ActionMenuView) {
-                    hookActionMenuView(child)
-                }
-            }
-
-            override fun onChildViewRemoved(parent: View?, child: View?) = Unit
-        })
-
-        findActionMenuView()?.let(::hookActionMenuView)
-    }
-
-    private fun findActionMenuView(): ActionMenuView? {
-        for (i in 0 until toolbar.childCount) {
-            val child = toolbar.getChildAt(i)
-            if (child is ActionMenuView) {
-                return child
-            }
-        }
-        return null
-    }
-
-    private fun hookActionMenuView(menuView: ActionMenuView) {
-        menuView.setOnHierarchyChangeListener(object : ViewGroup.OnHierarchyChangeListener {
-            override fun onChildViewAdded(parent: View?, child: View?) {
-                if (child != null && isOverflowButton(child)) {
-                    overrideOverflowButton(child, menuView)
-                }
-            }
-
-            override fun onChildViewRemoved(parent: View?, child: View?) = Unit
-        })
-
-        for (i in 0 until menuView.childCount) {
-            val child = menuView.getChildAt(i)
-            if (isOverflowButton(child)) {
-                overrideOverflowButton(child, menuView)
-            }
-        }
-    }
-
-    private fun isOverflowButton(view: View): Boolean {
-        val overflowDesc = activity.getString(androidx.appcompat.R.string.abc_action_menu_overflow_description)
-        return view.contentDescription?.toString() == overflowDesc ||
-            view.javaClass.simpleName == "OverflowMenuButton"
-    }
-
-    private fun overrideOverflowButton(button: View, menuView: ActionMenuView) {
-        // Clear AppCompat's ForwardingListener so drag/tap never opens the stock PopupMenu.
-        button.setOnTouchListener(null)
-        button.setOnClickListener {
-            if (!isSelectionActive) {
-                showToolbarOverflowPopup(menuView)
-            }
-        }
-    }
-
-    private fun collectToolbarOverflowItems(menuView: ActionMenuView): List<MenuItem> {
-        val shownIds = HashSet<Int>()
-        val shownTitles = HashSet<String>()
-        for (i in 0 until menuView.childCount) {
-            val child = menuView.getChildAt(i)
-            if (child.isVisible && !isOverflowButton(child)) {
-                if (child.id != View.NO_ID) {
-                    shownIds.add(child.id)
-                }
-                child.contentDescription?.toString()?.takeIf { it.isNotEmpty() }?.let(shownTitles::add)
-            }
-        }
-
-        val menu = toolbar.menu
-        val result = ArrayList<MenuItem>(menu.size)
-        for (i in 0 until menu.size) {
-            val item = menu[i]
-            if (!item.isVisible) continue
-            val isShownById = item.itemId != View.NO_ID && item.itemId in shownIds
-            val title = item.title?.toString()
-            val isShownByTitle = !title.isNullOrEmpty() && title in shownTitles
-            if (!isShownById && !isShownByTitle) {
-                result.add(item)
-            }
-        }
-        return result
-    }
-
-    private fun showToolbarOverflowPopup(menuView: ActionMenuView) {
-        val visibleItems = collectToolbarOverflowItems(menuView)
-        if (visibleItems.isEmpty()) {
-            return
-        }
-        showCustomOverflowPopup(toolbarContainer, visibleItems) { clicked ->
-            toolbar.menu.performIdentifierAction(clicked.itemId, 0)
-        }
-    }
-
     private fun showOverflowPopup() {
         val mode = activeMode ?: return
         val visibleItems = collectVisibleOverflowItems(mode.menu)
         if (visibleItems.isEmpty()) {
             return
         }
-        showCustomOverflowPopup(actionsPill, visibleItems) { clicked ->
+        overflowPopupHelper.showPopup(actionsPill, visibleItems) { clicked ->
             mode.dispatchItemClick(clicked)
         }
-    }
-
-    private fun showCustomOverflowPopup(
-        anchor: View,
-        visibleItems: List<MenuItem>,
-        onItemClick: (MenuItem) -> Unit,
-    ) {
-        activePopup?.dismiss()
-        removeDimScrim(animate = false)
-
-        val inflater = LayoutInflater.from(activity)
-        val popupBinding = LayoutSelectionOverflowPopupBinding.inflate(inflater, null, false)
-        val card = popupBinding.overflowPopupCard
-        val scroll = popupBinding.overflowPopupScroll
-        val itemsContainer = popupBinding.overflowItemsContainer
-
-        val backgroundColor = activity.getProperBackgroundColor()
-        val textColor = activity.getProperTextColor()
-        val isDarkSurface = ColorUtils.calculateLuminance(backgroundColor) < 0.5
-        val surfaceColor = if (isDarkSurface) {
-            ColorUtils.blendARGB(backgroundColor, textColor, 0.085f)
-        } else {
-            ColorUtils.blendARGB(backgroundColor, Color.WHITE, 0.7f)
-        }
-        val strokeColor = textColor.adjustAlpha(if (isDarkSurface) 0.14f else 0.10f)
-        val iconColor = textColor.adjustAlpha(0.92f)
-        val labelColor = textColor.adjustAlpha(0.92f)
-        val rippleColor = ColorStateList.valueOf(textColor.adjustAlpha(0.14f))
-
-        card.setCardBackgroundColor(surfaceColor)
-        card.strokeColor = strokeColor
-
-        val popupShadowPad = (12f * density).roundToInt()
-        val verticalGap = (8f * density).roundToInt()
-        val screenMargin = (16f * density).roundToInt()
-        val displayMetrics = activity.resources.displayMetrics
-        val decorView = activity.window.decorView
-        val windowWidth = decorView.width.takeIf { it > 0 } ?: displayMetrics.widthPixels
-        val maxCardWidth = min((280f * density).roundToInt(), (windowWidth - screenMargin * 2).coerceAtLeast(0))
-        val minCardWidth = min((216f * density).roundToInt(), maxCardWidth)
-
-        val visibleFrame = Rect()
-        decorView.getWindowVisibleDisplayFrame(visibleFrame)
-        val decorLocation = IntArray(2)
-        decorView.getLocationOnScreen(decorLocation)
-        val visibleBottomInWindow = visibleFrame.bottom - decorLocation[1]
-
-        val anchorLocation = IntArray(2)
-        anchor.getLocationInWindow(anchorLocation)
-        val anchorBottom = anchorLocation[1] + anchor.height
-        val availableHeight = (visibleBottomInWindow - anchorBottom - verticalGap - screenMargin)
-            .coerceAtLeast((160f * density).roundToInt())
-
-        val popup = PopupWindow(
-            popupBinding.root,
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-            true
-        ).apply {
-            isOutsideTouchable = true
-            isFocusable = true
-            elevation = 0f
-            animationStyle = 0
-            setBackgroundDrawable(Color.TRANSPARENT.toDrawable())
-        }
-
-        popupBinding.root.setOnClickListener { popup.dismiss() }
-
-        var heightAnimator: ValueAnimator? = null
-        var cardWidth = minCardWidth
-
-        fun measureCardHeight(): Int {
-            val wSpec = View.MeasureSpec.makeMeasureSpec(cardWidth, View.MeasureSpec.EXACTLY)
-            val hSpec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-            itemsContainer.measure(wSpec, hSpec)
-            return itemsContainer.measuredHeight.coerceAtMost(availableHeight)
-        }
-
-        fun animateCardToCurrentContent(slideFromRight: Boolean) {
-            heightAnimator?.cancel()
-            val startHeight = card.height.takeIf { it > 0 } ?: card.layoutParams.height
-            val targetHeight = measureCardHeight()
-            val maxPopupHeight = maxOf(startHeight, targetHeight) + popupShadowPad * 2
-
-            if (popup.isShowing && popup.height < maxPopupHeight) {
-                popup.update(cardWidth + popupShadowPad * 2, maxPopupHeight)
-            }
-
-            val slidePx = (18f * density) * if (slideFromRight) 1f else -1f
-            val directionalSlide = if (isRtlLayout()) -slidePx else slidePx
-            itemsContainer.animate().cancel()
-            itemsContainer.alpha = 0f
-            itemsContainer.translationX = directionalSlide
-            itemsContainer.animate()
-                .alpha(1f)
-                .translationX(0f)
-                .setDuration(190L)
-                .setInterpolator(showInterpolator)
-                .start()
-
-            if (startHeight == targetHeight) {
-                return
-            }
-
-            heightAnimator = ValueAnimator.ofInt(startHeight, targetHeight).apply {
-                duration = 210L
-                interpolator = showInterpolator
-                addUpdateListener { animator ->
-                    val lp = card.layoutParams
-                    lp.height = animator.animatedValue as Int
-                    card.layoutParams = lp
-                }
-                addListener(object : android.animation.AnimatorListenerAdapter() {
-                    private var cancelled = false
-
-                    override fun onAnimationCancel(animation: android.animation.Animator) {
-                        cancelled = true
-                    }
-
-                    override fun onAnimationEnd(animation: android.animation.Animator) {
-                        if (!cancelled && popup.isShowing) {
-                            popup.update(cardWidth + popupShadowPad * 2, targetHeight + popupShadowPad * 2)
-                        }
-                    }
-                })
-                start()
-            }
-        }
-
-        fun addMenuRow(
-            container: LinearLayout,
-            item: MenuItem,
-            onClick: () -> Unit,
-        ) {
-            val rowBinding = ItemSelectionOverflowPopupBinding.inflate(inflater, container, false)
-            val rowRoot = rowBinding.overflowRowRoot
-            val rowIcon = rowBinding.overflowRowIcon
-            val rowTitle = rowBinding.overflowRowTitle
-            val rowChevron = rowBinding.overflowRowChevron
-
-            val enabled = item.isEnabled
-            val rowAlpha = if (enabled) 1f else 0.42f
-            rowRoot.isEnabled = enabled
-            rowRoot.isClickable = enabled
-            rowRoot.alpha = rowAlpha
-            rowRoot.background = createRowRipple(rippleColor)
-
-            rowTitle.text = item.title
-            rowTitle.setTextColor(labelColor)
-            rowIcon.visibility = View.GONE
-            rowIcon.setImageDrawable(null)
-
-            if (item.hasSubMenu()) {
-                rowChevron.visibility = View.VISIBLE
-                rowChevron.imageTintList = ColorStateList.valueOf(textColor.adjustAlpha(0.56f))
-            } else {
-                rowChevron.visibility = View.GONE
-            }
-
-            rowRoot.setOnClickListener {
-                if (enabled) {
-                    onClick()
-                }
-            }
-            container.addView(rowRoot)
-        }
-
-        fun populateItems(items: List<MenuItem>, parentTitle: CharSequence?, onBack: (() -> Unit)?) {
-            itemsContainer.removeAllViews()
-            scroll.scrollTo(0, 0)
-
-            if (onBack != null) {
-                val backBinding = ItemSelectionOverflowPopupBinding.inflate(inflater, itemsContainer, false)
-                backBinding.overflowRowRoot.background = createRowRipple(rippleColor)
-                backBinding.overflowRowIcon.visibility = View.VISIBLE
-                backBinding.overflowRowIcon.setImageResource(R.drawable.ic_arrow_left_vector)
-                backBinding.overflowRowIcon.imageTintList = ColorStateList.valueOf(iconColor)
-                backBinding.overflowRowTitle.text = parentTitle
-                backBinding.overflowRowTitle.setTextColor(labelColor)
-                backBinding.overflowRowChevron.visibility = View.GONE
-                backBinding.overflowRowRoot.setOnClickListener { onBack() }
-                itemsContainer.addView(backBinding.overflowRowRoot)
-            }
-
-            items.forEach { item ->
-                addMenuRow(itemsContainer, item) {
-                    if (item.hasSubMenu()) {
-                        val subMenu = item.subMenu ?: return@addMenuRow
-                        val subItems = ArrayList<MenuItem>(subMenu.size)
-                        for (j in 0 until subMenu.size) {
-                            val subItem = subMenu[j]
-                            if (subItem.isVisible) {
-                                subItems.add(subItem)
-                            }
-                        }
-                        if (subItems.isNotEmpty()) {
-                            populateItems(subItems, item.title) {
-                                populateItems(visibleItems, null, null)
-                                animateCardToCurrentContent(slideFromRight = false)
-                            }
-                            animateCardToCurrentContent(slideFromRight = true)
-                        }
-                    } else {
-                        popup.dismiss()
-                        onItemClick(item)
-                    }
-                }
-            }
-        }
-
-        populateItems(visibleItems, null, null)
-
-        // Measure desired card width within bounds and clamp ScrollView height.
-        val widthSpec = View.MeasureSpec.makeMeasureSpec(maxCardWidth, View.MeasureSpec.AT_MOST)
-        val heightSpec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-        card.measure(widthSpec, heightSpec)
-        cardWidth = card.measuredWidth.coerceIn(minCardWidth, maxCardWidth)
-        val cardHeight = measureCardHeight()
-        card.layoutParams = card.layoutParams.apply {
-            width = cardWidth
-            height = cardHeight
-        }
-
-        val popupWidth = cardWidth + popupShadowPad * 2
-        val popupHeight = cardHeight + popupShadowPad * 2
-        popup.width = popupWidth
-        popup.height = popupHeight
-
-        val desiredCardLeft = if (isRtlLayout()) {
-            anchorLocation[0]
-        } else {
-            anchorLocation[0] + anchor.width - cardWidth
-        }
-        val clampedCardLeft = desiredCardLeft.coerceIn(
-            screenMargin,
-            (windowWidth - cardWidth - screenMargin).coerceAtLeast(screenMargin)
-        )
-        val popupX = clampedCardLeft - popupShadowPad
-        val popupY = anchorBottom + verticalGap - popupShadowPad
-
-        popup.setOnDismissListener {
-            heightAnimator?.cancel()
-            itemsContainer.animate().cancel()
-            if (activePopup === popup) {
-                activePopup = null
-            }
-            removeDimScrim(animate = true)
-        }
-
-        card.alpha = 0f
-        card.scaleX = 0.92f
-        card.scaleY = 0.92f
-        card.pivotX = if (isRtlLayout()) 0f else cardWidth.toFloat()
-        card.pivotY = 0f
-
-        showDimScrim(isDarkSurface)
-        activePopup = popup
-        popup.showAtLocation(anchor, Gravity.TOP or Gravity.START, popupX, popupY)
-        card.animate()
-            .alpha(1f)
-            .scaleX(1f)
-            .scaleY(1f)
-            .setDuration(180L)
-            .setInterpolator(showInterpolator)
-            .start()
-    }
-
-    private fun createRowRipple(color: ColorStateList): RippleDrawable {
-        val mask = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = 12f * density
-            setColor(Color.WHITE)
-        }
-        return RippleDrawable(color, null, mask)
-    }
-
-    private fun showDimScrim(isDarkSurface: Boolean) {
-        val decorView = activity.window?.decorView as? ViewGroup ?: return
-        removeDimScrim(animate = false)
-        val targetAlpha = if (isDarkSurface) 0.42f else 0.28f
-        val scrim = View(activity).apply {
-            setBackgroundColor(Color.BLACK)
-            alpha = 0f
-            isClickable = false
-            isFocusable = false
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            layoutParams = ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-        }
-        decorView.addView(scrim)
-        dimScrimView = scrim
-        scrim.animate()
-            .alpha(targetAlpha)
-            .setDuration(180L)
-            .setInterpolator(showInterpolator)
-            .start()
-    }
-
-    private fun removeDimScrim(animate: Boolean) {
-        val scrim = dimScrimView ?: return
-        dimScrimView = null
-        scrim.animate().cancel()
-        if (!animate) {
-            (scrim.parent as? ViewGroup)?.removeView(scrim)
-            return
-        }
-        scrim.animate()
-            .alpha(0f)
-            .setDuration(150L)
-            .setInterpolator(hideInterpolator)
-            .withEndAction {
-                (scrim.parent as? ViewGroup)?.removeView(scrim)
-            }
-            .start()
     }
 
     private inner class FloatingActionMode(

@@ -259,6 +259,8 @@ class VaultViewerActivity : BaseViewerActivity() {
                 true
             }
         }
+        org.fossify.gallery.helpers.OverflowPopupHelper(this)
+            .attachToToolbar(binding.mediumViewerToolbar, forceDarkSurface = true)
         updateMenuItemColors(binding.mediumViewerToolbar.menu, forceWhiteIcons = true)
     }
 

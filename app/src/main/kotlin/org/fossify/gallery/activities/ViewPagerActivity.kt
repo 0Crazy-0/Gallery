@@ -359,6 +359,9 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
             navigationIcon = resources.getColoredDrawableWithColor(org.fossify.commons.R.drawable.ic_arrow_left_vector, Color.WHITE)
         }
 
+        org.fossify.gallery.helpers.OverflowPopupHelper(this)
+            .attachToToolbar(binding.mediumViewerToolbar, forceDarkSurface = true)
+
         updateMenuItemColors(binding.mediumViewerToolbar.menu, forceWhiteIcons = true)
         binding.mediumViewerToolbar.setOnMenuItemClickListener { menuItem ->
             if (getCurrentMedium() == null) {

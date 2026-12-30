@@ -73,6 +73,8 @@ class SetWallpaperActivity : BaseCropActivity() {
     }
 
     private fun setupOptionsMenu() {
+        org.fossify.gallery.helpers.OverflowPopupHelper(this)
+            .attachToToolbar(binding.setWallpaperToolbar)
         binding.setWallpaperToolbar.setOnMenuItemClickListener { menuItem ->
             when (menuItem.itemId) {
                 R.id.save -> confirmWallpaper()

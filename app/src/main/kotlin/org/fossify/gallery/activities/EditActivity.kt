@@ -181,6 +181,8 @@ open class EditActivity : BaseCropActivity() {
     }
 
     private fun setupOptionsMenu() {
+        org.fossify.gallery.helpers.OverflowPopupHelper(this)
+            .attachToToolbar(binding.editorToolbar)
         binding.editorToolbar.setOnMenuItemClickListener { menuItem ->
             when (menuItem.itemId) {
                 R.id.save_as -> startSaveFlow(overwrite = false)
