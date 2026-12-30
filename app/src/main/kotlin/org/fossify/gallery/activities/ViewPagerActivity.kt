@@ -1434,7 +1434,7 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
         }
 
         val isRandomSorting = config.getFolderSorting(mDirectory) and SORT_BY_RANDOM != 0
-        if (!isRandomSorting || isExternalIntent()) {
+        if ((!isRandomSorting || isExternalIntent()) && !mRandomSlideshowStopped) {
             refreshViewPager()
             return
         }
