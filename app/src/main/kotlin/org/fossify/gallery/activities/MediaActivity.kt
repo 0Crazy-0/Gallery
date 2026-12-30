@@ -1076,6 +1076,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         mLoadedInitialPhotos = false
         mShowLoadingIndicator = false
         binding.mediaRefreshLayout.isRefreshing = false
+        getMediaAdapter()?.finishActMode()
         binding.mediaGrid.adapter = null
         binding.mediaEmptyTextPlaceholder.beGone()
         binding.mediaEmptyTextPlaceholder2.beGone()
