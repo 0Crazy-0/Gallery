@@ -1312,50 +1312,11 @@ class Config(context: Context) : BaseConfig(context) {
         }
     }
 
-    // keep the folders, excluded folders and files of every space pointing to the right place after renaming a folder
+    // keep the folders, excluded folders, files and excluded files of every space pointing to the right place after renaming a folder or file
     fun renamePathInSpaces(oldPath: String, newPath: String) {
         withSpacesLock {
-            val oldNormalized = oldPath.normalizeSpacePath()
-            val newNormalized = newPath.normalizeSpacePath()
-            if (oldNormalized.isEmpty() || newNormalized.isEmpty() || oldNormalized == newNormalized) {
-                return
-            }
-
-            val rewrite: (String) -> String = { path ->
-                val normalized = path.normalizeSpacePath()
-                when {
-                    normalized.equals(oldNormalized, true) -> newNormalized
-                    normalized.startsWith("$oldNormalized/", true) -> newNormalized + normalized.substring(oldNormalized.length)
-                    else -> path
-                }
-            }
-
-            var changed = false
-            val spaces = getSpaces().map { space ->
-                val folders = ArrayList(space.folders.map(rewrite))
-                val excludedFolders = space.excludedFolders?.let { ArrayList(it.map(rewrite)) }
-                val files = space.files?.let { ArrayList(it.map(rewrite)) }
-                val excludedFiles = space.excludedFiles?.let { ArrayList(it.map(rewrite)) }
-                if (folders != space.folders ||
-                    excludedFolders != space.excludedFolders ||
-                    files != space.files ||
-                    excludedFiles != space.excludedFiles
-                ) {
-                    changed = true
-                    space.copy(
-                        folders = folders,
-                        excludedFolders = excludedFolders,
-                        files = files,
-                        excludedFiles = excludedFiles
-                    )
-                } else {
-                    space
-                }
-            }
-
-            if (changed) {
-                saveSpaces(spaces)
-            }
+            val updatedSpaces = getSpaces().rewriteRenamedPath(oldPath, newPath) ?: return
+            saveSpaces(updatedSpaces)
         }
     }
 
@@ -1580,4 +1541,46 @@ class Config(context: Context) : BaseConfig(context) {
             true
         }
     }
+}
+
+internal fun List<Space>.rewriteRenamedPath(oldPath: String, newPath: String): List<Space>? {
+    val oldNormalized = oldPath.normalizeSpacePath()
+    val newNormalized = newPath.normalizeSpacePath()
+    if (oldNormalized.isEmpty() || newNormalized.isEmpty() || oldNormalized == newNormalized) {
+        return null
+    }
+
+    val rewrite: (String) -> String = { path ->
+        val normalized = path.normalizeSpacePath()
+        when {
+            normalized.equals(oldNormalized, true) -> newNormalized
+            normalized.startsWith("$oldNormalized/", true) -> newNormalized + normalized.substring(oldNormalized.length)
+            else -> path
+        }
+    }
+
+    var changed = false
+    val updated = map { space ->
+        val folders = ArrayList(space.folders.map(rewrite))
+        val excludedFolders = space.excludedFolders?.let { ArrayList(it.map(rewrite)) }
+        val files = space.files?.let { ArrayList(it.map(rewrite)) }
+        val excludedFiles = space.excludedFiles?.let { ArrayList(it.map(rewrite)) }
+        if (folders != space.folders ||
+            excludedFolders != space.excludedFolders ||
+            files != space.files ||
+            excludedFiles != space.excludedFiles
+        ) {
+            changed = true
+            space.copy(
+                folders = folders,
+                excludedFolders = excludedFolders,
+                files = files,
+                excludedFiles = excludedFiles
+            )
+        } else {
+            space
+        }
+    }
+
+    return if (changed) updated else null
 }

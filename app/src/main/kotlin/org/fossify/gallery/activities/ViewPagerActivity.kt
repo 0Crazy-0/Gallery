@@ -1382,6 +1382,7 @@ class ViewPagerActivity : BaseViewerActivity(), ViewPager.OnPageChangeListener, 
 
             ensureBackgroundThread {
                 updateDBMediaPath(oldPath, it)
+                config.renamePathInSpaces(oldPath, it)
             }
             updateActionbarTitle()
         }

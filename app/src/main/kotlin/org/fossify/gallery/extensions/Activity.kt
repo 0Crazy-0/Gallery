@@ -310,6 +310,9 @@ fun BaseSimpleActivity.toggleFileVisibility(oldPath: String, hide: Boolean, call
 
         ensureBackgroundThread {
             updateDBMediaPath(oldPath, newPath)
+            if (success) {
+                config.renamePathInSpaces(oldPath, newPath)
+            }
         }
     }
 }

@@ -414,6 +414,7 @@ class MediaAdapter(
         RenameItemDialog(activity, firstPath) {
             ensureBackgroundThread {
                 activity.updateDBMediaPath(firstPath, it)
+                config.renamePathInSpaces(firstPath, it)
 
                 activity.runOnUiThread {
                     listener?.refreshItems()
