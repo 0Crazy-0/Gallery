@@ -341,10 +341,26 @@ open class SimpleActivity : BaseSimpleActivity() {
         if (originatingSpaceFolders.isNotEmpty()) {
             addedFolders = config.addFoldersToSpace(targetSpace.id, originatingSpaceFolders)
             if (originSpace != null) {
-                val hadFoldersInOrigin = originatingSpaceFolders.any { it.isPathInSpace(originSpace) }
-                config.removeFoldersFromSpace(originSpace.id, originatingSpaceFolders)
-                if (hadFoldersInOrigin) {
-                    removedAny = true
+                val updatedSpaces = config.getSpaces()
+                val updatedTargetSpace = updatedSpaces.firstOrNull { it.id == targetSpace.id }
+                val confirmedFolders = if (updatedTargetSpace != null) {
+                    originatingSpaceFolders.filter { it.isPathInSpace(updatedTargetSpace) }
+                } else {
+                    emptyList()
+                }
+                if (confirmedFolders.isNotEmpty()) {
+                    val hadFoldersInOrigin = confirmedFolders.any { it.isPathInSpace(originSpace) }
+                    config.removeFoldersFromSpace(originSpace.id, confirmedFolders)
+                    val explicitFilesInMovedFolders = updatedSpaces
+                        .firstOrNull { it.id == originSpace.id }
+                        ?.files
+                        .orEmpty()
+                        .filter { it.isPathInSpace(confirmedFolders) }
+                    val removedExplicitFiles = explicitFilesInMovedFolders.isNotEmpty() &&
+                        config.removeFilesFromSpace(originSpace.id, explicitFilesInMovedFolders, excludeIfInFolder = false)
+                    if (hadFoldersInOrigin || removedExplicitFiles) {
+                        removedAny = true
+                    }
                 }
             }
         }
