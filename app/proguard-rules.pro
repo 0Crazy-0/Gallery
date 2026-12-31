@@ -24,3 +24,15 @@ native <methods>;
 
 # Reprint
 -keep class com.github.ajalt.reprint.module.** { *; }
+
+# FingerprintManager is no longer part of the SDK 37 android.jar
+-dontwarn android.hardware.fingerprint.FingerprintManager
+-dontwarn android.hardware.fingerprint.FingerprintManager$*
+
+# Keep the fingerprint callbacks used on older Android versions
+-keepclassmembers class androidx.biometric.**, androidx.core.hardware.fingerprint.** {
+    public void onAuthenticationError(int, java.lang.CharSequence);
+    public void onAuthenticationHelp(int, java.lang.CharSequence);
+    public void onAuthenticationSucceeded(android.hardware.fingerprint.FingerprintManager$AuthenticationResult);
+    public void onAuthenticationFailed();
+}
