@@ -1164,7 +1164,7 @@ class VaultActivity : SimpleActivity() {
                     // while subfolders -> media opens the regular media view on top
                     val isClosing = !wasShowingAlbums
                     screenTransition.play(isClosing, getProperBackgroundColor()) {
-                        renderContents(isNewList = !isClosing)
+                        renderContents(isNewList = false)
                         onLoaded()
                     }
                 } else {
@@ -1226,8 +1226,8 @@ class VaultActivity : SimpleActivity() {
             renderContents()
         } else {
             screenTransition.play(isClosing, getProperBackgroundColor()) {
-                // going back returns to a screen that was already there
-                renderContents(isNewList = !isClosing)
+                // avoid running a list layout animation concurrently with the screen transition
+                renderContents(isNewList = false)
             }
         }
     }
@@ -1272,10 +1272,14 @@ class VaultActivity : SimpleActivity() {
         val itemsByAlbum = contents.items.groupBy { it.albumId }
         val visibleIds = visibleAlbumIds()
 
-        fun ownItems(albumId: String?) = itemsByAlbum[albumId].orEmpty().filter { it.type and filter != 0 }
+        val ownCache = HashMap<String?, List<VaultItem>>()
+        fun ownItems(albumId: String?): List<VaultItem> = ownCache.getOrPut(albumId) {
+            itemsByAlbum[albumId].orEmpty().filter { it.type and filter != 0 }
+        }
 
-        fun subtreeItems(albumId: String): List<VaultItem> {
-            return ownItems(albumId) + albumsListedIn(albumId, visibleIds).flatMap { subtreeItems(it.id) }
+        val subtreeCache = HashMap<String, List<VaultItem>>()
+        fun subtreeItems(albumId: String): List<VaultItem> = subtreeCache.getOrPut(albumId) {
+            ownItems(albumId) + albumsListedIn(albumId, visibleIds).flatMap { subtreeItems(it.id) }
         }
 
         val visibleAlbums = albumsListedIn(currentAlbumId, visibleIds)
