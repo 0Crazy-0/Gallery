@@ -2149,6 +2149,10 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             val layoutManager = binding.directoriesGrid.layoutManager as MyGridLayoutManager
             mZoomListener = object : MyRecyclerView.MyZoomListener {
                 override fun zoomIn() {
+                    if (mSpaceSwitchInteractionGuard.isInteractionLocked()) {
+                        return
+                    }
+
                     if (layoutManager.spanCount > 1) {
                         reduceColumnCount()
                         getRecyclerAdapter()?.finishActMode()
@@ -2156,6 +2160,10 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 }
 
                 override fun zoomOut() {
+                    if (mSpaceSwitchInteractionGuard.isInteractionLocked()) {
+                        return
+                    }
+
                     if (layoutManager.spanCount < MAX_COLUMN_COUNT) {
                         increaseColumnCount()
                         getRecyclerAdapter()?.finishActMode()

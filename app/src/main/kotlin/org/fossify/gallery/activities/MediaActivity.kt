@@ -1925,6 +1925,10 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             val layoutManager = binding.mediaGrid.layoutManager as MyGridLayoutManager
             mZoomListener = object : MyRecyclerView.MyZoomListener {
                 override fun zoomIn() {
+                    if (mSpaceSwitchInteractionGuard.isInteractionLocked()) {
+                        return
+                    }
+
                     if (layoutManager.spanCount > 1) {
                         reduceColumnCount()
                         getMediaAdapter()?.finishActMode()
@@ -1932,6 +1936,10 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
                 }
 
                 override fun zoomOut() {
+                    if (mSpaceSwitchInteractionGuard.isInteractionLocked()) {
+                        return
+                    }
+
                     if (layoutManager.spanCount < MAX_COLUMN_COUNT) {
                         increaseColumnCount()
                         getMediaAdapter()?.finishActMode()
