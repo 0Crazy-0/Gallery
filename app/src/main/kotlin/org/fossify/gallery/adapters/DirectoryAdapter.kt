@@ -651,10 +651,11 @@ class DirectoryAdapter(
 
                 // the cover of an album that includes its subfolders can be deeper than the folder itself
                 val moveThumbnail = { thumbnail: String ->
-                    if (thumbnail.startsWith("$sourcePath/")) {
-                        it + thumbnail.substring(sourcePath.length)
-                    } else {
-                        File(it, thumbnail.getFilenameFromPath()).absolutePath
+                    when {
+                        // a folder without a thumbnail must not get its own path as one
+                        thumbnail.isEmpty() -> thumbnail
+                        thumbnail.startsWith("$sourcePath/") -> it + thumbnail.substring(sourcePath.length)
+                        else -> File(it, thumbnail.getFilenameFromPath()).absolutePath
                     }
                 }
 
