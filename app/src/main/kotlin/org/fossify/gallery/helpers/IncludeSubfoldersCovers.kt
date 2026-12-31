@@ -34,9 +34,11 @@ class IncludeSubfoldersCovers(private val context: Context) {
 
     /** Reads the folders the same way opening the album does. Call off the main thread. */
     fun refresh(dirs: List<Directory>, isPickImage: Boolean, isPickVideo: Boolean, isStillWanted: () -> Boolean) {
+        // shared by all the albums, so the whole library is not read again for each one
+        val snapshot = MediaSnapshot()
         val resolved = resolve(dirs, isStillWanted) { path, _ ->
             val task = GetMediaAsynctask(context, path, isPickImage, isPickVideo, showAll = false) {}
-            findFirstPath(task.fetchMediaBlocking())
+            findFirstPath(task.fetchMediaBlocking(snapshot))
         }
 
         if (isStillWanted()) {

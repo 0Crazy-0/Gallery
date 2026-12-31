@@ -27,6 +27,11 @@ import kotlin.math.roundToInt
 class MediaFetcher(val context: Context) {
     var shouldStop = false
 
+    // set it to reuse the reads between several fetches
+    var snapshot: MediaSnapshot? = null
+
+    fun <T : Any> readShared(key: Any, read: () -> T) = snapshot?.getOrRead(key, read) ?: read()
+
     // on Android 11 we fetch all files at once from MediaStore and have it split by folder, use it if available
     fun getFilesFrom(
         curPath: String, isPickImage: Boolean, isPickVideo: Boolean, getProperDateTaken: Boolean, getProperLastModified: Boolean,
@@ -90,7 +95,7 @@ class MediaFetcher(val context: Context) {
     fun getSubfoldersToScan(rootPath: String): ArrayList<String> {
         val normalizedRoot = rootPath.trimEnd('/')
         val subfolderPrefix = "$normalizedRoot/"
-        val matchingFolders = getFoldersToScan().filter { folder ->
+        val matchingFolders = readShared(SharedRead.FOLDERS_TO_SCAN) { getFoldersToScan() }.filter { folder ->
             folder.equals(normalizedRoot, ignoreCase = true) || folder.startsWith(subfolderPrefix, ignoreCase = true)
         }
 
@@ -108,14 +113,20 @@ class MediaFetcher(val context: Context) {
         lastModifieds: HashMap<String, Long>, dateTakens: HashMap<String, Long>
     ): ArrayList<Medium> {
         val android11Files = if (isRPlus() && !isExternalStorageManager()) {
-            getAndroid11FolderMedia(isPickImage, isPickVideo, favoritePaths, false, getProperDateTaken, dateTakens)
+            readShared(SharedRead.ANDROID_11_MEDIA to getProperDateTaken) {
+                getAndroid11FolderMedia(isPickImage, isPickVideo, favoritePaths, false, getProperDateTaken, dateTakens)
+            }
         } else {
             null
         }
 
         // MediaStore media of Android 11 already carries the durations
         val needsDurations = getVideoDurations && !isPickImage && context.config.filterMedia and TYPE_VIDEOS != 0
-        val videoDurations = if (needsDurations && android11Files == null) getAllVideoDurations() else emptyMap()
+        val videoDurations = if (needsDurations && android11Files == null) {
+            readShared(SharedRead.VIDEO_DURATIONS) { getAllVideoDurations() }
+        } else {
+            emptyMap()
+        }
         val favorites = favoritePaths.toSet()
 
         val mediaByPath = LinkedHashMap<String, Medium>()
@@ -123,10 +134,13 @@ class MediaFetcher(val context: Context) {
             if (shouldStop) {
                 return ArrayList(mediaByPath.values)
             }
-            val newMedia = getFilesFrom(
-                folder, isPickImage, isPickVideo, getProperDateTaken, getProperLastModified, getProperFileSize,
-                favorites, getVideoDurations, lastModifieds, dateTakens, android11Files, videoDurations
-            )
+            val folderRead = FolderRead(folder, getProperDateTaken, getProperLastModified, getProperFileSize)
+            val newMedia = readShared(folderRead) {
+                getFilesFrom(
+                    folder, isPickImage, isPickVideo, getProperDateTaken, getProperLastModified, getProperFileSize,
+                    favorites, getVideoDurations, lastModifieds, dateTakens, android11Files, videoDurations
+                )
+            }
             newMedia.forEach { medium ->
                 val existing = mediaByPath[medium.path]
                 if (existing == null || (existing.isImage() && medium.isPortrait())) {
