@@ -2252,8 +2252,10 @@ class VaultActivity : SimpleActivity() {
         val savedAlbumId = pickModeSavedAlbumId
         val savedShowAll = pickModeSavedShowAll
         resetPickMode()
-        currentAlbumId = savedAlbumId
-        showAllMedia = savedShowAll
+        navigate(isClosing = true) {
+            showAllMedia = savedShowAll
+            currentAlbumId = savedAlbumId
+        }
         ensureBackgroundThread {
             vault.engine.setAlbumCover(targetAlbumId, itemId)
             runOnUiThread {
