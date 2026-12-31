@@ -149,13 +149,21 @@ internal class SpaceSwitchTransition(
 internal class SpaceSwitchInteractionGuard(
     private val recyclerView: RecyclerView,
     private val refreshLayout: SwipeRefreshLayout,
-    private val fastScroller: View? = null
+    private val fastScroller: ViewGroup? = null
 ) {
     private var isLocked = false
     private var savedDescendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
     private var savedImportantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
     private val touchBlocker = object : RecyclerView.SimpleOnItemTouchListener() {
         override fun onInterceptTouchEvent(rv: RecyclerView, e: MotionEvent): Boolean = true
+    }
+    // the fast scroller handle has its own touch listener, which ignores the parent being disabled
+    private val fastScrollerBlocker = fastScroller?.let {
+        View(it.context).apply {
+            isClickable = true
+            isFocusable = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
     }
 
     fun lock() {
@@ -171,7 +179,9 @@ internal class SpaceSwitchInteractionGuard(
         refreshLayout.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         refreshLayout.clearFocus()
         refreshLayout.isEnabled = false
-        fastScroller?.isEnabled = false
+        fastScrollerBlocker?.let {
+            fastScroller?.addView(it, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
     }
 
     fun unlock(restoreRefreshLayoutEnabled: Boolean) {
@@ -182,7 +192,7 @@ internal class SpaceSwitchInteractionGuard(
         recyclerView.removeOnItemTouchListener(touchBlocker)
         refreshLayout.descendantFocusability = savedDescendantFocusability
         refreshLayout.importantForAccessibility = savedImportantForAccessibility
-        fastScroller?.isEnabled = true
+        fastScrollerBlocker?.let { fastScroller?.removeView(it) }
         refreshLayout.isEnabled = restoreRefreshLayoutEnabled
     }
 
