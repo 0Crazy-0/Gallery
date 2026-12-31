@@ -7,6 +7,7 @@ import org.fossify.commons.helpers.SORT_BY_RANDOM
 import org.fossify.gallery.asynctasks.GetMediaAsynctask
 import org.fossify.gallery.extensions.config
 import org.fossify.gallery.extensions.getCachedMedia
+import org.fossify.gallery.extensions.getNoMediaFoldersSync
 import org.fossify.gallery.models.AlbumCover
 import org.fossify.gallery.models.Directory
 import org.fossify.gallery.models.Medium
@@ -22,13 +23,15 @@ import java.util.Locale
  */
 class IncludeSubfoldersCovers(private val context: Context) {
     @Volatile
-    private var covers = emptyMap<String, String>()
+    private var covers = Covers()
 
     /** Fast pass over the cached media, to be shown before the folders are scanned again. Call off the main thread. */
     fun loadCached(dirs: List<Directory>, isPickImage: Boolean, isPickVideo: Boolean) {
-        covers = resolve(dirs, isStillWanted = { true }) { path, key ->
-            covers[key]?.takeIf { context.getDoesFilePathExist(it, context.config.OTGPath) }
-                ?: findCachedCover(path, isPickImage, isPickVideo)
+        val previous = covers
+        resolveAndStore(dirs, isStillWanted = { true }) { path, key, noMediaFolders ->
+            previous.paths[key]?.takeIf {
+                previous.noMediaFolders == noMediaFolders && context.getDoesFilePathExist(it, context.config.OTGPath)
+            } ?: findCachedCover(path, isPickImage, isPickVideo)
         }
     }
 
@@ -36,27 +39,23 @@ class IncludeSubfoldersCovers(private val context: Context) {
     fun refresh(dirs: List<Directory>, isPickImage: Boolean, isPickVideo: Boolean, isStillWanted: () -> Boolean) {
         // shared by all the albums, so the whole library is not read again for each one
         val snapshot = MediaSnapshot()
-        val resolved = resolve(dirs, isStillWanted) { path, _ ->
+        resolveAndStore(dirs, isStillWanted) { path, _, _ ->
             val task = GetMediaAsynctask(context, path, isPickImage, isPickVideo, showAll = false) {}
             findFirstPath(task.fetchMediaBlocking(snapshot))
-        }
-
-        if (isStillWanted()) {
-            covers = resolved
         }
     }
 
     fun applyTo(dirs: ArrayList<Directory>): ArrayList<Directory> {
-        val current = covers
+        val current = covers.paths
         if (current.isEmpty()) {
             return dirs
         }
 
-        val spaceId = context.config.getActiveSpace()?.id.orEmpty()
+        val state = getContentState()
         val albumCovers = context.config.parseAlbumCovers()
         return dirs.mapTo(ArrayList(dirs.size)) { dir ->
             val cover = if (context.config.getFolderIncludeSubfolders(dir.path)) {
-                current[getKey(dir.path, spaceId, albumCovers)]
+                current[getKey(dir.path, state, albumCovers)]
             } else {
                 null
             }
@@ -77,29 +76,34 @@ class IncludeSubfoldersCovers(private val context: Context) {
         }
     }
 
-    private fun resolve(
+    private fun resolveAndStore(
         dirs: List<Directory>,
         isStillWanted: () -> Boolean,
-        findCover: (path: String, key: String) -> String?
-    ): Map<String, String> {
+        findCover: (path: String, key: CoverKey, noMediaFolders: Set<String>) -> String?
+    ) {
         val albums = findAlbumsIncludingSubfolders(dirs)
         if (albums.isEmpty()) {
-            return emptyMap()
+            if (isStillWanted()) {
+                covers = Covers()
+            }
+            return
         }
 
-        val spaceId = context.config.getActiveSpace()?.id.orEmpty()
+        val state = getContentState()
+        // hiding a folder can just add a .nomedia file to it, which changes no setting
+        val noMediaFolders = if (state.showHidden) emptySet() else context.getNoMediaFoldersSync().toSet()
         val albumCovers = context.config.parseAlbumCovers()
-        val resolved = HashMap<String, String>(albums.size)
+        val resolved = HashMap<CoverKey, String>(albums.size)
         for (path in albums) {
             if (!isStillWanted()) {
                 break
             }
 
-            val key = getKey(path, spaceId, albumCovers)
+            val key = getKey(path, state, albumCovers)
             val cover = try {
                 // a cover picked by the user wins, a random order has no first item to match
                 getCustomCover(path, albumCovers)
-                    ?: if (context.config.getFolderSorting(path) and SORT_BY_RANDOM != 0) null else findCover(path, key)
+                    ?: if (key.sorting and SORT_BY_RANDOM != 0) null else findCover(path, key, noMediaFolders)
             } catch (ignored: Exception) {
                 null
             }
@@ -108,7 +112,11 @@ class IncludeSubfoldersCovers(private val context: Context) {
                 resolved[key] = cover
             }
         }
-        return resolved
+
+        // covers read while a setting or the Space was changing must not be kept under the previous state
+        if (isStillWanted() && state == getContentState()) {
+            covers = Covers(resolved, noMediaFolders)
+        }
     }
 
     // a parent without media of its own is not among the folders, so the ancestors have to be checked too
@@ -127,12 +135,32 @@ class IncludeSubfoldersCovers(private val context: Context) {
         return albums
     }
 
+    // the collections are copied, so a key never changes after it is stored
+    private fun getContentState(): ContentState {
+        val config = context.config
+        val space = config.getActiveSpace()
+        return ContentState(
+            spaceId = space?.id.orEmpty(),
+            spaceFolders = space?.folders.orEmpty().toList(),
+            spaceExcludedFolders = space?.excludedFolders.orEmpty().toList(),
+            spaceFiles = space?.files.orEmpty().toList(),
+            spaceExcludedFiles = space?.excludedFiles.orEmpty().toList(),
+            filterMedia = config.filterMedia,
+            showHidden = config.shouldShowHidden,
+            excludedFolders = if (config.temporarilyShowExcluded) emptySet() else config.excludedFolders.toSet(),
+            includedFolders = config.includedFolders.toSet()
+        )
+    }
+
     // anything that changes which item comes first is part of the key, so an outdated cover is not reused
-    private fun getKey(path: String, spaceId: String, albumCovers: List<AlbumCover>): String {
-        val sorting = context.config.getFolderSorting(path)
-        val grouping = context.config.getFolderGrouping(path)
-        val pickedCover = albumCovers.lastOrNull { it.path == path }?.tmb.orEmpty()
-        return "$spaceId|${path.lowercase(Locale.getDefault())}|$sorting|$grouping|$pickedCover"
+    private fun getKey(path: String, state: ContentState, albumCovers: List<AlbumCover>): CoverKey {
+        return CoverKey(
+            state = state,
+            path = path.lowercase(Locale.getDefault()),
+            sorting = context.config.getFolderSorting(path),
+            grouping = context.config.getFolderGrouping(path),
+            pickedCover = albumCovers.lastOrNull { it.path == path }?.tmb.orEmpty()
+        )
     }
 
     private fun getCustomCover(path: String, albumCovers: List<AlbumCover>): String? {
@@ -163,4 +191,29 @@ class IncludeSubfoldersCovers(private val context: Context) {
             path
         }
     }
+
+    private data class ContentState(
+        val spaceId: String,
+        val spaceFolders: List<String>,
+        val spaceExcludedFolders: List<String>,
+        val spaceFiles: List<String>,
+        val spaceExcludedFiles: List<String>,
+        val filterMedia: Int,
+        val showHidden: Boolean,
+        val excludedFolders: Set<String>,
+        val includedFolders: Set<String>
+    )
+
+    private data class CoverKey(
+        val state: ContentState,
+        val path: String,
+        val sorting: Int,
+        val grouping: Int,
+        val pickedCover: String
+    )
+
+    private class Covers(
+        val paths: Map<CoverKey, String> = emptyMap(),
+        val noMediaFolders: Set<String> = emptySet()
+    )
 }
