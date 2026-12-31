@@ -1503,24 +1503,40 @@ private fun Context.getVisibleCachedMedia(spaceMatcher: SpacePathMatcher?, showH
     val otgPath = config.OTGPath
     val isVisible = folderVisibilityCheck(showHidden)
 
-    val folderResults = HashMap<Pair<String, Boolean>, Boolean>()
+    // cache base folder checks by parentPath so folders containing both portrait and regular items are only stat'd once
+    val folderState = HashMap<String, Int>()
+    val folderStateRejected = 0
+    val folderStateVisible = 1
+    val folderStateCheckPortrait = 2
+    val folderStateCheckParent = 3
+
     return cachedMedia.filter { medium ->
         val parentPath = medium.parentPath.ifEmpty { medium.path.getParentPath() }
-        val isPortrait = medium.isPortrait()
-        folderResults.getOrPut(parentPath to isPortrait) {
+        val state = folderState.getOrPut(parentPath) {
             val folder = File(parentPath)
             when {
-                spaceMatcher != null && !spaceMatcher.containsFolder(parentPath) -> false
+                spaceMatcher != null && !spaceMatcher.containsFolder(parentPath) -> folderStateRejected
                 // USB storage is not part of "Show all folders content"
-                otgPath.isNotEmpty() && parentPath.startsWith(otgPath) -> false
-                !folder.exists() -> false
-                isVisible(parentPath) -> true
+                otgPath.isNotEmpty() && parentPath.startsWith(otgPath) -> folderStateRejected
+                !folder.exists() -> folderStateRejected
+                isVisible(parentPath) -> folderStateVisible
                 // burst folders are hidden on their own, their photos and the portrait covers
                 // also show up through the folder holding them
-                showPortraits && folder.name.startsWith("img_", true) && (isPortrait || parentPath.isBurstFolder()) ->
-                    folder.parent?.let { isVisible(it) } == true
-                else -> false
+                showPortraits && folder.name.startsWith("img_", true) -> {
+                    val parentVisible = folder.parent?.let { isVisible(it) } == true
+                    when {
+                        !parentVisible -> folderStateRejected
+                        parentPath.isBurstFolder() -> folderStateCheckParent
+                        else -> folderStateCheckPortrait
+                    }
+                }
+                else -> folderStateRejected
             }
+        }
+        when (state) {
+            folderStateVisible, folderStateCheckParent -> true
+            folderStateCheckPortrait -> medium.isPortrait()
+            else -> false
         }
     }
 }

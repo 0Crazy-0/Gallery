@@ -147,6 +147,7 @@ import org.fossify.gallery.helpers.SPACE_SCROLL_OFFSET
 import org.fossify.gallery.helpers.SPACE_SCROLL_POSITION
 import org.fossify.gallery.helpers.SelectionActionBarHelper
 import org.fossify.gallery.helpers.SelectionHeaderMorphHelper
+import org.fossify.gallery.helpers.SpaceSwitchTransition
 import org.fossify.gallery.helpers.SpacesDrawerHelper
 import org.fossify.gallery.helpers.VIDEO_PLAYER_APP
 import org.fossify.gallery.helpers.VIDEO_PLAYER_SYSTEM
@@ -193,7 +194,10 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     private var mDisplayedSpaceId = ""
     private var mParentSubfolders = arrayListOf("")
     private var mPendingScrollRestore: ScrollPositionState? = null
+    private var mReplaceAdapterOnNextMedia = false
+    private var mResetScrollOnNextMedia = false
     private var mIsInitialMediaFetchComplete = false
+    private val mSpaceSwitchTransition by lazy { SpaceSwitchTransition(this, binding.mediaHolder) }
     private var mSpacesDrawerHelper: SpacesDrawerHelper? = null
     private var mSelectionActionBarHelper: SelectionActionBarHelper? = null
     private var mSelectionHeaderMorphHelper: SelectionHeaderMorphHelper? = null
@@ -439,6 +443,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     }
 
     override fun onDestroy() {
+        mSpaceSwitchTransition.cancel()
         super.onDestroy()
         if (mIsShowAllScreen && !isChangingConfigurations) {
             config.temporarilyShowHidden = false
@@ -1109,7 +1114,10 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         mShowLoadingIndicator = false
         binding.mediaRefreshLayout.isRefreshing = false
         getMediaAdapter()?.finishActMode()
-        binding.mediaGrid.adapter = null
+        // keep the current adapter visible until the new space's media arrives, then swap it in a single frame
+        mSpaceSwitchTransition.prepare(getProperBackgroundColor())
+        mReplaceAdapterOnNextMedia = true
+        mResetScrollOnNextMedia = mPendingScrollRestore == null
         binding.mediaEmptyTextPlaceholder.beGone()
         binding.mediaEmptyTextPlaceholder2.beGone()
         binding.loadingIndicator.hide()
@@ -1289,11 +1297,19 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
 
     private fun setupAdapter() {
         if (!mShowAll && isDirEmpty()) {
+            if (mReplaceAdapterOnNextMedia) {
+                mReplaceAdapterOnNextMedia = false
+                mResetScrollOnNextMedia = false
+                binding.mediaGrid.adapter = null
+                mSpaceSwitchTransition.play()
+            }
             return
         }
 
         val currAdapter = binding.mediaGrid.adapter
-        if (currAdapter == null) {
+        val shouldReplaceAdapter = mReplaceAdapterOnNextMedia
+        mReplaceAdapterOnNextMedia = false
+        if (currAdapter == null || shouldReplaceAdapter) {
             initZoomListener()
             MediaAdapter(
                 activity = this,
@@ -1345,10 +1361,21 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
 
         setupScrollDirection()
         restoreMediaScrollIfPending()
+        if (shouldReplaceAdapter) {
+            mSpaceSwitchTransition.play()
+        }
     }
 
     private fun restoreMediaScrollIfPending() {
-        val pending = mPendingScrollRestore ?: return
+        val pending = mPendingScrollRestore
+        if (pending == null) {
+            if (mResetScrollOnNextMedia && mLastSearchedText.isEmpty()) {
+                mResetScrollOnNextMedia = false
+                binding.mediaGrid.scrollToPosition(0)
+            }
+            return
+        }
+        mResetScrollOnNextMedia = false
         if (mMedia.isEmpty() || mLastSearchedText.isNotEmpty()) {
             return
         }

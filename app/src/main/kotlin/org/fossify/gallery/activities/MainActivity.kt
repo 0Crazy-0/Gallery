@@ -193,6 +193,7 @@ import org.fossify.gallery.helpers.SHOW_TEMP_HIDDEN_DURATION
 import org.fossify.gallery.helpers.SPACE_FILES
 import org.fossify.gallery.helpers.SPACE_PARENT_SUBFOLDERS
 import org.fossify.gallery.helpers.SpacePathMatcher
+import org.fossify.gallery.helpers.SpaceSwitchTransition
 import org.fossify.gallery.helpers.SpacesDrawerHelper
 import org.fossify.gallery.helpers.SelectionActionBarHelper
 import org.fossify.gallery.helpers.SelectionHeaderMorphHelper
@@ -313,7 +314,9 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     private var mShouldRefreshDirsOnStop = false
     // the grid still shows the folder that was left, so its scroll position does not belong to the current one
     private var mIsGridBehindNavigation = false
+    private var mResetMainScrollOnNextUpdate = false
     private val mScreenTransition by lazy { VaultScreenTransition(this, binding.root) }
+    private val mSpaceSwitchTransition by lazy { SpaceSwitchTransition(this, binding.directoriesHolder) }
 
     private var mDateFormat = ""
     private var mTimeFormat = ""
@@ -773,6 +776,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     }
 
     override fun onDestroy() {
+        mSpaceSwitchTransition.cancel()
         super.onDestroy()
         if (!isChangingConfigurations) {
             if (mIsInPickMode) {
@@ -3458,6 +3462,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                     mIsGridBehindNavigation = false
                     setupScrollDirection()
                     restoreMainScrollIfPending(textToSearch)
+                    mSpaceSwitchTransition.play()
 
                     if (config.viewTypeFolders == VIEW_TYPE_LIST && areSystemAnimationsEnabled) {
                         binding.directoriesGrid.scheduleLayoutAnimation()
@@ -3500,6 +3505,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                     mIsGridBehindNavigation = false
                 }
                 restoreMainScrollIfPending(textToSearch)
+                mSpaceSwitchTransition.play()
             }
         }
 
@@ -3510,7 +3516,15 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     }
 
     private fun restoreMainScrollIfPending(textToSearch: String) {
-        val pending = mPendingMainScrollRestore ?: return
+        val pending = mPendingMainScrollRestore
+        if (pending == null) {
+            if (mResetMainScrollOnNextUpdate && textToSearch.isEmpty()) {
+                mResetMainScrollOnNextUpdate = false
+                binding.directoriesGrid.scrollToPosition(0)
+            }
+            return
+        }
+        mResetMainScrollOnNextUpdate = false
         val displayedItemCount = binding.directoriesGrid.adapter?.itemCount ?: 0
         if (displayedItemCount == 0 || textToSearch.isNotEmpty()) {
             return
@@ -4195,7 +4209,10 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         mLoadedSpaceMedia = false
         mDirs = ArrayList()
         mDirsIgnoringSearch = ArrayList()
-        clearDirectoriesAdapter()
+        // keep the current adapter visible until the new space's cached folders arrive so the default background does not flash
+        mSpaceSwitchTransition.prepare(getProperBackgroundColor())
+        getRecyclerAdapter()?.finishActMode()
+        mResetMainScrollOnNextUpdate = mPendingMainScrollRestore == null
 
         mSpacesDrawerHelper?.refresh()
         refreshMenuItems()
