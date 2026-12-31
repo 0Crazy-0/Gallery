@@ -197,8 +197,13 @@ internal class VaultEditor(private val operation: VaultOperation, private val va
                     .none { it.id in selection.albumIds }
         }
 
-        val allStoredItems = operation.catalog.items().filter { it.state == VaultItemState.STORED }
+        val allItems = operation.catalog.items()
+        val allStoredItems = allItems.filter { it.state == VaultItemState.STORED }
         val itemsByAlbum = allStoredItems.groupBy { it.albumId }
+        // only for covers: an item being restored moves with its album and can still end up stored again
+        val coverCandidatesByAlbum = allItems
+            .filter { it.state == VaultItemState.STORED || it.state == VaultItemState.RESTORING }
+            .groupBy { it.albumId }
         val selectedSubtreeIds = allAlbums.subtreesOf(selection.albumIds).keys
         val looseItems = allStoredItems.filter { it.id in selection.itemIds && it.albumId !in selectedSubtreeIds }
 
@@ -251,7 +256,7 @@ internal class VaultEditor(private val operation: VaultOperation, private val va
                     sortOrder = -1
                 )
                 operation.catalog.save(movedAlbum)
-                val movedSubtreeItemIds = collectSubtreeItemIds(album.id, childrenByParent, itemsByAlbum)
+                val movedSubtreeItemIds = collectSubtreeItemIds(album.id, childrenByParent, coverCandidatesByAlbum)
                 clearCoversInLostAncestors(
                     startAlbumId = album.parentId,
                     destinationAncestors = destinationAncestors,

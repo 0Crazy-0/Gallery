@@ -234,6 +234,48 @@ class VaultAlbumAndTransferTest {
     }
 
     @Test
+    fun movingSubalbumClearsAncestorCoverPointingAtARestoringItem() {
+        // empty target: a failed restore that is still shown. Otherwise: an interrupted one that recovery can undo
+        for (restoreTarget in listOf("", "/storage/emulated/0/Restored/cover.jpg")) {
+            val dir = trackedDir()
+            val index = FakeVaultIndex()
+            val session = newUnlockedSession()
+            val engine = newEngine(dir, session, index)
+
+            val parent = (engine.createAlbum(parentId = null, name = "A") as VaultAlbumCreateResult.Created).album
+            val child = (engine.createAlbum(parentId = parent.id, name = "B") as VaultAlbumCreateResult.Created).album
+            val other = (engine.createAlbum(parentId = null, name = "Other") as VaultAlbumCreateResult.Created).album
+            val item = VaultItem(
+                id = "restoring-cover-id",
+                albumId = child.id,
+                name = "cover.jpg",
+                sourcePath = "/storage/emulated/0/A/B/cover.jpg",
+                type = TYPE_IMAGES,
+                size = 100L,
+                modified = 1L,
+                taken = 1L,
+                state = VaultItemState.STORED
+            )
+            val save = { saved: VaultItem ->
+                session.withMasterKey { masterKey -> VaultCatalog(index, masterKey).use { it.save(saved) } }
+            }
+            save(item)
+            assertTrue(engine.setAlbumCover(parent.id, item.id))
+            save(item.copy(state = VaultItemState.RESTORING, restoreTargetPath = restoreTarget))
+
+            val report = engine.copyOrMove(
+                selection = VaultSelection(albumIds = setOf(child.id)),
+                destinationAlbumId = other.id,
+                isCopyOperation = false,
+                resolver = { VaultConflictResolution.KEEP_BOTH }
+            )
+
+            assertEquals(1, report!!.transferred)
+            assertNull(engine.contents()!!.albums.single { it.id == parent.id }.coverItemId)
+        }
+    }
+
+    @Test
     fun deletePersistsAlbumDeletionIntentSoRecoveryRemovesSelectedSubtreeAndKeepsParent() {
         val dir = trackedDir()
         val index = FakeVaultIndex()
