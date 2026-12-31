@@ -33,6 +33,7 @@ import org.fossify.commons.helpers.NavigationIcon
 import org.fossify.commons.helpers.SORT_BY_CUSTOM
 import org.fossify.commons.helpers.SORT_BY_NAME
 import org.fossify.commons.helpers.SORT_BY_PATH
+import org.fossify.commons.helpers.SORT_BY_RANDOM
 import org.fossify.commons.helpers.VIEW_TYPE_GRID
 import org.fossify.commons.helpers.VIEW_TYPE_LIST
 import org.fossify.commons.helpers.ensureBackgroundThread
@@ -1286,7 +1287,7 @@ class VaultActivity : SimpleActivity() {
             val own = ownItems(album.id)
             val subtree = subtreeItems(album.id)
             val shownItems = own.ifEmpty { subtree }
-            val cover = shownItems.maxByOrNull { it.modified }
+            val cover = albumCover(album.id, filter, own, visibleIds) ?: shownItems.maxByOrNull { it.modified }
             val albumMedia = shownItems.mapTo(ArrayList()) { it.toMedium("$VAULT_PATH_PREFIX${it.id}") }
             val size = shownItems.sumOf { it.size }
             val dirPath = "$VAULT_PATH_PREFIX${album.id}"
@@ -1410,6 +1411,37 @@ class VaultActivity : SimpleActivity() {
         }
         binding.vaultGrid.adapter = adapter
         updatePickUi(showEmptyAlbumAdd = false)
+    }
+
+    /**
+     * The first item shown when the album is opened, following its sorting. Null if there is no such item:
+     * a random order, or an album that only lists subalbums.
+     */
+    private fun albumCover(albumId: String, filter: Int, own: List<VaultItem>, visibleIds: Set<String>): VaultItem? {
+        val includesSubfolders = isIncludeSubfoldersEnabled(albumId)
+        // next to its subalbums, the loose media of an album follow the sorting of the vault root
+        val listsSubalbums = !includesSubfolders && albumsListedIn(albumId, visibleIds).isNotEmpty()
+        val prefKey = if (listsSubalbums) VAULT_ROOT_PREF_KEY else "$VAULT_PATH_PREFIX$albumId"
+        if (config.getFolderSorting(prefKey) and SORT_BY_RANDOM != 0) {
+            return null
+        }
+
+        val items = if (includesSubfolders) {
+            val subtreeIds = contents.albums.subtreesOf(setOf(albumId)).keys
+            contents.items.filter { it.albumId in subtreeIds && it.type and filter != 0 }
+        } else {
+            own
+        }
+
+        val sorted = sortItems(items, prefKey)
+        if (listsSubalbums) {
+            return sorted.firstOrNull()
+        }
+
+        // grouping changes which item comes first
+        val media = sorted.mapTo(ArrayList(sorted.size)) { it.toMedium("$VAULT_PATH_PREFIX${it.id}") }
+        val first = MediaFetcher(applicationContext).groupMedia(media, prefKey).filterIsInstance<Medium>().firstOrNull()
+        return first?.let { medium -> sorted.firstOrNull { "$VAULT_PATH_PREFIX${it.id}" == medium.path } }
     }
 
     private fun renderMedia(filter: Int, query: String) {

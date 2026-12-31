@@ -649,15 +649,28 @@ class DirectoryAdapter(
                     }
                 }
 
+                // the cover of an album that includes its subfolders can be deeper than the folder itself
+                val moveThumbnail = { thumbnail: String ->
+                    when {
+                        // a folder without a thumbnail must not get its own path as one
+                        thumbnail.isEmpty() -> thumbnail
+                        thumbnail.startsWith("$sourcePath/") -> it + thumbnail.substring(sourcePath.length)
+                        else -> File(it, thumbnail.getFilenameFromPath()).absolutePath
+                    }
+                }
+
                 firstDir.apply {
                     path = it
                     name = it.getFilenameFromPath()
-                    tmb = File(it, tmb.getFilenameFromPath()).absolutePath
+                    tmb = moveThumbnail(tmb)
+                    storedTmb = storedTmb?.let(moveThumbnail)
                 }
                 updateDirs(dirs)
                 ensureBackgroundThread {
                     try {
-                        activity.directoryDB.updateDirectoryAfterRename(firstDir.tmb, firstDir.name, firstDir.path, sourcePath)
+                        val thumbnail = firstDir.storedTmb ?: firstDir.tmb
+                        activity.directoryDB
+                            .updateDirectoryAfterRename(thumbnail, firstDir.name, firstDir.path, sourcePath)
                         listener?.refreshItems()
                     } catch (e: Exception) {
                         activity.showErrorToast(e)
@@ -787,6 +800,10 @@ class DirectoryAdapter(
 
                     finishActMode()
                     listener?.updateDirectories(newDirs)
+                    // adding the .nomedia file can fail, nothing has to be dropped then
+                    if (path.doesThisOrParentHaveNoMedia(HashMap(), null)) {
+                        listener?.onFolderHidden(path)
+                    }
                 }
             }
         }

@@ -55,6 +55,15 @@ class GetMediaAsynctask(
         }
     }
 
+    /**
+     * For callers that are already off the main thread and want the media right away.
+     * Pass the same [snapshot] when fetching several albums in a row, to read the shared data only once.
+     */
+    fun fetchMediaBlocking(snapshot: MediaSnapshot? = null): ArrayList<ThumbnailItem> {
+        mediaFetcher.snapshot = snapshot
+        return fetchMedia()
+    }
+
     private fun fetchMedia(): ArrayList<ThumbnailItem> {
         val pathToUse = if (showAll) SHOW_ALL else mPath
         val folderGrouping = context.config.getFolderGrouping(pathToUse)
@@ -68,10 +77,18 @@ class GetMediaAsynctask(
             folderGrouping and GROUP_BY_LAST_MODIFIED_MONTHLY != 0
 
         val getProperFileSize = folderSorting and SORT_BY_SIZE != 0
-        val favoritePaths = context.getFavoritePaths()
+        val favoritePaths = mediaFetcher.readShared(SharedRead.FAVORITES) { context.getFavoritePaths() }
         val getVideoDurations = context.config.showThumbnailVideoDuration
-        val lastModifieds = if (getProperLastModified) mediaFetcher.getLastModifieds() else HashMap()
-        val dateTakens = if (getProperDateTaken) mediaFetcher.getDateTakens() else HashMap()
+        val lastModifieds = if (getProperLastModified) {
+            mediaFetcher.readShared(SharedRead.LAST_MODIFIEDS) { mediaFetcher.getLastModifieds() }
+        } else {
+            HashMap()
+        }
+        val dateTakens = if (getProperDateTaken) {
+            mediaFetcher.readShared(SharedRead.DATE_TAKENS) { mediaFetcher.getDateTakens() }
+        } else {
+            HashMap()
+        }
 
         val media = if (showAll) {
             val foldersToScan = mediaFetcher.getFoldersToScan(respectActiveSpace = respectActiveSpace)

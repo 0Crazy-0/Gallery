@@ -1014,8 +1014,14 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         config.activeSpaceId = spaceId
         hideKeyboard()
 
+        val switchesShowAllInPlace = canSwitchShowAllInPlace(spaceId)
         if (!config.rememberSpaceDirectory) {
             config.clearLastDirectoryState()
+            if (switchesShowAllInPlace) {
+                switchToDirectoryInPlace(spaceId, "", arrayListOf(""), null, showAll = true)
+                return false
+            }
+
             Intent(this, MainActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 startActivity(this)
@@ -1045,8 +1051,8 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             config.lastDirectoryScrollPosition = targetScroll
         }
 
-        if (targetDir.isNotEmpty() && !isTaskRoot) {
-            switchToDirectoryInPlace(spaceId, targetDir, validSubfolders, targetScroll)
+        if (switchesShowAllInPlace || targetDir.isNotEmpty() && !isTaskRoot) {
+            switchToDirectoryInPlace(spaceId, targetDir, validSubfolders, targetScroll, switchesShowAllInPlace)
             return false
         }
 
@@ -1054,20 +1060,34 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         return true
     }
 
+    // from one "Show all folders content" to another only the media changes, going through the main screen is slow
+    private fun canSwitchShowAllInPlace(targetSpaceId: String): Boolean {
+        // the main screen also opens the default folder under the view when going back to Home like this
+        val opensDefaultFolder = targetSpaceId.isEmpty() && config.defaultFolder.isNotEmpty() &&
+            !config.rememberSpaceDirectory && !config.rememberLastDirectory
+        return mShowAll && isTaskRoot && !opensDefaultFolder && config.getSpaceShowAll(targetSpaceId)
+    }
+
     private fun switchToDirectoryInPlace(
         spaceId: String,
         targetDir: String,
         validSubfolders: ArrayList<String>,
-        targetScroll: ScrollPositionState?
+        targetScroll: ScrollPositionState?,
+        showAll: Boolean = false
     ) {
-        if (mShowAll) {
+        if (showAll) {
+            // leaving a "Show all folders content" screen ends these, keeping the screen must not keep them
+            config.temporarilyShowHidden = false
+            config.tempSkipDeleteConfirmation = false
+            config.tempSkipRecycleBin = false
+        } else if (mShowAll) {
             unregisterFileUpdateListener()
         }
         mDisplayedSpaceId = spaceId
         mParentSubfolders = validSubfolders
         mPath = targetDir
-        mShowAll = false
-        mIsShowAllScreen = false
+        mShowAll = showAll
+        mIsShowAllScreen = showAll
         mWasFullscreenViewOpen = false
         mLastSearchedText = ""
         mPendingScrollRestore = targetScroll
@@ -1191,15 +1211,22 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     }
 
     private fun searchQueryChanged(text: String) {
+        // the directory can be switched in place while the results are being prepared
+        val spaceId = mDisplayedSpaceId
+        val path = mPath
         ensureBackgroundThread {
             try {
                 val filtered = mMedia.filterIsInstance<Medium>()
                     .filterTo(ArrayList()) { it.name.contains(text, true) }
                 filtered.sortBy { !it.name.startsWith(text, true) }
                 val grouped = MediaFetcher(applicationContext).groupMedia(
-                    media = filtered, path = mPath
+                    media = filtered, path = path
                 )
                 runOnUiThread {
+                    if (spaceId != mDisplayedSpaceId || path != mPath) {
+                        return@runOnUiThread
+                    }
+
                     if (grouped.isEmpty()) {
                         binding.mediaEmptyTextPlaceholder.text =
                             getString(org.fossify.commons.R.string.no_items_found)
@@ -1529,7 +1556,8 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             mIsGetVideoIntent && !mIsGetImageIntent,
             mIsGetImageIntent && !mIsGetVideoIntent,
             respectActiveSpace = mRespectActiveSpace,
-            allowIncludeSubfolders = !mIsPickSourceMode
+            allowIncludeSubfolders = !mIsPickSourceMode,
+            fromCachedFolders = mShowAll
         ) {
             val cachedMedia = ArrayList(it)
             synchronized(mMediaRequestLock) {

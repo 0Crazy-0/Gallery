@@ -22,6 +22,9 @@ interface DirectoryOperationsListener {
 
     fun updateDirectories(directories: ArrayList<Directory>)
 
+    // only called while hidden items are not shown, so the folder has to disappear from the screen
+    fun onFolderHidden(path: String) {}
+
     fun onSpaceFoldersChanged() {}
 
     fun onFoldersAddedToSpace(spaceId: String, addedPaths: List<String>) {}

@@ -1355,6 +1355,7 @@ fun Context.getCachedMedia(
     getImagesOnly: Boolean = false,
     respectActiveSpace: Boolean = true,
     allowIncludeSubfolders: Boolean = true,
+    fromCachedFolders: Boolean = false,
     callback: (ArrayList<ThumbnailItem>) -> Unit
 ) {
     ensureBackgroundThread {
@@ -1377,38 +1378,42 @@ fun Context.getCachedMedia(
         } else if (allowIncludeSubfolders && path.isNotEmpty() && config.getFolderIncludeSubfolders(path)) {
             media.addAll(getCachedSubfolderMedia(path, shouldShowHidden))
         } else {
-            val foldersToScan = when {
-                path.isEmpty() -> mediaFetcher.getFoldersToScan(respectActiveSpace = respectActiveSpace)
-                activeSpace == null || path == FAVORITES || path == RECYCLE_BIN -> arrayListOf(path)
-                path.isPathInSpace(activeSpace) -> arrayListOf(path)
-                else -> ArrayList()
-            }
-
-            if (path == FAVORITES) {
-                media.addAll(mediaDB.getFavorites())
-            }
-
-            if (path == RECYCLE_BIN) {
-                media.addAll(getUpdatedDeletedMedia())
-            }
-
-            if (config.filterMedia and TYPE_PORTRAITS != 0) {
-                val foldersToAdd = ArrayList<String>()
-                for (folder in foldersToScan) {
-                    val allFiles = File(folder).listFiles() ?: continue
-                    allFiles.filter { it.name.startsWith("img_", true) && it.isDirectory }.forEach {
-                        foldersToAdd.add(it.absolutePath)
-                    }
+            if (fromCachedFolders && path.isEmpty()) {
+                media.addAll(getVisibleCachedMedia(spaceMatcher, shouldShowHidden))
+            } else {
+                val foldersToScan = when {
+                    path.isEmpty() -> mediaFetcher.getFoldersToScan(respectActiveSpace = respectActiveSpace)
+                    activeSpace == null || path == FAVORITES || path == RECYCLE_BIN -> arrayListOf(path)
+                    path.isPathInSpace(activeSpace) -> arrayListOf(path)
+                    else -> ArrayList()
                 }
-                foldersToScan.addAll(
-                    foldersToAdd.filterNot {
-                        spaceMatcher != null && !spaceMatcher.containsFolder(it)
-                    }
-                )
-            }
 
-            val folders = foldersToScan.distinct()
-            media.addAll(getCachedFolderMedia(folders))
+                if (path == FAVORITES) {
+                    media.addAll(mediaDB.getFavorites())
+                }
+
+                if (path == RECYCLE_BIN) {
+                    media.addAll(getUpdatedDeletedMedia())
+                }
+
+                if (config.filterMedia and TYPE_PORTRAITS != 0) {
+                    val foldersToAdd = ArrayList<String>()
+                    for (folder in foldersToScan) {
+                        val allFiles = File(folder).listFiles() ?: continue
+                        allFiles.filter { it.name.startsWith("img_", true) && it.isDirectory }.forEach {
+                            foldersToAdd.add(it.absolutePath)
+                        }
+                    }
+                    foldersToScan.addAll(
+                        foldersToAdd.filterNot {
+                            spaceMatcher != null && !spaceMatcher.containsFolder(it)
+                        }
+                    )
+                }
+
+                val folders = foldersToScan.distinct()
+                media.addAll(getCachedFolderMedia(folders))
+            }
 
             if (path.isEmpty() && activeSpace != null && !activeSpace.files.isNullOrEmpty()) {
                 val spaceFiles = activeSpace.files.orEmpty()
@@ -1481,6 +1486,60 @@ fun Context.getCachedMedia(
                 }
             }.start()
         } catch (ignored: Exception) {
+        }
+    }
+}
+
+// The cached grid of "Show all folders content". Discovering the folders like the full load does (MediaStore and the
+// folders on disk) keeps the grid empty until it is done, so they come from the cache and are only checked here
+private fun Context.getVisibleCachedMedia(spaceMatcher: SpacePathMatcher?, showHidden: Boolean): List<Medium> {
+    val cachedMedia = try {
+        mediaDB.getAllMedia()
+    } catch (ignored: Exception) {
+        return emptyList()
+    }
+
+    val showPortraits = config.filterMedia and TYPE_PORTRAITS != 0
+    val otgPath = config.OTGPath
+    val isVisible = folderVisibilityCheck(showHidden)
+
+    val folderResults = HashMap<Pair<String, Boolean>, Boolean>()
+    return cachedMedia.filter { medium ->
+        val parentPath = medium.parentPath.ifEmpty { medium.path.getParentPath() }
+        val isPortrait = medium.isPortrait()
+        folderResults.getOrPut(parentPath to isPortrait) {
+            val folder = File(parentPath)
+            when {
+                spaceMatcher != null && !spaceMatcher.containsFolder(parentPath) -> false
+                // USB storage is not part of "Show all folders content"
+                otgPath.isNotEmpty() && parentPath.startsWith(otgPath) -> false
+                !folder.exists() -> false
+                isVisible(parentPath) -> true
+                // burst folders are hidden on their own, their photos and the portrait covers
+                // also show up through the folder holding them
+                showPortraits && folder.name.startsWith("img_", true) && (isPortrait || parentPath.isBurstFolder()) ->
+                    folder.parent?.let { isVisible(it) } == true
+                else -> false
+            }
+        }
+    }
+}
+
+private fun Context.folderVisibilityCheck(showHidden: Boolean): (String) -> Boolean {
+    val excludedPaths = if (config.temporarilyShowExcluded) HashSet() else config.excludedFolders
+    val includedPaths = config.includedFolders
+    val folderNoMediaStatuses = HashMap<String, Boolean>()
+    if (!showHidden) {
+        getNoMediaFoldersSync().forEach { folder ->
+            folderNoMediaStatuses["$folder/$NOMEDIA"] = true
+        }
+    }
+
+    return { folder ->
+        folder.shouldFolderBeVisible(
+            excludedPaths, includedPaths, showHidden, folderNoMediaStatuses
+        ) { path, hasNoMedia ->
+            folderNoMediaStatuses[path] = hasNoMedia
         }
     }
 }
@@ -1966,7 +2025,7 @@ fun Context.updateDirectoryPath(path: String) {
         isPickVideo = getVideosOnly,
         getProperDateTaken = getProperDateTaken,
         getProperLastModified = getProperLastModified,
-        getProperFileSize = getProperFileSize,
+        getProperFileSize = getProperFileSize || sorting and SORT_BY_SIZE != 0,
         favoritePaths = favoritePaths,
         getVideoDurations = false,
         lastModifieds = lastModifieds,
