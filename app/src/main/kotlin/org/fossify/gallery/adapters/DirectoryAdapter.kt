@@ -652,7 +652,12 @@ class DirectoryAdapter(
                 firstDir.apply {
                     path = it
                     name = it.getFilenameFromPath()
-                    tmb = File(it, tmb.getFilenameFromPath()).absolutePath
+                    // the cover of an album that includes its subfolders can be deeper than the folder itself
+                    tmb = if (tmb.startsWith("$sourcePath/")) {
+                        it + tmb.substring(sourcePath.length)
+                    } else {
+                        File(it, tmb.getFilenameFromPath()).absolutePath
+                    }
                 }
                 updateDirs(dirs)
                 ensureBackgroundThread {

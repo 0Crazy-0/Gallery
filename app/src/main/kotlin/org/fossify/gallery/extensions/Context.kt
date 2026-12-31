@@ -1966,7 +1966,7 @@ fun Context.updateDirectoryPath(path: String) {
         isPickVideo = getVideosOnly,
         getProperDateTaken = getProperDateTaken,
         getProperLastModified = getProperLastModified,
-        getProperFileSize = getProperFileSize,
+        getProperFileSize = getProperFileSize || sorting and SORT_BY_SIZE != 0,
         favoritePaths = favoritePaths,
         getVideoDurations = false,
         lastModifieds = lastModifieds,

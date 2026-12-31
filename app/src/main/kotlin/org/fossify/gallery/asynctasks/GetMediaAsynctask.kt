@@ -55,6 +55,9 @@ class GetMediaAsynctask(
         }
     }
 
+    /** For callers that are already off the main thread and want the media right away. */
+    fun fetchMediaBlocking() = fetchMedia()
+
     private fun fetchMedia(): ArrayList<ThumbnailItem> {
         val pathToUse = if (showAll) SHOW_ALL else mPath
         val folderGrouping = context.config.getFolderGrouping(pathToUse)

@@ -154,6 +154,7 @@ import org.fossify.gallery.extensions.updateDBDirectory
 import org.fossify.gallery.extensions.updateWidgets
 import org.fossify.gallery.extensions.validateSubfoldersForSpace
 import org.fossify.gallery.helpers.ANIMATE_DRAWER_CLOSE_ON_ENTER
+import org.fossify.gallery.helpers.IncludeSubfoldersCovers
 import org.fossify.gallery.helpers.MediaThumbnailBoundsRegistry
 import org.fossify.gallery.helpers.DESTINATION_SOURCE_PATH
 import org.fossify.gallery.helpers.DIRECTORY
@@ -352,6 +353,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     }
     private var mZoomListener: MyRecyclerView.MyZoomListener? = null
     private var mLastMediaFetcher: MediaFetcher? = null
+    private val mIncludeSubfoldersCovers by lazy { IncludeSubfoldersCovers(applicationContext) }
     private var mSpaceMediaTask: GetMediaAsynctask? = null
     private var mFolderMediaTask: GetMediaAsynctask? = null
     private var mDirs = ArrayList<Directory>()
@@ -2489,6 +2491,14 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
 
         var isPlaceholderVisible = dirs.isEmpty()
 
+        val getImages = mIsPickImageIntent || mIsGetImageContentIntent
+        val getVideos = mIsPickVideoIntent || mIsGetVideoContentIntent
+        val getImagesOnly = getImages && !getVideos
+        val getVideosOnly = getVideos && !getImages
+        if (!mIsInPickMode) {
+            mIncludeSubfoldersCovers.loadCached(dirs, getImagesOnly, getVideosOnly)
+        }
+
         runOnUiThread {
             if (!isCurrentDirectoryFetch(fetchIdentity.generation)) {
                 return@runOnUiThread
@@ -2512,10 +2522,6 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 mLastMediaFetcher = it
             }
         }
-        val getImages = mIsPickImageIntent || mIsGetImageContentIntent
-        val getVideos = mIsPickVideoIntent || mIsGetVideoContentIntent
-        val getImagesOnly = getImages && !getVideos
-        val getVideosOnly = getVideos && !getImages
         val favoritePaths = getFavoritePaths()
         val hiddenString = getString(R.string.hidden)
         val albumCovers = config.parseAlbumCovers()
@@ -2596,7 +2602,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                     isPickVideo = getVideosOnly,
                     getProperDateTaken = getProperDateTaken,
                     getProperLastModified = getProperLastModified,
-                    getProperFileSize = getProperFileSize,
+                    getProperFileSize = getProperFileSize || sorting and SORT_BY_SIZE != 0,
                     favoritePaths = favoritePaths,
                     getVideoDurations = false,
                     lastModifieds = lastModifieds,
@@ -2768,7 +2774,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 isPickVideo = getVideosOnly,
                 getProperDateTaken = getProperDateTaken,
                 getProperLastModified = getProperLastModified,
-                getProperFileSize = getProperFileSize,
+                getProperFileSize = getProperFileSize || sorting and SORT_BY_SIZE != 0,
                 favoritePaths = favoritePaths,
                 getVideoDurations = false,
                 lastModifieds = lastModifieds,
@@ -2845,6 +2851,12 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
         if (config.appRunCount > 1) {
             checkLastMediaChanged()
+        }
+
+        if (!mIsInPickMode) {
+            mIncludeSubfoldersCovers.refresh(dirs, getImagesOnly, getVideosOnly) {
+                shouldContinueDirectoryFetch(fetchIdentity)
+            }
         }
 
         val validatedDirs = ArrayList(dirs)
@@ -3348,6 +3360,10 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             activeSpace = activeSpace,
             includeCurrentFolder = !showFolderMedia && !mIsPickDestinationIntent
         ))
+        // in pick mode these albums are browsed by subfolder, so their cover stays as it is
+        if (!mIsInPickMode) {
+            dirsToShow = mIncludeSubfoldersCovers.applyTo(dirsToShow)
+        }
         var spaceMediaToShow = when {
             mIsPickDestinationIntent -> ArrayList()
             showFolderMedia -> getFolderMediaToShow(targetPathPrefix, activeSpace)
