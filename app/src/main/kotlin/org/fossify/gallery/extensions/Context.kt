@@ -1762,6 +1762,8 @@ fun Context.updateFavorite(path: String, isFavorite: Boolean) {
         } else {
             favoritesDB.deleteFavoritePath(path)
         }
+        // the cached media is listed by this flag, keep it in step with the favorites
+        mediaDB.updateFavorite(path, isFavorite)
     } catch (e: Exception) {
         toast(org.fossify.commons.R.string.unknown_error_occurred)
     }

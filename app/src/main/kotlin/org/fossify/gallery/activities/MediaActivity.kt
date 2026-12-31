@@ -1592,7 +1592,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             shouldLoadCached = !mLoadedInitialPhotos
             mLoadedInitialPhotos = true
             if (!shouldLoadCached) {
-                startAsyncTask(requestId, ArrayList(mMedia))
+                startAsyncTask(requestId, knownMedia = ArrayList(mMedia))
                 return
             }
         }
@@ -1618,14 +1618,15 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
                 } else {
                     gotMedia(ArrayList(cachedMedia), true)
                 }
-                startAsyncTask(requestId, cachedMedia)
+                startAsyncTask(requestId, knownMedia = cachedMedia, cleanupCandidates = cachedMedia)
             }
         }
     }
 
     private fun startAsyncTask(
         requestId: Int,
-        cachedMedia: List<ThumbnailItem> = emptyList()
+        knownMedia: List<ThumbnailItem> = emptyList(),
+        cleanupCandidates: List<ThumbnailItem> = emptyList()
     ) {
         mCurrAsyncTask?.stopFetching()
         var task: GetMediaAsynctask? = null
@@ -1647,7 +1648,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
 
                     mCurrAsyncTask = null
 
-                    val preservedMedia = preserveKnownVideoDurations(newMedia, cachedMedia)
+                    val preservedMedia = preserveKnownVideoDurations(newMedia, knownMedia)
                     try {
                         gotMedia(preservedMedia, false)
                     } catch (e: Exception) {
@@ -1657,11 +1658,11 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
 
                 // La limpieza de caché (trabajo pesado en la base de datos) va fuera del lock
                 try {
-                    // remove cached files that are no longer valid for whatever reason
+                    // a file can be left out by the current filters, only a missing one is removed from the cache
                     val newPaths = newMedia.asSequence()
                         .mapNotNull { (it as? Medium)?.path }
                         .toHashSet()
-                    cachedMedia
+                    cleanupCandidates
                         .asSequence()
                         .mapNotNull { it as? Medium }
                         .filter {
@@ -1669,11 +1670,11 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
                                 task?.isExcludedByActiveSpace(it) != true
                         }
                         .forEach {
-                            if (mPath == FAVORITES && getDoesFilePathExist(it.path)) {
-                                favoritesDB.deleteFavoritePath(it.path)
-                                mediaDB.updateFavorite(it.path, false)
-                            } else {
+                            if (!getDoesFilePathExist(it.path, config.OTGPath)) {
                                 mediaDB.deleteMediumPath(it.path)
+                            } else if (mPath == FAVORITES && !favoritesDB.isFavorite(it.path)) {
+                                // it is not a favorite anymore, only the cached flag is behind
+                                mediaDB.updateFavorite(it.path, false)
                             }
                         }
                 } catch (e: Exception) {
