@@ -4,6 +4,15 @@
 
 A personal fork of [Fossify Gallery](https://github.com/FossifyOrg/Gallery) that preserves Fossify Gallery's privacy-first, ad-free photo and video gallery experience.
 
+## Screenshots
+
+<div align="center">
+<img alt="Folders view" src="graphics/folders_screenshot.png" width="23%">
+<img alt="Media viewer" src="graphics/viewer_screenshot.png" width="23%">
+<img alt="Spaces view" src="graphics/spaces_screenshot.png" width="23%">
+<img alt="Quick preview" src="graphics/quick_preview_screenshot.png" width="23%">
+</div>
+
 ## Download
 
 Download the latest signed APK from [GitHub Releases](https://github.com/0Crazy-0/Gallery/releases/latest).
@@ -64,15 +73,6 @@ Resume where you left off with optional settings in **Settings**:
 - **Customization**: Material design with dynamic and custom themes, configurable UI, and customizable action buttons.
 - **Settings Backup**: Export and import your app settings.
 - **Broad Format Support**: JPEG, JPEG XL, PNG, MP4, MKV, RAW, SVG, GIF, AVIF, and more.
-
-## Screenshots
-
-<div align="center">
-<img alt="Folders view" src="graphics/folders_screenshot.png" width="23%">
-<img alt="Media viewer" src="graphics/viewer_screenshot.png" width="23%">
-<img alt="Spaces view" src="graphics/spaces_screenshot.png" width="23%">
-<img alt="Quick preview" src="graphics/quick_preview_screenshot.png" width="23%">
-</div>
 
 ## Credits & Upstream
 
