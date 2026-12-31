@@ -79,6 +79,9 @@ class MediaFetcher(val context: Context) {
                             media.forEach { medium ->
                                 if (medium.path == newMedium.path) {
                                     newMedium.size = medium.size
+                                    if (newMedium.modified <= 1L && medium.modified > 1L) {
+                                        newMedium.modified = medium.modified
+                                    }
                                 }
                             }
                         }

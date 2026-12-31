@@ -134,7 +134,6 @@ class MediaAdapter(
     private val viewType = config.getFolderViewType(settingsPath)
     private val isListViewType = viewType == VIEW_TYPE_LIST
     private var rotatedImagePaths = ArrayList<String>()
-    private var currentMediaHash = media.hashCode()
     private val hasOTGConnected = activity.hasOTGConnected()
 
     private var scrollHorizontally = config.scrollHorizontally
@@ -809,7 +808,6 @@ class MediaAdapter(
                     } else {
                         refreshActionMode()
                     }
-                    currentMediaHash = media.hashCode()
                 }
 
                 val movesToBin = config.useRecycleBin && !skipRecycleBin &&
@@ -844,13 +842,46 @@ class MediaAdapter(
 
     private fun getItemWithKey(key: Int): Medium? = media.firstOrNull { (it as? Medium)?.path?.hashCode() == key } as? Medium
 
+    @android.annotation.SuppressLint("NotifyDataSetChanged")
     fun updateMedia(newMedia: ArrayList<ThumbnailItem>) {
+        val oldMedia = media
         val thumbnailItems = ArrayList(newMedia)
-        if (thumbnailItems.hashCode() != currentMediaHash) {
-            currentMediaHash = thumbnailItems.hashCode()
+        if (oldMedia.size != thumbnailItems.size) {
             media = thumbnailItems
             notifyDataSetChanged()
             finishActMode()
+            return
+        }
+
+        val changedIndices = ArrayList<Int>()
+        for (i in thumbnailItems.indices) {
+            val oldItem = oldMedia[i]
+            val newItem = thumbnailItems[i]
+            val changed = when {
+                oldItem is Medium && newItem is Medium -> oldItem.hasVisualChangeComparedTo(newItem)
+                else -> oldItem != newItem
+            }
+            if (changed) {
+                changedIndices.add(i)
+            }
+        }
+
+        media = thumbnailItems
+        if (changedIndices.isEmpty()) {
+            return
+        }
+
+        // If paths changed order/membership or many items changed, fall back to a full refresh.
+        val structuralChange = changedIndices.any { idx ->
+            val oldItem = oldMedia[idx]
+            val newItem = thumbnailItems[idx]
+            oldItem.javaClass != newItem.javaClass || (oldItem is Medium && newItem is Medium && oldItem.path != newItem.path)
+        }
+        if (structuralChange || changedIndices.size > thumbnailItems.size / 2) {
+            notifyDataSetChanged()
+            finishActMode()
+        } else {
+            changedIndices.forEach { notifyItemChanged(it) }
         }
     }
 
