@@ -86,6 +86,12 @@ android {
                 signingConfig = signingConfigs.getByName("release")
             }
         }
+        create("preview") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".preview"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks.add("release")
+        }
     }
 
     flavorDimensions.add("licensing")
