@@ -3434,7 +3434,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 if (mIsPickDestinationIntent) {
                     val clickedDir = it as? Directory ?: return@DirectoryAdapter
                     val path = clickedDir.path
-                    if (clickedDir.subfoldersCount == 0 || !isGroupDirectSubfolders) {
+                    if (clickedDir.subfoldersCount == 0 || !config.getSpaceGroupDirectSubfolders()) {
                         confirmDestination(path)
                     } else {
                         mScreenTransition.play(isClosing = false, backgroundColor = getProperBackgroundColor()) {
