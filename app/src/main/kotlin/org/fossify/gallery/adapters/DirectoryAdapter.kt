@@ -276,6 +276,7 @@ class DirectoryAdapter(
             menu.findItem(R.id.cab_move_to_bottom)?.isVisible = hasDirs && !hasMedia && isDragAndDropping
             menu.findItem(R.id.cab_change_order)?.isVisible = hasDirs && !hasMedia && dirs.size > 1
             menu.findItem(R.id.cab_rename)?.isVisible = isOneMediaSelected || isOneDirSelected
+            menu.findItem(R.id.cab_change_cover_image)?.isVisible = isOneDirSelected
             menu.findItem(R.id.cab_edit)?.isVisible = isOneMediaSelected && firstMedia != null && firstMedia.type != TYPE_SVGS && firstMedia.type != TYPE_VIDEOS
             menu.findItem(R.id.cab_open_with)?.isVisible = isOneMediaSelected
             menu.findItem(R.id.cab_set_as)?.isVisible = isOneMediaSelected && firstMedia != null && firstMedia.type != TYPE_VIDEOS

@@ -136,6 +136,7 @@ class VaultActivity : SimpleActivity() {
     private var pendingClearLegacyLocks = false
     private var pendingKeys: PendingVaultKeys? = null
     private var pickSourceTargetAlbumId: String? = null
+    private var pickCoverTargetAlbumId: String? = null
     private var pickDestinationSelection: VaultSelection? = null
     private var pickDestinationIsCopy = false
     private var pickModeSavedAlbumId: String? = null
@@ -148,9 +149,11 @@ class VaultActivity : SimpleActivity() {
 
     private fun isPickSourceMode() = pickSourceTargetAlbumId != null
 
+    private fun isPickCoverMode() = pickCoverTargetAlbumId != null
+
     private fun isPickDestinationMode() = pickDestinationSelection != null
 
-    private fun isInPickMode() = isPickSourceMode() || isPickDestinationMode()
+    private fun isInPickMode() = isPickSourceMode() || isPickCoverMode() || isPickDestinationMode()
 
     private fun currentAlbumPrefKey(): String = currentAlbumId?.let { "$VAULT_PATH_PREFIX$it" } ?: VAULT_ROOT_PREF_KEY
 
@@ -1291,7 +1294,9 @@ class VaultActivity : SimpleActivity() {
             val own = ownItems(album.id)
             val subtree = subtreeItems(album.id)
             val shownItems = own.ifEmpty { subtree }
-            val cover = albumCover(album.id, filter, own, visibleIds) ?: shownItems.maxByOrNull { it.modified }
+            val cover = album.coverItemId?.let { id -> contents.items.firstOrNull { it.id == id } }
+                ?: albumCover(album.id, filter, own, visibleIds)
+                ?: shownItems.maxByOrNull { it.modified }
             val albumMedia = shownItems.mapTo(ArrayList()) { it.toMedium("$VAULT_PATH_PREFIX${it.id}") }
             val size = shownItems.sumOf { it.size }
             val dirPath = "$VAULT_PATH_PREFIX${album.id}"
@@ -1403,6 +1408,7 @@ class VaultActivity : SimpleActivity() {
                     val itemId = clicked.path.removePrefix(VAULT_PATH_PREFIX)
                     when {
                         isPickSourceMode() -> togglePickedSourceItem(itemId)
+                        isPickCoverMode() -> confirmPickCover(itemId)
                         isPickDestinationMode() -> Unit
                         else -> openViewer(itemId, sortedLoose.map { it.id })
                     }
@@ -1527,6 +1533,7 @@ class VaultActivity : SimpleActivity() {
             val itemId = medium.path.removePrefix(VAULT_PATH_PREFIX)
             when {
                 isPickSourceMode() -> togglePickedSourceItem(itemId)
+                isPickCoverMode() -> confirmPickCover(itemId)
                 isPickDestinationMode() -> Unit
                 else -> openViewer(itemId, orderedIds)
             }
@@ -1606,6 +1613,14 @@ class VaultActivity : SimpleActivity() {
             R.id.cab_vault_retrieve -> startRetrieve(selection)
             R.id.cab_pin -> setAlbumsPinned(albumIds, isPinned = true)
             R.id.cab_unpin -> setAlbumsPinned(albumIds, isPinned = false)
+            R.id.cab_select_photo -> {
+                val albumId = albumIds.firstOrNull() ?: return
+                startPickCoverForAlbum(albumId)
+            }
+            R.id.cab_use_default -> {
+                val albumId = albumIds.firstOrNull() ?: return
+                setAlbumCover(albumId, coverItemId = null)
+            }
             R.id.cab_rename -> {
                 val albumId = albumIds.firstOrNull()
                 if (albumId != null && itemIds.isEmpty()) {
@@ -2024,6 +2039,18 @@ class VaultActivity : SimpleActivity() {
                 ViewCompat.requestApplyInsets(binding.vaultPickFabHolder)
             }
 
+            isPickCoverMode() -> {
+                val targetName = contents.albums.firstOrNull { it.id == pickCoverTargetAlbumId }?.name.orEmpty()
+                binding.vaultPickIcon.setImageResource(R.drawable.ic_files_vector)
+                binding.vaultPickTitle.setText(org.fossify.commons.R.string.select_photo)
+                binding.vaultPickTargetPath.text = targetName
+                binding.vaultPickHeaderHolder.beVisible()
+                binding.vaultPickCancelFab.beVisible()
+                binding.vaultPickConfirmFab.beGone()
+                binding.vaultPickFabHolder.beVisible()
+                ViewCompat.requestApplyInsets(binding.vaultPickFabHolder)
+            }
+
             isPickDestinationMode() -> {
                 val isCopy = pickDestinationIsCopy
                 binding.vaultPickIcon.setImageResource(
@@ -2156,11 +2183,29 @@ class VaultActivity : SimpleActivity() {
         pickModeSavedAlbumId = currentAlbumId
         pickModeSavedShowAll = showAllMedia
         pickSourceTargetAlbumId = targetAlbumId
+        pickCoverTargetAlbumId = null
         pickDestinationSelection = null
         pickedSourceItemIds.clear()
         navigate(isClosing = false) {
             showAllMedia = false
             currentAlbumId = null
+        }
+    }
+
+    private fun startPickCoverForAlbum(targetAlbumId: String) {
+        finishSelectionMode()
+        if (binding.vaultMenu.isSearchOpen) {
+            binding.vaultMenu.closeSearch()
+        }
+        pickModeSavedAlbumId = currentAlbumId
+        pickModeSavedShowAll = showAllMedia
+        pickSourceTargetAlbumId = null
+        pickCoverTargetAlbumId = targetAlbumId
+        pickDestinationSelection = null
+        pickedSourceItemIds.clear()
+        navigate(isClosing = false) {
+            showAllMedia = false
+            currentAlbumId = targetAlbumId
         }
     }
 
@@ -2172,6 +2217,7 @@ class VaultActivity : SimpleActivity() {
         pickModeSavedAlbumId = currentAlbumId
         pickModeSavedShowAll = showAllMedia
         pickSourceTargetAlbumId = null
+        pickCoverTargetAlbumId = null
         pickDestinationSelection = selection
         pickDestinationIsCopy = isCopyOperation
         pickedSourceItemIds.clear()
@@ -2193,11 +2239,41 @@ class VaultActivity : SimpleActivity() {
 
     private fun resetPickMode() {
         pickSourceTargetAlbumId = null
+        pickCoverTargetAlbumId = null
         pickDestinationSelection = null
         pickDestinationIsCopy = false
         pickModeSavedAlbumId = null
         pickModeSavedShowAll = false
         pickedSourceItemIds.clear()
+    }
+
+    private fun confirmPickCover(itemId: String) {
+        val targetAlbumId = pickCoverTargetAlbumId ?: return
+        val savedAlbumId = pickModeSavedAlbumId
+        val savedShowAll = pickModeSavedShowAll
+        resetPickMode()
+        currentAlbumId = savedAlbumId
+        showAllMedia = savedShowAll
+        ensureBackgroundThread {
+            vault.engine.setAlbumCover(targetAlbumId, itemId)
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    loadContents()
+                }
+            }
+        }
+    }
+
+    private fun setAlbumCover(albumId: String, coverItemId: String?) {
+        finishSelectionMode()
+        ensureBackgroundThread {
+            vault.engine.setAlbumCover(albumId, coverItemId)
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    loadContents()
+                }
+            }
+        }
     }
 
     private fun confirmPickSource() {

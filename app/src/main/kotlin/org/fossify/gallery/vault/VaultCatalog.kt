@@ -123,6 +123,7 @@ private fun DataOutputStream.writeAlbum(album: VaultAlbum) {
     writeInt(album.sortOrder)
     writeBoolean(album.isPinned)
     writeBoolean(album.keepWhenEmpty)
+    writeUTF(album.coverItemId.orEmpty())
 }
 
 private fun DataInputStream.readAlbum(id: String) = VaultAlbum(
@@ -133,5 +134,6 @@ private fun DataInputStream.readAlbum(id: String) = VaultAlbum(
     // albums saved before sort order was stored end right here
     sortOrder = if (available() > 0) readInt() else -1,
     isPinned = available() > 0 && readBoolean(),
-    keepWhenEmpty = available() > 0 && readBoolean()
+    keepWhenEmpty = available() > 0 && readBoolean(),
+    coverItemId = if (available() > 0) readUTF().ifEmpty { null } else null
 )

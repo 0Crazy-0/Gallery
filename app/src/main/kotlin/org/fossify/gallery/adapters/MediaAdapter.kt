@@ -227,6 +227,7 @@ class MediaAdapter(
             menu.findItem(R.id.cab_move_to_top)?.isVisible = false
             menu.findItem(R.id.cab_move_to_bottom)?.isVisible = false
             menu.findItem(R.id.cab_change_order)?.isVisible = false
+            menu.findItem(R.id.cab_change_cover_image)?.isVisible = false
             val showBar = selectedItems.isNotEmpty() && !isPickSourceMode
             onSelectionActionStateChanged?.invoke(
                 SelectionActionState(
