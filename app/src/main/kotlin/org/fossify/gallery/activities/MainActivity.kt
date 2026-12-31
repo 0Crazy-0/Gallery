@@ -3570,7 +3570,9 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
 
         if (path == tempFolderPath || createdFolders.any { it.equals(path, true) }) {
-            return getDoesFilePathExist(path, config.OTGPath) && isFolderWithoutMediaFiles(path, fallback = true)
+            // a media filename alone is not enough, the file can still be pending if the scan could not load it
+            return getDoesFilePathExist(path, config.OTGPath) &&
+                (curMedia.isEmpty() || isFolderWithoutMediaFiles(path, fallback = true))
         }
 
         // the files can be missing because of the active space or media filters, that does not make the folder empty

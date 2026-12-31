@@ -842,9 +842,10 @@ fun Context.addTempFolderIfNeeded(
                     path = path,
                     fallback = !isListedWithMedia
                 )
-                if (!isEmpty && !includePendingEmptyFolders) {
+                // media files that are not listed yet can still be pending, so the folder stays tracked
+                if (!isEmpty && isListedWithMedia) {
                     nonEmptyFolders.add(path)
-                } else if (isEmpty || !isListedWithMedia) {
+                } else if (isEmpty || includePendingEmptyFolders) {
                     val isVisible = path.shouldFolderBeVisible(
                         excludedPaths = excludedPaths,
                         includedPaths = includedPaths,
@@ -857,8 +858,6 @@ fun Context.addTempFolderIfNeeded(
                     if (isVisible) {
                         emptyFolderPaths.add(path)
                     }
-                } else {
-                    nonEmptyFolders.add(path)
                 }
             }
             if (nonEmptyFolders.isNotEmpty()) {
