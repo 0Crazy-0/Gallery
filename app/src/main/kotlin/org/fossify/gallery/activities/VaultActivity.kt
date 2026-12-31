@@ -85,6 +85,7 @@ import org.fossify.gallery.vault.VaultDialogs
 import org.fossify.gallery.vault.VaultImageRef
 import org.fossify.gallery.vault.VaultInternalTransferReport
 import org.fossify.gallery.vault.VaultItem
+import org.fossify.gallery.vault.VaultItemState
 import org.fossify.gallery.vault.VaultRenameResult
 import org.fossify.gallery.vault.VaultScreenTransition
 import org.fossify.gallery.vault.VaultSelection
@@ -1327,7 +1328,9 @@ class VaultActivity : SimpleActivity() {
         val looseItems = if (isPickDestinationMode()) {
             emptyList()
         } else {
-            ownItems(currentAlbumId).filter { query.isEmpty() || it.name.lowercase().contains(query) }
+            ownItems(currentAlbumId).filter {
+                canBeListed(it) && (query.isEmpty() || it.name.lowercase().contains(query))
+            }
         }
         val sortedLoose = sortItems(looseItems, VAULT_ROOT_PREF_KEY)
         val looseMedia = ArrayList<Medium>()
@@ -1466,7 +1469,7 @@ class VaultActivity : SimpleActivity() {
         }
 
         val filtered = sourceItems.filter { item ->
-            item.type and filter != 0 && (query.isEmpty() || item.name.lowercase().contains(query))
+            canBeListed(item) && item.type and filter != 0 && (query.isEmpty() || item.name.lowercase().contains(query))
         }
         val prefKey = currentPrefKey()
         val sorted = sortItems(filtered, prefKey)
@@ -1550,6 +1553,9 @@ class VaultActivity : SimpleActivity() {
         binding.vaultGrid.adapter = adapter
         updatePickUi(showEmptyAlbumAdd = showEmptyAlbumAdd)
     }
+
+    // a failed restore can leave an item listed that is not stored, which cannot be used as a cover
+    private fun canBeListed(item: VaultItem) = !isPickCoverMode() || item.state == VaultItemState.STORED
 
     private fun VaultItem.toThumbnailRef() = VaultImageRef(
         id = id,
@@ -2257,9 +2263,12 @@ class VaultActivity : SimpleActivity() {
             currentAlbumId = savedAlbumId
         }
         ensureBackgroundThread {
-            vault.engine.setAlbumCover(targetAlbumId, itemId)
+            val isCoverSet = vault.engine.setAlbumCover(targetAlbumId, itemId)
             runOnUiThread {
                 if (!isFinishing && !isDestroyed) {
+                    if (!isCoverSet) {
+                        toast(R.string.vault_cover_failed, Toast.LENGTH_LONG)
+                    }
                     loadContents()
                 }
             }
