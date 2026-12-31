@@ -799,7 +799,8 @@ fun Context.isFolderWithoutMediaFiles(path: String, fallback: Boolean): Boolean 
 fun Context.addTempFolderIfNeeded(
     dirs: ArrayList<Directory>,
     respectActiveSpace: Boolean = false,
-    includeCreatedFolders: Boolean = true
+    includeCreatedFolders: Boolean = true,
+    includePendingEmptyFolders: Boolean = false
 ): ArrayList<Directory> {
     var tempFolderPath = config.tempFolderPath
     val activeSpace = if (respectActiveSpace) config.getActiveSpace() else null
@@ -836,13 +837,14 @@ fun Context.addTempFolderIfNeeded(
 
             val nonEmptyFolders = ArrayList<String>()
             existingFolders.forEach { path ->
+                val isListedWithMedia = dirs.any { it.path.equals(path, true) && it.mediaCnt > 0 }
                 val isEmpty = isFolderWithoutMediaFiles(
                     path = path,
-                    fallback = dirs.none { it.path.equals(path, true) && it.mediaCnt > 0 }
+                    fallback = !isListedWithMedia
                 )
-                if (!isEmpty) {
+                if (!isEmpty && !includePendingEmptyFolders) {
                     nonEmptyFolders.add(path)
-                } else {
+                } else if (isEmpty || !isListedWithMedia) {
                     val isVisible = path.shouldFolderBeVisible(
                         excludedPaths = excludedPaths,
                         includedPaths = includedPaths,
@@ -855,6 +857,8 @@ fun Context.addTempFolderIfNeeded(
                     if (isVisible) {
                         emptyFolderPaths.add(path)
                     }
+                } else {
+                    nonEmptyFolders.add(path)
                 }
             }
             if (nonEmptyFolders.isNotEmpty()) {
@@ -864,7 +868,7 @@ fun Context.addTempFolderIfNeeded(
     }
 
     if (includeCreatedFolders && activeSpace != null) {
-        getEmptyFoldersAddedToSpace(activeSpace, dirs).forEach { path ->
+        getEmptyFoldersAddedToSpace(activeSpace, dirs, includePendingEmptyFolders).forEach { path ->
             if (emptyFolderPaths.none { it.equals(path, true) }) {
                 emptyFolderPaths.add(path)
             }
@@ -909,7 +913,11 @@ fun Context.addTempFolderIfNeeded(
  * The folders added by hand to the space that have no media at all, nothing else would list them. A folder that only
  * has media in its subfolders is not one of them, it is listed as the group of those subfolders.
  */
-private fun Context.getEmptyFoldersAddedToSpace(space: Space, dirs: List<Directory>): List<String> {
+private fun Context.getEmptyFoldersAddedToSpace(
+    space: Space,
+    dirs: List<Directory>,
+    includePendingEmptyFolders: Boolean = false
+): List<String> {
     if (config.filterMedia == 0) {
         return emptyList()
     }
@@ -948,7 +956,7 @@ private fun Context.getEmptyFoldersAddedToSpace(space: Space, dirs: List<Directo
                 folderNoMediaStatuses[noMediaPath] = hasNoMedia
             }
             // when the folder cannot be listed it is not known to be empty, so it is left out
-            && isFolderWithoutMediaFiles(path, fallback = false)
+            && (includePendingEmptyFolders || isFolderWithoutMediaFiles(path, fallback = false))
             // an unknown subtree is not taken as empty
             && hasMediaInSubfolders(path, shouldShowHidden) == false
     }
@@ -1311,8 +1319,7 @@ fun Context.getCachedDirectories(
                 (showEmptyFolders
                         && it.types == 0
                         && !it.areFavorites()
-                        && !it.isRecycleBin()
-                        && isFolderWithoutMediaFiles(it.path, fallback = true))
+                        && !it.isRecycleBin())
                         || (filterMedia and TYPE_IMAGES != 0 && it.types and TYPE_IMAGES != 0)
                         || (filterMedia and TYPE_VIDEOS != 0 && it.types and TYPE_VIDEOS != 0)
                         || (filterMedia and TYPE_GIFS != 0 && it.types and TYPE_GIFS != 0)

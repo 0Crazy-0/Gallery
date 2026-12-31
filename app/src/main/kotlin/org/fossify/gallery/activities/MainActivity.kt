@@ -1316,7 +1316,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 addTempFolderIfNeeded(
                     dirs = it,
                     respectActiveSpace = respectActiveSpace,
-                    includeCreatedFolders = includeEmptyFolders
+                    includeCreatedFolders = includeEmptyFolders,
+                    includePendingEmptyFolders = includeEmptyFolders
                 ),
                 fetchIdentity
             )
@@ -2179,23 +2180,24 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         // folders created inside an already included folder are part of the space, nothing to add
         val activeSpace = config.getActiveSpace()
         if (activeSpace != null && config.addFolderToSpace(activeSpace.id, newFolderPath)) {
-            onFoldersAddedToSpace(activeSpace.id, listOf(newFolderPath))
-        } else {
-            val fetchIdentity = captureDirectoryFetchIdentity()
-            val respectActiveSpace = true
-            val baseDirs = synchronized(mDirsFetchLock) {
-                if (mDirs.isNotEmpty()) {
-                    ArrayList(mDirs)
-                } else {
-                    getCurrentlyDisplayedDirs()
-                }
+            mSpacesDrawerHelper?.refresh()
+            refreshMenuItems()
+        }
+
+        val fetchIdentity = captureDirectoryFetchIdentity()
+        val respectActiveSpace = true
+        val baseDirs = synchronized(mDirsFetchLock) {
+            if (mDirs.isNotEmpty()) {
+                ArrayList(mDirs)
+            } else {
+                getCurrentlyDisplayedDirs()
             }
-            ensureBackgroundThread {
-                gotDirectories(
-                    addTempFolderIfNeeded(baseDirs, respectActiveSpace = respectActiveSpace),
-                    fetchIdentity
-                )
-            }
+        }
+        ensureBackgroundThread {
+            gotDirectories(
+                addTempFolderIfNeeded(baseDirs, respectActiveSpace = respectActiveSpace),
+                fetchIdentity
+            )
         }
     }
 
@@ -2679,17 +2681,18 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 val createdFolderPaths = createdFolders.filter { it.equals(directory.path, true) }
                 if (visibleMedia.isNotEmpty() && createdFolderPaths.isNotEmpty()) {
                     config.removeAppCreatedFolders(createdFolderPaths)
-                    if (!isFilteredBySpace) {
-                        try {
-                            directoryDB.insert(directory)
-                        } catch (ignored: Exception) {
-                        }
-                    }
                 }
 
                 // update directories and media files in the local db, delete invalid items. Intentionally creating a new thread
                 if (!isFilteredBySpace) {
-                    updateDBDirectory(directory)
+                    if (visibleMedia.isNotEmpty() && (createdFolderPaths.isNotEmpty() || previousDir.mediaCnt == 0)) {
+                        try {
+                            directoryDB.insert(directory)
+                        } catch (ignored: Exception) {
+                        }
+                    } else {
+                        updateDBDirectory(directory)
+                    }
                 }
                 if (!directory.isRecycleBin() && !directory.areFavorites()) {
                     Thread {
@@ -2725,6 +2728,15 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 val dirsToRemove = dirs.filter { dirPathsToRemove.contains(it.path) }
                 dirsToRemove.forEach {
                     directoryDB.deleteDirPath(it.path)
+                }
+                val removedCreatedFolders = createdFolders.filter { created ->
+                    dirPathsToRemove.any { it.equals(created, true) }
+                }
+                if (removedCreatedFolders.isNotEmpty()) {
+                    config.removeAppCreatedFolders(removedCreatedFolders)
+                }
+                if (tempFolderPath.isNotEmpty() && dirPathsToRemove.any { it.equals(tempFolderPath, true) }) {
+                    config.tempFolderPath = ""
                 }
                 val dirsToHide = dirs.filter { dirPathsToHide.contains(it.path) }
                 dirs.removeAll((dirsToRemove + dirsToHide).toSet())
@@ -3558,7 +3570,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
 
         if (path == tempFolderPath || createdFolders.any { it.equals(path, true) }) {
-            return true
+            return getDoesFilePathExist(path, config.OTGPath) && isFolderWithoutMediaFiles(path, fallback = true)
         }
 
         // the files can be missing because of the active space or media filters, that does not make the folder empty
