@@ -1503,19 +1503,23 @@ private fun Context.getVisibleCachedMedia(spaceMatcher: SpacePathMatcher?, showH
     val otgPath = config.OTGPath
     val isVisible = folderVisibilityCheck(showHidden)
 
-    val folderResults = HashMap<String, Boolean>()
+    val folderResults = HashMap<Pair<String, Boolean>, Boolean>()
     return cachedMedia.filter { medium ->
         val parentPath = medium.parentPath.ifEmpty { medium.path.getParentPath() }
-        folderResults.getOrPut(parentPath) {
+        val isPortrait = medium.isPortrait()
+        folderResults.getOrPut(parentPath to isPortrait) {
             val folder = File(parentPath)
             when {
                 spaceMatcher != null && !spaceMatcher.containsFolder(parentPath) -> false
                 // USB storage is not part of "Show all folders content"
                 otgPath.isNotEmpty() && parentPath.startsWith(otgPath) -> false
                 !folder.exists() -> false
-                // burst folders are hidden on their own, their photos show up through the folder holding them
-                showPortraits && folder.name.startsWith("img_", true) -> folder.parent?.let { isVisible(it) } == true
-                else -> isVisible(parentPath)
+                isVisible(parentPath) -> true
+                // burst folders are hidden on their own, their photos and the portrait covers
+                // also show up through the folder holding them
+                showPortraits && folder.name.startsWith("img_", true) && (isPortrait || parentPath.isBurstFolder()) ->
+                    folder.parent?.let { isVisible(it) } == true
+                else -> false
             }
         }
     }
