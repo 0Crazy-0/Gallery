@@ -193,6 +193,7 @@ import org.fossify.gallery.helpers.SHOW_TEMP_HIDDEN_DURATION
 import org.fossify.gallery.helpers.SPACE_FILES
 import org.fossify.gallery.helpers.SPACE_PARENT_SUBFOLDERS
 import org.fossify.gallery.helpers.SpacePathMatcher
+import org.fossify.gallery.helpers.SpaceSwitchInteractionGuard
 import org.fossify.gallery.helpers.SpaceSwitchTransition
 import org.fossify.gallery.helpers.SpacesDrawerHelper
 import org.fossify.gallery.helpers.SelectionActionBarHelper
@@ -317,6 +318,13 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     private var mResetMainScrollOnNextUpdate = false
     private val mScreenTransition by lazy { VaultScreenTransition(this, binding.root) }
     private val mSpaceSwitchTransition by lazy { SpaceSwitchTransition(this, binding.directoriesHolder) }
+    private val mSpaceSwitchInteractionGuard by lazy {
+        SpaceSwitchInteractionGuard(
+            recyclerView = binding.directoriesGrid,
+            refreshLayout = binding.directoriesRefreshLayout,
+            fastScroller = binding.directoriesFastscroller
+        )
+    }
 
     private var mDateFormat = ""
     private var mTimeFormat = ""
@@ -697,7 +705,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
 
         binding.directoriesFastscroller.updateColors(primaryColor)
-        binding.directoriesRefreshLayout.isEnabled = config.enablePullToRefresh
+        binding.directoriesRefreshLayout.isEnabled =
+            config.enablePullToRefresh && !mSpaceSwitchInteractionGuard.isInteractionLocked()
         getRecyclerAdapter()?.apply {
             dateFormat = config.dateFormat
             timeFormat = getTimeFormat()
@@ -1003,7 +1012,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         binding.mainMenu.onSearchTextChangedListener = { text ->
             setupAdapter(mDirsIgnoringSearch, text)
             binding.directoriesRefreshLayout.isEnabled =
-                text.isEmpty() && config.enablePullToRefresh
+                text.isEmpty() && config.enablePullToRefresh && !mSpaceSwitchInteractionGuard.isInteractionLocked()
             binding.directoriesSwitchSearching.beVisibleIf(!mIsInPickMode && text.isNotEmpty())
         }
 
@@ -3415,6 +3424,9 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 spaceMediaToShow,
                 isGroupDirectSubfolders
             ) {
+                if (mSpaceSwitchInteractionGuard.isInteractionLocked()) {
+                    return@DirectoryAdapter
+                }
                 if (mIsPickDestinationIntent) {
                     val clickedDir = it as? Directory ?: return@DirectoryAdapter
                     val path = clickedDir.path
@@ -3474,7 +3486,12 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                     mIsGridBehindNavigation = false
                     setupScrollDirection()
                     restoreMainScrollIfPending(textToSearch)
-                    mSpaceSwitchTransition.play()
+                    if (fetchGeneration != null) {
+                        mSpaceSwitchInteractionGuard.unlock(
+                            binding.mainMenu.getCurrentQuery().isEmpty() && config.enablePullToRefresh
+                        )
+                        mSpaceSwitchTransition.play()
+                    }
 
                     if (config.viewTypeFolders == VIEW_TYPE_LIST && areSystemAnimationsEnabled) {
                         binding.directoriesGrid.scheduleLayoutAnimation()
@@ -3517,7 +3534,12 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                     mIsGridBehindNavigation = false
                 }
                 restoreMainScrollIfPending(textToSearch)
-                mSpaceSwitchTransition.play()
+                if (fetchGeneration != null) {
+                    mSpaceSwitchInteractionGuard.unlock(
+                        binding.mainMenu.getCurrentQuery().isEmpty() && config.enablePullToRefresh
+                    )
+                    mSpaceSwitchTransition.play()
+                }
             }
         }
 
@@ -4224,6 +4246,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         mDirs = ArrayList()
         mDirsIgnoringSearch = ArrayList()
         // keep the current adapter visible until the new space's cached folders arrive so the default background does not flash
+        mSpaceSwitchInteractionGuard.lock()
         mSpaceSwitchTransition.prepare(getProperBackgroundColor())
         getRecyclerAdapter()?.finishActMode()
         mResetMainScrollOnNextUpdate = mPendingMainScrollRestore == null

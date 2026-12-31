@@ -4,12 +4,15 @@ import android.app.Activity
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.provider.Settings
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.view.animation.PathInterpolator
 import android.widget.ImageView
 import androidx.core.graphics.createBitmap
+import androidx.recyclerview.widget.RecyclerView
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 
 /**
  * Plays a calm crossfade when switching spaces in place.
@@ -136,4 +139,52 @@ internal class SpaceSwitchTransition(
         private const val START_FALLBACK_DELAY_MS = 400L
         private const val FINISH_FALLBACK_DELAY_MS = 100L
     }
+}
+
+/**
+ * Disables touch, focus, accessibility, pull-to-refresh, and fast-scroll interactions
+ * on stale adapter content while a space switch is waiting for replacement data.
+ * Intentionally independent from [SpaceSwitchTransition] timeouts and animation settings.
+ */
+internal class SpaceSwitchInteractionGuard(
+    private val recyclerView: RecyclerView,
+    private val refreshLayout: SwipeRefreshLayout,
+    private val fastScroller: View? = null
+) {
+    private var isLocked = false
+    private var savedDescendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+    private var savedImportantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+    private val touchBlocker = object : RecyclerView.SimpleOnItemTouchListener() {
+        override fun onInterceptTouchEvent(rv: RecyclerView, e: MotionEvent): Boolean = true
+    }
+
+    fun lock() {
+        if (isLocked) {
+            refreshLayout.isEnabled = false
+            return
+        }
+        isLocked = true
+        savedDescendantFocusability = refreshLayout.descendantFocusability
+        savedImportantForAccessibility = refreshLayout.importantForAccessibility
+        recyclerView.addOnItemTouchListener(touchBlocker)
+        refreshLayout.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        refreshLayout.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        refreshLayout.clearFocus()
+        refreshLayout.isEnabled = false
+        fastScroller?.isEnabled = false
+    }
+
+    fun unlock(restoreRefreshLayoutEnabled: Boolean) {
+        if (!isLocked) {
+            return
+        }
+        isLocked = false
+        recyclerView.removeOnItemTouchListener(touchBlocker)
+        refreshLayout.descendantFocusability = savedDescendantFocusability
+        refreshLayout.importantForAccessibility = savedImportantForAccessibility
+        fastScroller?.isEnabled = true
+        refreshLayout.isEnabled = restoreRefreshLayoutEnabled
+    }
+
+    fun isInteractionLocked(): Boolean = isLocked
 }

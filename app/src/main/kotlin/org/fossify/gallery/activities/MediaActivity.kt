@@ -147,6 +147,7 @@ import org.fossify.gallery.helpers.SPACE_SCROLL_OFFSET
 import org.fossify.gallery.helpers.SPACE_SCROLL_POSITION
 import org.fossify.gallery.helpers.SelectionActionBarHelper
 import org.fossify.gallery.helpers.SelectionHeaderMorphHelper
+import org.fossify.gallery.helpers.SpaceSwitchInteractionGuard
 import org.fossify.gallery.helpers.SpaceSwitchTransition
 import org.fossify.gallery.helpers.SpacesDrawerHelper
 import org.fossify.gallery.helpers.VIDEO_PLAYER_APP
@@ -198,6 +199,13 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     private var mResetScrollOnNextMedia = false
     private var mIsInitialMediaFetchComplete = false
     private val mSpaceSwitchTransition by lazy { SpaceSwitchTransition(this, binding.mediaHolder) }
+    private val mSpaceSwitchInteractionGuard by lazy {
+        SpaceSwitchInteractionGuard(
+            recyclerView = binding.mediaGrid,
+            refreshLayout = binding.mediaRefreshLayout,
+            fastScroller = binding.mediaFastscroller
+        )
+    }
     private var mSpacesDrawerHelper: SpacesDrawerHelper? = null
     private var mSelectionActionBarHelper: SelectionActionBarHelper? = null
     private var mSelectionHeaderMorphHelper: SelectionHeaderMorphHelper? = null
@@ -391,7 +399,8 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         refreshMenuItems()
 
         binding.mediaFastscroller.updateColors(primaryColor)
-        binding.mediaRefreshLayout.isEnabled = config.enablePullToRefresh
+        binding.mediaRefreshLayout.isEnabled =
+            config.enablePullToRefresh && !mSpaceSwitchInteractionGuard.isInteractionLocked()
         getMediaAdapter()?.apply {
             dateFormat = config.dateFormat
             timeFormat = getTimeFormat()
@@ -553,7 +562,8 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         binding.mediaMenu.onSearchTextChangedListener = { text ->
             mLastSearchedText = text
             searchQueryChanged(text)
-            binding.mediaRefreshLayout.isEnabled = text.isEmpty() && config.enablePullToRefresh
+            binding.mediaRefreshLayout.isEnabled =
+                text.isEmpty() && config.enablePullToRefresh && !mSpaceSwitchInteractionGuard.isInteractionLocked()
         }
 
         binding.mediaMenu.requireToolbar().setOnMenuItemClickListener { menuItem ->
@@ -1113,6 +1123,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         mLoadedInitialPhotos = false
         mShowLoadingIndicator = false
         binding.mediaRefreshLayout.isRefreshing = false
+        mSpaceSwitchInteractionGuard.lock()
         getMediaAdapter()?.finishActMode()
         // keep the current adapter visible until the new space's media arrives, then swap it in a single frame
         mSpaceSwitchTransition.prepare(getProperBackgroundColor())
@@ -1295,20 +1306,25 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
 
     private fun getMediaAdapter() = binding.mediaGrid.adapter as? MediaAdapter
 
-    private fun setupAdapter() {
+    private fun setupAdapter(isFromMediaLoad: Boolean = false) {
         if (!mShowAll && isDirEmpty()) {
-            if (mReplaceAdapterOnNextMedia) {
+            if (mReplaceAdapterOnNextMedia && isFromMediaLoad) {
                 mReplaceAdapterOnNextMedia = false
                 mResetScrollOnNextMedia = false
                 binding.mediaGrid.adapter = null
+                mSpaceSwitchInteractionGuard.unlock(
+                    mLastSearchedText.isEmpty() && config.enablePullToRefresh
+                )
                 mSpaceSwitchTransition.play()
             }
             return
         }
 
         val currAdapter = binding.mediaGrid.adapter
-        val shouldReplaceAdapter = mReplaceAdapterOnNextMedia
-        mReplaceAdapterOnNextMedia = false
+        val shouldReplaceAdapter = mReplaceAdapterOnNextMedia && isFromMediaLoad
+        if (shouldReplaceAdapter) {
+            mReplaceAdapterOnNextMedia = false
+        }
         if (currAdapter == null || shouldReplaceAdapter) {
             initZoomListener()
             MediaAdapter(
@@ -1321,6 +1337,9 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
                 recyclerView = binding.mediaGrid,
                 isPickSourceMode = mIsPickSourceMode
             ) {
+                if (mSpaceSwitchInteractionGuard.isInteractionLocked()) {
+                    return@MediaAdapter
+                }
                 if (it is Medium && !isFinishing) {
                     if (mIsPickSourceMode) {
                         togglePickedSourcePath(it.path)
@@ -1362,6 +1381,9 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         setupScrollDirection()
         restoreMediaScrollIfPending()
         if (shouldReplaceAdapter) {
+            mSpaceSwitchInteractionGuard.unlock(
+                mLastSearchedText.isEmpty() && config.enablePullToRefresh
+            )
             mSpaceSwitchTransition.play()
         }
     }
@@ -2072,7 +2094,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
                 binding.mediaEmptyTextPlaceholder.text = getString(R.string.no_media_with_filters)
             }
             binding.mediaFastscroller.beVisibleIf(binding.mediaEmptyTextPlaceholder.isGone())
-            setupAdapter()
+            setupAdapter(isFromMediaLoad = true)
         }
 
         mLatestMediaId = getLatestMediaId()
