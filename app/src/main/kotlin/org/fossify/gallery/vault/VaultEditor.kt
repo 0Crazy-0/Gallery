@@ -197,8 +197,13 @@ internal class VaultEditor(private val operation: VaultOperation, private val va
                     .none { it.id in selection.albumIds }
         }
 
-        val allStoredItems = operation.catalog.items().filter { it.state == VaultItemState.STORED }
+        val allItems = operation.catalog.items()
+        val allStoredItems = allItems.filter { it.state == VaultItemState.STORED }
         val itemsByAlbum = allStoredItems.groupBy { it.albumId }
+        // only for covers: an item being restored moves with its album and can still end up stored again
+        val coverCandidatesByAlbum = allItems
+            .filter { it.state == VaultItemState.STORED || it.state == VaultItemState.RESTORING }
+            .groupBy { it.albumId }
         val selectedSubtreeIds = allAlbums.subtreesOf(selection.albumIds).keys
         val looseItems = allStoredItems.filter { it.id in selection.itemIds && it.albumId !in selectedSubtreeIds }
 
@@ -251,6 +256,13 @@ internal class VaultEditor(private val operation: VaultOperation, private val va
                     sortOrder = -1
                 )
                 operation.catalog.save(movedAlbum)
+                val movedSubtreeItemIds = collectSubtreeItemIds(album.id, childrenByParent, coverCandidatesByAlbum)
+                clearCoversInLostAncestors(
+                    startAlbumId = album.parentId,
+                    destinationAncestors = destinationAncestors,
+                    movedItemIds = movedSubtreeItemIds,
+                    albumsById = albumsById
+                )
                 takenAlbumNamesByParent[album.parentId]?.remove(album.name.lowercase())
                 siblingNames.add(newName.lowercase())
                 albumsById[movedAlbum.id] = movedAlbum
@@ -322,6 +334,12 @@ internal class VaultEditor(private val operation: VaultOperation, private val va
                     sourcePath = newSourcePath
                 )
                 operation.catalog.save(moved)
+                clearCoversInLostAncestors(
+                    startAlbumId = source.albumId,
+                    destinationAncestors = destinationAncestors,
+                    movedItemIds = setOf(source.id),
+                    albumsById = albumsById
+                )
                 if (overwriteTarget != null) {
                     operation.remove(overwriteTarget)
                 }
@@ -358,6 +376,41 @@ internal class VaultEditor(private val operation: VaultOperation, private val va
     ): Int {
         return itemsByAlbum[albumId].orEmpty().size +
             childrenByParent[albumId].orEmpty().sumOf { countSubtreeItems(it.id, childrenByParent, itemsByAlbum) }
+    }
+
+    private fun collectSubtreeItemIds(
+        albumId: String,
+        childrenByParent: Map<String?, List<VaultAlbum>>,
+        itemsByAlbum: Map<String?, List<VaultItem>>
+    ): Set<String> {
+        val result = HashSet<String>()
+        fun visit(id: String) {
+            itemsByAlbum[id].orEmpty().forEach { result.add(it.id) }
+            childrenByParent[id].orEmpty().forEach { visit(it.id) }
+        }
+        visit(albumId)
+        return result
+    }
+
+    private fun clearCoversInLostAncestors(
+        startAlbumId: String?,
+        destinationAncestors: Set<String>,
+        movedItemIds: Set<String>,
+        albumsById: HashMap<String, VaultAlbum>
+    ) {
+        if (movedItemIds.isEmpty()) {
+            return
+        }
+        var cursorId = startAlbumId
+        while (cursorId != null && cursorId !in destinationAncestors) {
+            val ancestor = albumsById[cursorId] ?: break
+            if (ancestor.coverItemId in movedItemIds) {
+                val cleared = ancestor.copy(coverItemId = null)
+                operation.catalog.save(cleared)
+                albumsById[cursorId] = cleared
+            }
+            cursorId = ancestor.parentId
+        }
     }
 
     private fun copyAlbumSubtree(
@@ -542,6 +595,21 @@ internal class VaultEditor(private val operation: VaultOperation, private val va
         operation.catalog.albums()
             .filter { it.id in albumIds && it.isPinned != isPinned }
             .forEach { operation.catalog.save(it.copy(isPinned = isPinned)) }
+    }
+
+    /** Stores an explicit cover item id (or null for default) for an album inside the encrypted catalog. */
+    fun setAlbumCover(albumId: String, coverItemId: String?): Boolean {
+        val album = operation.catalog.albums().firstOrNull { it.id == albumId } ?: return false
+        if (coverItemId != null) {
+            val itemExists = operation.catalog.item(coverItemId)?.state == VaultItemState.STORED
+            if (!itemExists) {
+                return false
+            }
+        }
+        if (album.coverItemId != coverItemId) {
+            operation.catalog.save(album.copy(coverItemId = coverItemId))
+        }
+        return true
     }
 
     /** Reads the duration of a video from its encrypted copy and stores it. Returns 0 if there is none to show. */

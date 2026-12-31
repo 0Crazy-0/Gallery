@@ -132,10 +132,15 @@ class GetMediaAsynctask(
             mediaFetcher.sortMedia(discoveredMedia, folderSorting)
             discoveredMedia
         } else {
+            val videoDurations = if (getVideoDurations && !isPickImage && context.config.filterMedia and TYPE_VIDEOS != 0) {
+                mediaFetcher.readShared(SharedRead.VIDEO_DURATIONS) { mediaFetcher.getAllVideoDurations() }
+            } else {
+                emptyMap()
+            }
             filterMediaBySpace(
                 mediaFetcher.getFilesFrom(
                     mPath, isPickImage, isPickVideo, getProperDateTaken, getProperLastModified, getProperFileSize, favoritePaths,
-                    getVideoDurations, lastModifieds, dateTakens, null
+                    getVideoDurations, lastModifieds, dateTakens, null, videoDurations
                 )
             )
         }

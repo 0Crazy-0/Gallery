@@ -193,6 +193,8 @@ import org.fossify.gallery.helpers.SHOW_TEMP_HIDDEN_DURATION
 import org.fossify.gallery.helpers.SPACE_FILES
 import org.fossify.gallery.helpers.SPACE_PARENT_SUBFOLDERS
 import org.fossify.gallery.helpers.SpacePathMatcher
+import org.fossify.gallery.helpers.SpaceSwitchInteractionGuard
+import org.fossify.gallery.helpers.SpaceSwitchTransition
 import org.fossify.gallery.helpers.SpacesDrawerHelper
 import org.fossify.gallery.helpers.SelectionActionBarHelper
 import org.fossify.gallery.helpers.SelectionHeaderMorphHelper
@@ -313,7 +315,16 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     private var mShouldRefreshDirsOnStop = false
     // the grid still shows the folder that was left, so its scroll position does not belong to the current one
     private var mIsGridBehindNavigation = false
+    private var mResetMainScrollOnNextUpdate = false
     private val mScreenTransition by lazy { VaultScreenTransition(this, binding.root) }
+    private val mSpaceSwitchTransition by lazy { SpaceSwitchTransition(this, binding.directoriesHolder) }
+    private val mSpaceSwitchInteractionGuard by lazy {
+        SpaceSwitchInteractionGuard(
+            recyclerView = binding.directoriesGrid,
+            refreshLayout = binding.directoriesRefreshLayout,
+            fastScroller = binding.directoriesFastscroller
+        )
+    }
 
     private var mDateFormat = ""
     private var mTimeFormat = ""
@@ -694,7 +705,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
 
         binding.directoriesFastscroller.updateColors(primaryColor)
-        binding.directoriesRefreshLayout.isEnabled = config.enablePullToRefresh
+        binding.directoriesRefreshLayout.isEnabled =
+            config.enablePullToRefresh && !mSpaceSwitchInteractionGuard.isInteractionLocked()
         getRecyclerAdapter()?.apply {
             dateFormat = config.dateFormat
             timeFormat = getTimeFormat()
@@ -773,6 +785,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     }
 
     override fun onDestroy() {
+        mSpaceSwitchTransition.cancel()
         super.onDestroy()
         if (!isChangingConfigurations) {
             if (mIsInPickMode) {
@@ -999,7 +1012,7 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         binding.mainMenu.onSearchTextChangedListener = { text ->
             setupAdapter(mDirsIgnoringSearch, text)
             binding.directoriesRefreshLayout.isEnabled =
-                text.isEmpty() && config.enablePullToRefresh
+                text.isEmpty() && config.enablePullToRefresh && !mSpaceSwitchInteractionGuard.isInteractionLocked()
             binding.directoriesSwitchSearching.beVisibleIf(!mIsInPickMode && text.isNotEmpty())
         }
 
@@ -1312,7 +1325,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 addTempFolderIfNeeded(
                     dirs = it,
                     respectActiveSpace = respectActiveSpace,
-                    includeCreatedFolders = includeEmptyFolders
+                    includeCreatedFolders = includeEmptyFolders,
+                    includePendingEmptyFolders = includeEmptyFolders
                 ),
                 fetchIdentity
             )
@@ -2135,6 +2149,10 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             val layoutManager = binding.directoriesGrid.layoutManager as MyGridLayoutManager
             mZoomListener = object : MyRecyclerView.MyZoomListener {
                 override fun zoomIn() {
+                    if (mSpaceSwitchInteractionGuard.isInteractionLocked()) {
+                        return
+                    }
+
                     if (layoutManager.spanCount > 1) {
                         reduceColumnCount()
                         getRecyclerAdapter()?.finishActMode()
@@ -2142,6 +2160,10 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 }
 
                 override fun zoomOut() {
+                    if (mSpaceSwitchInteractionGuard.isInteractionLocked()) {
+                        return
+                    }
+
                     if (layoutManager.spanCount < MAX_COLUMN_COUNT) {
                         increaseColumnCount()
                         getRecyclerAdapter()?.finishActMode()
@@ -2175,23 +2197,24 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         // folders created inside an already included folder are part of the space, nothing to add
         val activeSpace = config.getActiveSpace()
         if (activeSpace != null && config.addFolderToSpace(activeSpace.id, newFolderPath)) {
-            onFoldersAddedToSpace(activeSpace.id, listOf(newFolderPath))
-        } else {
-            val fetchIdentity = captureDirectoryFetchIdentity()
-            val respectActiveSpace = true
-            val baseDirs = synchronized(mDirsFetchLock) {
-                if (mDirs.isNotEmpty()) {
-                    ArrayList(mDirs)
-                } else {
-                    getCurrentlyDisplayedDirs()
-                }
+            mSpacesDrawerHelper?.refresh()
+            refreshMenuItems()
+        }
+
+        val fetchIdentity = captureDirectoryFetchIdentity()
+        val respectActiveSpace = true
+        val baseDirs = synchronized(mDirsFetchLock) {
+            if (mDirs.isNotEmpty()) {
+                ArrayList(mDirs)
+            } else {
+                getCurrentlyDisplayedDirs()
             }
-            ensureBackgroundThread {
-                gotDirectories(
-                    addTempFolderIfNeeded(baseDirs, respectActiveSpace = respectActiveSpace),
-                    fetchIdentity
-                )
-            }
+        }
+        ensureBackgroundThread {
+            gotDirectories(
+                addTempFolderIfNeeded(baseDirs, respectActiveSpace = respectActiveSpace),
+                fetchIdentity
+            )
         }
     }
 
@@ -2577,6 +2600,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             dateTakens = dateTakens
         )
         val spaceMatcher = activeSpace?.let { SpacePathMatcher(it) }
+        // the media fetched here gets cached and shown in albums, fill in the durations MediaStore already knows
+        val videoDurations = if (config.showThumbnailVideoDuration) mediaFetcher.getAllVideoDurations() else emptyMap()
         try {
             for (directory in dirs) {
                 if (!shouldContinueDirectoryFetch(fetchIdentity)) {
@@ -2607,7 +2632,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                     getVideoDurations = false,
                     lastModifieds = lastModifieds,
                     dateTakens = dateTakens,
-                    android11Files = android11Files
+                    android11Files = android11Files,
+                    videoDurations = videoDurations
                 )
 
                 if (!shouldContinueDirectoryFetch(fetchIdentity)) {
@@ -2672,17 +2698,18 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 val createdFolderPaths = createdFolders.filter { it.equals(directory.path, true) }
                 if (visibleMedia.isNotEmpty() && createdFolderPaths.isNotEmpty()) {
                     config.removeAppCreatedFolders(createdFolderPaths)
-                    if (!isFilteredBySpace) {
-                        try {
-                            directoryDB.insert(directory)
-                        } catch (ignored: Exception) {
-                        }
-                    }
                 }
 
                 // update directories and media files in the local db, delete invalid items. Intentionally creating a new thread
                 if (!isFilteredBySpace) {
-                    updateDBDirectory(directory)
+                    if (visibleMedia.isNotEmpty() && (createdFolderPaths.isNotEmpty() || previousDir.mediaCnt == 0)) {
+                        try {
+                            directoryDB.insert(directory)
+                        } catch (ignored: Exception) {
+                        }
+                    } else {
+                        updateDBDirectory(directory)
+                    }
                 }
                 if (!directory.isRecycleBin() && !directory.areFavorites()) {
                     Thread {
@@ -2718,6 +2745,15 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 val dirsToRemove = dirs.filter { dirPathsToRemove.contains(it.path) }
                 dirsToRemove.forEach {
                     directoryDB.deleteDirPath(it.path)
+                }
+                val removedCreatedFolders = createdFolders.filter { created ->
+                    dirPathsToRemove.any { it.equals(created, true) }
+                }
+                if (removedCreatedFolders.isNotEmpty()) {
+                    config.removeAppCreatedFolders(removedCreatedFolders)
+                }
+                if (tempFolderPath.isNotEmpty() && dirPathsToRemove.any { it.equals(tempFolderPath, true) }) {
+                    config.tempFolderPath = ""
                 }
                 val dirsToHide = dirs.filter { dirPathsToHide.contains(it.path) }
                 dirs.removeAll((dirsToRemove + dirsToHide).toSet())
@@ -2779,7 +2815,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 getVideoDurations = false,
                 lastModifieds = lastModifieds,
                 dateTakens = dateTakens,
-                android11Files = android11Files
+                android11Files = android11Files,
+                videoDurations = videoDurations
             )
 
             if (!shouldContinueDirectoryFetch(fetchIdentity)) {
@@ -3004,8 +3041,12 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     }
 
     private fun currentMainScrollPosition(): ScrollPositionState? {
+        // until the replacement folders arrive, the grid still holds the position of what was shown before
+        val isGridStale = mIsGridBehindNavigation ||
+            mReloadDirsOnResume ||
+            mSpaceSwitchInteractionGuard.isInteractionLocked()
         return mPendingMainScrollRestore
-            ?: if (mIsGridBehindNavigation) null else binding.directoriesGrid.captureScrollPosition()
+            ?: if (isGridStale) null else binding.directoriesGrid.captureScrollPosition()
     }
 
     private fun restoreSubfolderState() {
@@ -3395,10 +3436,13 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 spaceMediaToShow,
                 isGroupDirectSubfolders
             ) {
+                if (mSpaceSwitchInteractionGuard.isInteractionLocked()) {
+                    return@DirectoryAdapter
+                }
                 if (mIsPickDestinationIntent) {
                     val clickedDir = it as? Directory ?: return@DirectoryAdapter
                     val path = clickedDir.path
-                    if (clickedDir.subfoldersCount == 0 || !isGroupDirectSubfolders) {
+                    if (clickedDir.subfoldersCount == 0 || !config.getSpaceGroupDirectSubfolders()) {
                         confirmDestination(path)
                     } else {
                         mScreenTransition.play(isClosing = false, backgroundColor = getProperBackgroundColor()) {
@@ -3454,6 +3498,12 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                     mIsGridBehindNavigation = false
                     setupScrollDirection()
                     restoreMainScrollIfPending(textToSearch)
+                    if (fetchGeneration != null) {
+                        mSpaceSwitchInteractionGuard.unlock(
+                            binding.mainMenu.getCurrentQuery().isEmpty() && config.enablePullToRefresh
+                        )
+                        mSpaceSwitchTransition.play()
+                    }
 
                     if (config.viewTypeFolders == VIEW_TYPE_LIST && areSystemAnimationsEnabled) {
                         binding.directoriesGrid.scheduleLayoutAnimation()
@@ -3496,6 +3546,12 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                     mIsGridBehindNavigation = false
                 }
                 restoreMainScrollIfPending(textToSearch)
+                if (fetchGeneration != null) {
+                    mSpaceSwitchInteractionGuard.unlock(
+                        binding.mainMenu.getCurrentQuery().isEmpty() && config.enablePullToRefresh
+                    )
+                    mSpaceSwitchTransition.play()
+                }
             }
         }
 
@@ -3506,7 +3562,15 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     }
 
     private fun restoreMainScrollIfPending(textToSearch: String) {
-        val pending = mPendingMainScrollRestore ?: return
+        val pending = mPendingMainScrollRestore
+        if (pending == null) {
+            if (mResetMainScrollOnNextUpdate && textToSearch.isEmpty()) {
+                mResetMainScrollOnNextUpdate = false
+                binding.directoriesGrid.scrollToPosition(0)
+            }
+            return
+        }
+        mResetMainScrollOnNextUpdate = false
         val displayedItemCount = binding.directoriesGrid.adapter?.itemCount ?: 0
         if (displayedItemCount == 0 || textToSearch.isNotEmpty()) {
             return
@@ -3540,7 +3604,9 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
 
         if (path == tempFolderPath || createdFolders.any { it.equals(path, true) }) {
-            return true
+            // a media filename alone is not enough, the file can still be pending if the scan could not load it
+            return getDoesFilePathExist(path, config.OTGPath) &&
+                (curMedia.isEmpty() || isFolderWithoutMediaFiles(path, fallback = true))
         }
 
         // the files can be missing because of the active space or media filters, that does not make the folder empty
@@ -4168,7 +4234,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             mCurrentPathPrefix = ""
             mOpenedSubfolders = arrayListOf("")
             mPendingMainScrollRestore = null
-            saveMainActivityBrowsingState()
+            // the grid is not locked yet, but it still shows the space that was left
+            saveMainActivityBrowsingState(mainScrollPosition = null)
         }
 
         if (binding.mainMenu.isSearchOpen) {
@@ -4191,7 +4258,11 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         mLoadedSpaceMedia = false
         mDirs = ArrayList()
         mDirsIgnoringSearch = ArrayList()
-        clearDirectoriesAdapter()
+        // keep the current adapter visible until the new space's cached folders arrive so the default background does not flash
+        mSpaceSwitchInteractionGuard.lock()
+        mSpaceSwitchTransition.prepare(getProperBackgroundColor())
+        getRecyclerAdapter()?.finishActMode()
+        mResetMainScrollOnNextUpdate = mPendingMainScrollRestore == null
 
         mSpacesDrawerHelper?.refresh()
         refreshMenuItems()

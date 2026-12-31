@@ -104,11 +104,59 @@ data class Medium(
         } else {
             File(path).lastModified()
         }
+        val fileSize = if (size > 0L) {
+            size
+        } else {
+            File(path).length()
+        }
 
-        return "$path-$lastModified-$size"
+        // Normalize to seconds so MediaStore (DATE_MODIFIED * 1000) and File.lastModified() produce the same key.
+        // Fall back to File.length() when size was not loaded so PRIORITY_SPEED and SPACE_FILES/MediaStore share
+        // the same cache entry while still invalidating on same-second or preserved-mtime edits.
+        return "$path-${lastModified / 1000L}-$fileSize"
     }
 
     fun getKey() = ObjectKey(getSignature())
+
+    fun hasVisualChangeComparedTo(other: Medium): Boolean {
+        if (name != other.name ||
+            path != other.path ||
+            type != other.type ||
+            videoDuration != other.videoDuration ||
+            isFavorite != other.isFavorite ||
+            deletedTS != other.deletedTS
+        ) {
+            return true
+        }
+
+        if (modified > 1L && other.modified > 1L && modified / 1000L != other.modified / 1000L) {
+            return true
+        }
+
+        if (size > 0L && other.size > 0L && size != other.size) {
+            return true
+        }
+
+        return false
+    }
+
+    fun hasDurationOnlyChangeComparedTo(other: Medium): Boolean {
+        return videoDuration != other.videoDuration &&
+            name == other.name &&
+            path == other.path &&
+            type == other.type &&
+            isFavorite == other.isFavorite &&
+            deletedTS == other.deletedTS &&
+            (modified <= 1L || other.modified <= 1L || modified / 1000L == other.modified / 1000L) &&
+            (size <= 0L || other.size <= 0L || size == other.size)
+    }
+
+    // a different size or modification time means the file was replaced, its old duration does not apply anymore.
+    // Unknown values do not count, and times are compared in seconds as MediaStore does not store milliseconds
+    fun canReuseVideoDurationOf(previous: Medium): Boolean {
+        val wasModified = modified > 1L && previous.modified > 1L && modified / 1000L != previous.modified / 1000L
+        return !wasModified && (previous.size == size || previous.size == 0L || size == 0L)
+    }
 
     fun toFileDirItem() = FileDirItem(path, name, false, 0, size, modified, mediaStoreId)
 }

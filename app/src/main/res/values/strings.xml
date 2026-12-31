@@ -468,6 +468,7 @@
     <string name="vault_moving">Adding to vault…</string>
     <string name="vault_retrieving">Retrieving from vault…</string>
     <string name="vault_locked_toast">The vault is locked.</string>
+    <string name="vault_cover_failed">Could not set the cover. The file or album is no longer available, or the vault is locked.</string>
     <string name="vault_move_partial">Moved: %1$d, failed: %2$d.</string>
     <string name="vault_retrieve_partial">Retrieved: %1$d, failed: %2$d.</string>
     <string name="vault_confirm_move_album_subfolders">Move %1$s, with %2$s (%3$s) to the vault?</string>

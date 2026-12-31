@@ -28,7 +28,9 @@ internal data class VaultAlbum(
     /** Pinned to the top, as folders can be outside of the vault. */
     val isPinned: Boolean = false,
     /** Kept visible and unpruned even when it has no media yet, like folders created in the gallery. */
-    val keepWhenEmpty: Boolean = false
+    val keepWhenEmpty: Boolean = false,
+    /** Explicit cover item chosen inside the vault, or null to use the automatic cover. */
+    val coverItemId: String? = null
 )
 
 /** A photo or video in the vault. [type] is one of the TYPE_ constants of the gallery. */

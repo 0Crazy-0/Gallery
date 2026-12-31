@@ -448,6 +448,7 @@
     <string name="vault_moving">Agregando a la bóveda…</string>
     <string name="vault_retrieving">Retirando de la bóveda…</string>
     <string name="vault_locked_toast">La bóveda está cerrada.</string>
+    <string name="vault_cover_failed">No se pudo establecer la portada. El archivo o el álbum ya no está disponible, o la bóveda está cerrada.</string>
     <string name="vault_move_partial">Movidos: %1$d, fallidos: %2$d.</string>
     <string name="vault_retrieve_partial">Retirados: %1$d, fallidos: %2$d.</string>
     <string name="vault_confirm_move_album_subfolders">¿Mover %1$s, con %2$s (%3$s) a la bóveda?</string>

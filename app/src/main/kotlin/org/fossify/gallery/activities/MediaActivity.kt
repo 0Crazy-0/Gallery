@@ -147,6 +147,8 @@ import org.fossify.gallery.helpers.SPACE_SCROLL_OFFSET
 import org.fossify.gallery.helpers.SPACE_SCROLL_POSITION
 import org.fossify.gallery.helpers.SelectionActionBarHelper
 import org.fossify.gallery.helpers.SelectionHeaderMorphHelper
+import org.fossify.gallery.helpers.SpaceSwitchInteractionGuard
+import org.fossify.gallery.helpers.SpaceSwitchTransition
 import org.fossify.gallery.helpers.SpacesDrawerHelper
 import org.fossify.gallery.helpers.VIDEO_PLAYER_APP
 import org.fossify.gallery.helpers.VIDEO_PLAYER_SYSTEM
@@ -183,6 +185,8 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     private var mLatestMediaId = 0L
     private var mLatestMediaDateId = 0L
     private var mLastMediaHandler = Handler(Looper.getMainLooper())
+    private var mDebouncedReloadHandler = Handler(Looper.getMainLooper())
+    private var mDebouncedReloadRunnable: Runnable? = null
     private var mTempShowHiddenHandler = Handler(Looper.getMainLooper())
     private var mCurrAsyncTask: GetMediaAsynctask? = null
     private val mMediaRequestId = AtomicInteger(0)
@@ -191,7 +195,17 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     private var mDisplayedSpaceId = ""
     private var mParentSubfolders = arrayListOf("")
     private var mPendingScrollRestore: ScrollPositionState? = null
+    private var mReplaceAdapterOnNextMedia = false
+    private var mResetScrollOnNextMedia = false
     private var mIsInitialMediaFetchComplete = false
+    private val mSpaceSwitchTransition by lazy { SpaceSwitchTransition(this, binding.mediaHolder) }
+    private val mSpaceSwitchInteractionGuard by lazy {
+        SpaceSwitchInteractionGuard(
+            recyclerView = binding.mediaGrid,
+            refreshLayout = binding.mediaRefreshLayout,
+            fastScroller = binding.mediaFastscroller
+        )
+    }
     private var mSpacesDrawerHelper: SpacesDrawerHelper? = null
     private var mSelectionActionBarHelper: SelectionActionBarHelper? = null
     private var mSelectionHeaderMorphHelper: SelectionHeaderMorphHelper? = null
@@ -385,7 +399,8 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         refreshMenuItems()
 
         binding.mediaFastscroller.updateColors(primaryColor)
-        binding.mediaRefreshLayout.isEnabled = config.enablePullToRefresh
+        binding.mediaRefreshLayout.isEnabled =
+            config.enablePullToRefresh && !mSpaceSwitchInteractionGuard.isInteractionLocked()
         getMediaAdapter()?.apply {
             dateFormat = config.dateFormat
             timeFormat = getTimeFormat()
@@ -414,6 +429,8 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         binding.mediaRefreshLayout.isRefreshing = false
         storeStateVariables()
         mLastMediaHandler.removeCallbacksAndMessages(null)
+        mDebouncedReloadHandler.removeCallbacksAndMessages(null)
+        mDebouncedReloadRunnable = null
 
         if (mMedia.isNotEmpty()) {
             mCurrAsyncTask?.stopFetching()
@@ -435,6 +452,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     }
 
     override fun onDestroy() {
+        mSpaceSwitchTransition.cancel()
         super.onDestroy()
         if (mIsShowAllScreen && !isChangingConfigurations) {
             config.temporarilyShowHidden = false
@@ -445,6 +463,8 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
 
         unregisterFileUpdateListener()
         mTempShowHiddenHandler.removeCallbacksAndMessages(null)
+        mDebouncedReloadHandler.removeCallbacksAndMessages(null)
+        mDebouncedReloadRunnable = null
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -542,7 +562,8 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         binding.mediaMenu.onSearchTextChangedListener = { text ->
             mLastSearchedText = text
             searchQueryChanged(text)
-            binding.mediaRefreshLayout.isEnabled = text.isEmpty() && config.enablePullToRefresh
+            binding.mediaRefreshLayout.isEnabled =
+                text.isEmpty() && config.enablePullToRefresh && !mSpaceSwitchInteractionGuard.isInteractionLocked()
         }
 
         binding.mediaMenu.requireToolbar().setOnMenuItemClickListener { menuItem ->
@@ -1102,8 +1123,12 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         mLoadedInitialPhotos = false
         mShowLoadingIndicator = false
         binding.mediaRefreshLayout.isRefreshing = false
+        mSpaceSwitchInteractionGuard.lock()
         getMediaAdapter()?.finishActMode()
-        binding.mediaGrid.adapter = null
+        // keep the current adapter visible until the new space's media arrives, then swap it in a single frame
+        mSpaceSwitchTransition.prepare(getProperBackgroundColor())
+        mReplaceAdapterOnNextMedia = true
+        mResetScrollOnNextMedia = mPendingScrollRestore == null
         binding.mediaEmptyTextPlaceholder.beGone()
         binding.mediaEmptyTextPlaceholder2.beGone()
         binding.loadingIndicator.hide()
@@ -1281,13 +1306,26 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
 
     private fun getMediaAdapter() = binding.mediaGrid.adapter as? MediaAdapter
 
-    private fun setupAdapter() {
+    private fun setupAdapter(isFromMediaLoad: Boolean = false) {
         if (!mShowAll && isDirEmpty()) {
+            if (mReplaceAdapterOnNextMedia && isFromMediaLoad) {
+                mReplaceAdapterOnNextMedia = false
+                mResetScrollOnNextMedia = false
+                binding.mediaGrid.adapter = null
+                mSpaceSwitchInteractionGuard.unlock(
+                    mLastSearchedText.isEmpty() && config.enablePullToRefresh
+                )
+                mSpaceSwitchTransition.play()
+            }
             return
         }
 
         val currAdapter = binding.mediaGrid.adapter
-        if (currAdapter == null) {
+        val shouldReplaceAdapter = mReplaceAdapterOnNextMedia && isFromMediaLoad
+        if (shouldReplaceAdapter) {
+            mReplaceAdapterOnNextMedia = false
+        }
+        if (currAdapter == null || shouldReplaceAdapter) {
             initZoomListener()
             MediaAdapter(
                 activity = this,
@@ -1299,6 +1337,9 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
                 recyclerView = binding.mediaGrid,
                 isPickSourceMode = mIsPickSourceMode
             ) {
+                if (mSpaceSwitchInteractionGuard.isInteractionLocked()) {
+                    return@MediaAdapter
+                }
                 if (it is Medium && !isFinishing) {
                     if (mIsPickSourceMode) {
                         togglePickedSourcePath(it.path)
@@ -1339,10 +1380,24 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
 
         setupScrollDirection()
         restoreMediaScrollIfPending()
+        if (shouldReplaceAdapter) {
+            mSpaceSwitchInteractionGuard.unlock(
+                mLastSearchedText.isEmpty() && config.enablePullToRefresh
+            )
+            mSpaceSwitchTransition.play()
+        }
     }
 
     private fun restoreMediaScrollIfPending() {
-        val pending = mPendingScrollRestore ?: return
+        val pending = mPendingScrollRestore
+        if (pending == null) {
+            if (mResetScrollOnNextMedia && mLastSearchedText.isEmpty()) {
+                mResetScrollOnNextMedia = false
+                binding.mediaGrid.scrollToPosition(0)
+            }
+            return
+        }
+        mResetScrollOnNextMedia = false
         if (mMedia.isEmpty() || mLastSearchedText.isNotEmpty()) {
             return
         }
@@ -1356,6 +1411,19 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         val viewType = config.getFolderViewType(if (mShowAll) SHOW_ALL else mPath)
         val scrollHorizontally = config.scrollHorizontally && viewType == VIEW_TYPE_GRID
         binding.mediaFastscroller.setScrollVertically(!scrollHorizontally)
+    }
+
+    private fun scheduleDebouncedReload(delayMs: Long = 500L) {
+        mDebouncedReloadRunnable?.let(mDebouncedReloadHandler::removeCallbacks)
+        val runnable = Runnable {
+            mDebouncedReloadRunnable = null
+            if (!isFinishing && !isDestroyed) {
+                cancelActiveMediaFetch()
+                getMedia()
+            }
+        }
+        mDebouncedReloadRunnable = runnable
+        mDebouncedReloadHandler.postDelayed(runnable, delayMs)
     }
 
     private fun checkLastMediaChanged() {
@@ -1372,7 +1440,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
                     mLatestMediaId = mediaId
                     mLatestMediaDateId = mediaDateId
                     runOnUiThread {
-                        getMedia()
+                        scheduleDebouncedReload()
                     }
                 } else {
                     checkLastMediaChanged()
@@ -1546,7 +1614,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             shouldLoadCached = !mLoadedInitialPhotos
             mLoadedInitialPhotos = true
             if (!shouldLoadCached) {
-                startAsyncTask(requestId)
+                startAsyncTask(requestId, knownMedia = ArrayList(mMedia))
                 return
             }
         }
@@ -1572,14 +1640,15 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
                 } else {
                     gotMedia(ArrayList(cachedMedia), true)
                 }
-                startAsyncTask(requestId, cachedMedia)
+                startAsyncTask(requestId, knownMedia = cachedMedia, cleanupCandidates = cachedMedia)
             }
         }
     }
 
     private fun startAsyncTask(
         requestId: Int,
-        cachedMedia: List<ThumbnailItem> = emptyList()
+        knownMedia: List<ThumbnailItem> = emptyList(),
+        cleanupCandidates: List<ThumbnailItem> = emptyList()
     ) {
         mCurrAsyncTask?.stopFetching()
         var task: GetMediaAsynctask? = null
@@ -1601,8 +1670,9 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
 
                     mCurrAsyncTask = null
 
+                    val preservedMedia = preserveKnownVideoDurations(newMedia, knownMedia)
                     try {
-                        gotMedia(newMedia, false)
+                        gotMedia(preservedMedia, false)
                     } catch (e: Exception) {
                         return@ensureBackgroundThread
                     }
@@ -1610,11 +1680,11 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
 
                 // La limpieza de caché (trabajo pesado en la base de datos) va fuera del lock
                 try {
-                    // remove cached files that are no longer valid for whatever reason
+                    // a file can be left out by the current filters, only a missing one is removed from the cache
                     val newPaths = newMedia.asSequence()
                         .mapNotNull { (it as? Medium)?.path }
                         .toHashSet()
-                    cachedMedia
+                    cleanupCandidates
                         .asSequence()
                         .mapNotNull { it as? Medium }
                         .filter {
@@ -1622,11 +1692,11 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
                                 task?.isExcludedByActiveSpace(it) != true
                         }
                         .forEach {
-                            if (mPath == FAVORITES && getDoesFilePathExist(it.path)) {
-                                favoritesDB.deleteFavoritePath(it.path)
-                                mediaDB.updateFavorite(it.path, false)
-                            } else {
+                            if (!getDoesFilePathExist(it.path, config.OTGPath)) {
                                 mediaDB.deleteMediumPath(it.path)
+                            } else if (mPath == FAVORITES && !favoritesDB.isFavorite(it.path)) {
+                                // it is not a favorite anymore, only the cached flag is behind
+                                mediaDB.updateFavorite(it.path, false)
                             }
                         }
                 } catch (e: Exception) {
@@ -1855,6 +1925,10 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             val layoutManager = binding.mediaGrid.layoutManager as MyGridLayoutManager
             mZoomListener = object : MyRecyclerView.MyZoomListener {
                 override fun zoomIn() {
+                    if (mSpaceSwitchInteractionGuard.isInteractionLocked()) {
+                        return
+                    }
+
                     if (layoutManager.spanCount > 1) {
                         reduceColumnCount()
                         getMediaAdapter()?.finishActMode()
@@ -1862,6 +1936,10 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
                 }
 
                 override fun zoomOut() {
+                    if (mSpaceSwitchInteractionGuard.isInteractionLocked()) {
+                        return
+                    }
+
                     if (layoutManager.spanCount < MAX_COLUMN_COUNT) {
                         increaseColumnCount()
                         getMediaAdapter()?.finishActMode()
@@ -2024,7 +2102,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
                 binding.mediaEmptyTextPlaceholder.text = getString(R.string.no_media_with_filters)
             }
             binding.mediaFastscroller.beVisibleIf(binding.mediaEmptyTextPlaceholder.isGone())
-            setupAdapter()
+            setupAdapter(isFromMediaLoad = true)
         }
 
         mLatestMediaId = getLatestMediaId()
@@ -2170,7 +2248,10 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     }
 
     private fun currentMediaScrollPosition(): ScrollPositionState? {
-        return mPendingScrollRestore ?: binding.mediaGrid.captureScrollPosition()
+        // while a space switch waits for its media, the grid still holds the position of the space that was left
+        val isGridStale = mSpaceSwitchInteractionGuard.isInteractionLocked()
+        return mPendingScrollRestore
+            ?: if (isGridStale) null else binding.mediaGrid.captureScrollPosition()
     }
 
     private fun clearLastOpenedDirectoryIfNeeded() {
@@ -2198,6 +2279,40 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         getMedia()
     }
 
+    private fun preserveKnownVideoDurations(
+        newMedia: ArrayList<ThumbnailItem>,
+        cachedMedia: List<ThumbnailItem>
+    ): ArrayList<ThumbnailItem> {
+        val knownDurations = HashMap<String, Medium>()
+        cachedMedia.forEach { item ->
+            if (item is Medium && item.isVideo() && item.videoDuration > 0) {
+                knownDurations[item.path] = item
+            }
+        }
+        if (knownDurations.isEmpty()) {
+            return newMedia
+        }
+
+        var replacedAny = false
+        val result = ArrayList<ThumbnailItem>(newMedia.size)
+        for (item in newMedia) {
+            if (item is Medium && item.isVideo() && item.videoDuration == 0) {
+                val previous = knownDurations[item.path]
+                if (previous != null && item.canReuseVideoDurationOf(previous)) {
+                    result.add(item.copy(videoDuration = previous.videoDuration))
+                    replacedAny = true
+                    continue
+                }
+            }
+            result.add(item)
+        }
+        return if (replacedAny) result else newMedia
+    }
+
+    override fun isViewingPath(path: String): Boolean {
+        return !mShowAll && path.trimEnd('/') == mPath.trimEnd('/')
+    }
+
     override fun onCopyMoveCompleted(
         fileDirItems: ArrayList<FileDirItem>,
         destinationPath: String,
@@ -2207,7 +2322,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         super.onCopyMoveCompleted(fileDirItems, destinationPath, isCopyOperation, movedPaths)
         // media copied into this folder, like the ones added to an empty folder, have to show up too
         if (!isCopyOperation || destinationPath.trimEnd('/') == mPath.trimEnd('/')) {
-            refreshItems()
+            scheduleDebouncedReload(delayMs = 300L)
         }
     }
 

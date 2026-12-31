@@ -110,6 +110,11 @@ internal class VaultEngine(
         return withVault { VaultEditor(it, directory).setAlbumsPinned(albumIds, isPinned) } != null
     }
 
+    /** Persists an explicit cover item id (or null for default) for an album inside the encrypted catalog. */
+    fun setAlbumCover(albumId: String, coverItemId: String?): Boolean {
+        return withVault { VaultEditor(it, directory).setAlbumCover(albumId, coverItemId) } == true
+    }
+
     /** Deletes for good. There is no recycle bin in the vault. */
     fun delete(selection: VaultSelection): Boolean = withVault { operation ->
         val allAlbums = operation.catalog.albums()

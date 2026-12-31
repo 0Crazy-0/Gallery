@@ -126,6 +126,7 @@ class MediaAdapter(
         private const val ITEM_SECTION = 0
         private const val ITEM_MEDIUM_VIDEO_PORTRAIT = 1
         private const val ITEM_MEDIUM_PHOTO = 2
+        private const val PAYLOAD_VIDEO_DURATION = "payload_video_duration"
     }
 
     private val config = activity.config
@@ -134,7 +135,6 @@ class MediaAdapter(
     private val viewType = config.getFolderViewType(settingsPath)
     private val isListViewType = viewType == VIEW_TYPE_LIST
     private var rotatedImagePaths = ArrayList<String>()
-    private var currentMediaHash = media.hashCode()
     private val hasOTGConnected = activity.hasOTGConnected()
 
     private var scrollHorizontally = config.scrollHorizontally
@@ -175,6 +175,23 @@ class MediaAdapter(
             }
         }
         return createViewHolder(binding.root)
+    }
+
+    override fun onBindViewHolder(holder: ViewHolder, position: Int, payloads: MutableList<Any>) {
+        if (payloads.isNotEmpty() && payloads.all { it == PAYLOAD_VIDEO_DURATION }) {
+            val medium = media.getOrNull(position) as? Medium
+            if (medium != null) {
+                bindItem(holder.itemView, medium).apply {
+                    val showVideoDuration = medium.isVideo() && config.showThumbnailVideoDuration
+                    if (showVideoDuration) {
+                        videoDuration?.text = medium.videoDuration.getFormattedDuration()
+                    }
+                    videoDuration?.beVisibleIf(showVideoDuration)
+                }
+                return
+            }
+        }
+        super.onBindViewHolder(holder, position, payloads)
     }
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
@@ -228,6 +245,7 @@ class MediaAdapter(
             menu.findItem(R.id.cab_move_to_top)?.isVisible = false
             menu.findItem(R.id.cab_move_to_bottom)?.isVisible = false
             menu.findItem(R.id.cab_change_order)?.isVisible = false
+            menu.findItem(R.id.cab_change_cover_image)?.isVisible = false
             val showBar = selectedItems.isNotEmpty() && !isPickSourceMode
             onSelectionActionStateChanged?.invoke(
                 SelectionActionState(
@@ -809,7 +827,6 @@ class MediaAdapter(
                     } else {
                         refreshActionMode()
                     }
-                    currentMediaHash = media.hashCode()
                 }
 
                 val movesToBin = config.useRecycleBin && !skipRecycleBin &&
@@ -844,13 +861,51 @@ class MediaAdapter(
 
     private fun getItemWithKey(key: Int): Medium? = media.firstOrNull { (it as? Medium)?.path?.hashCode() == key } as? Medium
 
+    @android.annotation.SuppressLint("NotifyDataSetChanged")
     fun updateMedia(newMedia: ArrayList<ThumbnailItem>) {
+        val oldMedia = media
         val thumbnailItems = ArrayList(newMedia)
-        if (thumbnailItems.hashCode() != currentMediaHash) {
-            currentMediaHash = thumbnailItems.hashCode()
+        if (oldMedia.size != thumbnailItems.size) {
             media = thumbnailItems
             notifyDataSetChanged()
             finishActMode()
+            return
+        }
+
+        val durationOnlyIndices = ArrayList<Int>()
+        val otherChangedIndices = ArrayList<Int>()
+        for (i in thumbnailItems.indices) {
+            val oldItem = oldMedia[i]
+            val newItem = thumbnailItems[i]
+            when {
+                oldItem is Medium && newItem is Medium -> {
+                    if (oldItem.hasDurationOnlyChangeComparedTo(newItem)) {
+                        durationOnlyIndices.add(i)
+                    } else if (oldItem.hasVisualChangeComparedTo(newItem)) {
+                        otherChangedIndices.add(i)
+                    }
+                }
+                oldItem != newItem -> otherChangedIndices.add(i)
+            }
+        }
+
+        media = thumbnailItems
+        if (durationOnlyIndices.isEmpty() && otherChangedIndices.isEmpty()) {
+            return
+        }
+
+        // If paths changed order/membership or many non-duration items changed, fall back to a full refresh.
+        val structuralChange = otherChangedIndices.any { idx ->
+            val oldItem = oldMedia[idx]
+            val newItem = thumbnailItems[idx]
+            oldItem.javaClass != newItem.javaClass || (oldItem is Medium && newItem is Medium && oldItem.path != newItem.path)
+        }
+        if (structuralChange || otherChangedIndices.size > thumbnailItems.size / 2) {
+            notifyDataSetChanged()
+            finishActMode()
+        } else {
+            otherChangedIndices.forEach { notifyItemChanged(it) }
+            durationOnlyIndices.forEach { notifyItemChanged(it, PAYLOAD_VIDEO_DURATION) }
         }
     }
 

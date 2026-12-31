@@ -482,6 +482,8 @@ open class SimpleActivity : BaseSimpleActivity() {
     ) {
     }
 
+    protected open fun isViewingPath(path: String): Boolean = false
+
     protected open fun onCopyMoveCompleted(
         fileDirItems: ArrayList<FileDirItem>,
         destinationPath: String,
@@ -489,9 +491,13 @@ open class SimpleActivity : BaseSimpleActivity() {
         movedPaths: Map<String, String>? = null
     ) {
         config.tempFolderPath = ""
-        applicationContext.rescanFolderMedia(destinationPath)
+        if (!isViewingPath(destinationPath)) {
+            applicationContext.rescanFolderMedia(destinationPath)
+        }
         fileDirItems.firstOrNull()?.getParentPath()?.let { sourcePath ->
-            applicationContext.rescanFolderMedia(sourcePath)
+            if (isCopyOperation || !isViewingPath(sourcePath)) {
+                applicationContext.rescanFolderMedia(sourcePath)
+            }
         }
 
         val newPaths = if (movedPaths != null) {

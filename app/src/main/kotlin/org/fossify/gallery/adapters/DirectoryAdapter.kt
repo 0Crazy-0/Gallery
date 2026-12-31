@@ -170,7 +170,6 @@ class DirectoryAdapter(
     private var animateGifs = config.animateGifs
     private var cropThumbnails = config.cropThumbnails
     private var currentDirectoriesHash = dirs.hashCode()
-    private var currentSpaceMediaHash = spaceMedia.hashCode()
     private val hasOTGConnected = activity.hasOTGConnected()
     private var isDragAndDropping = false
     private var startReorderDragListener: StartReorderDragListener? = null
@@ -277,6 +276,7 @@ class DirectoryAdapter(
             menu.findItem(R.id.cab_move_to_bottom)?.isVisible = hasDirs && !hasMedia && isDragAndDropping
             menu.findItem(R.id.cab_change_order)?.isVisible = hasDirs && !hasMedia && dirs.size > 1
             menu.findItem(R.id.cab_rename)?.isVisible = isOneMediaSelected || isOneDirSelected
+            menu.findItem(R.id.cab_change_cover_image)?.isVisible = isOneDirSelected
             menu.findItem(R.id.cab_edit)?.isVisible = isOneMediaSelected && firstMedia != null && firstMedia.type != TYPE_SVGS && firstMedia.type != TYPE_VIDEOS
             menu.findItem(R.id.cab_open_with)?.isVisible = isOneMediaSelected
             menu.findItem(R.id.cab_set_as)?.isVisible = isOneMediaSelected && firstMedia != null && firstMedia.type != TYPE_VIDEOS
@@ -1370,24 +1370,46 @@ class DirectoryAdapter(
         }
     }
 
+    @android.annotation.SuppressLint("NotifyDataSetChanged")
     fun updateData(
         newDirs: ArrayList<Directory>,
         newSpaceMedia: ArrayList<Medium>,
         groupDirectSubfolders: Boolean = this.groupDirectSubfolders
     ) {
         val directories = ArrayList(newDirs)
+        val oldMedia = spaceMedia
         val media = ArrayList(newSpaceMedia)
-        if (directories.hashCode() != currentDirectoriesHash ||
-            media.hashCode() != currentSpaceMediaHash ||
-            this.groupDirectSubfolders != groupDirectSubfolders
-        ) {
-            currentDirectoriesHash = directories.hashCode()
-            currentSpaceMediaHash = media.hashCode()
+        val directoriesHash = directories.hashCode()
+        val dirsChanged = directoriesHash != currentDirectoriesHash || this.groupDirectSubfolders != groupDirectSubfolders
+
+        if (dirsChanged || oldMedia.size != media.size) {
+            currentDirectoriesHash = directoriesHash
             this.groupDirectSubfolders = groupDirectSubfolders
             dirs = directories
             spaceMedia = media
             notifyDataSetChanged()
             finishActMode()
+            return
+        }
+
+        val changedIndices = ArrayList<Int>()
+        for (i in media.indices) {
+            if (oldMedia[i].hasVisualChangeComparedTo(media[i])) {
+                changedIndices.add(i)
+            }
+        }
+
+        spaceMedia = media
+        if (changedIndices.isEmpty()) {
+            return
+        }
+
+        val structuralChange = changedIndices.any { idx -> oldMedia[idx].path != media[idx].path }
+        if (structuralChange || changedIndices.size > media.size / 2) {
+            notifyDataSetChanged()
+            finishActMode()
+        } else {
+            changedIndices.forEach { notifyItemChanged(dirs.size + it) }
         }
     }
 

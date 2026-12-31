@@ -8,7 +8,10 @@ import android.provider.Settings
 import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
+import android.view.animation.AlphaAnimation
 import android.view.animation.Animation
+import android.view.animation.AnimationSet
 import android.view.animation.AnimationUtils
 import android.widget.ImageView
 import androidx.core.graphics.createBitmap
@@ -22,6 +25,9 @@ import androidx.core.graphics.createBitmap
 internal class VaultScreenTransition(private val activity: Activity, private val screen: View) {
     private var previousScreen: ImageView? = null
     private var screenBackground: Drawable? = null
+    private var pendingPreDrawListener: ViewTreeObserver.OnPreDrawListener? = null
+    private var activeEnter: Animation? = null
+    private var activeExit: Animation? = null
     private val finish = Runnable { cancel() }
 
     fun play(isClosing: Boolean, backgroundColor: Int, showNextScreen: () -> Unit) {
@@ -33,16 +39,19 @@ internal class VaultScreenTransition(private val activity: Activity, private val
             return
         }
 
-        val enter = loadAnimation(
+        val rawEnter = loadAnimation(
             if (isClosing) android.R.attr.activityCloseEnterAnimation else android.R.attr.activityOpenEnterAnimation,
             scale
         )
-        val exit = loadAnimation(
+        val rawExit = loadAnimation(
             if (isClosing) android.R.attr.activityCloseExitAnimation else android.R.attr.activityOpenExitAnimation,
             scale
         )
+        // Keep the underlying screen opaque so system fade animations never expose the window background.
+        val enter = if (isClosing) stripAlpha(rawEnter) else rawEnter
+        val exit = if (isClosing) rawExit else stripAlpha(rawExit)
         // the old picture must not come back between the end of its animation and its removal
-        exit.fillAfter = true
+        exit?.fillAfter = true
 
         val container = screen.parent as ViewGroup
         val overlay = ImageView(activity).apply { setImageBitmap(picture) }
@@ -55,20 +64,107 @@ internal class VaultScreenTransition(private val activity: Activity, private val
         screenBackground = screen.background
         screen.setBackgroundColor(backgroundColor)
 
-        overlay.startAnimation(exit)
-        screen.startAnimation(enter)
-        screen.postDelayed(finish, maxOf(enter.computeDurationHint(), exit.computeDurationHint()))
+        val listener = object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                removePreDrawListener()
+                if (previousScreen !== overlay) {
+                    return true
+                }
+                startAnimations(overlay, enter, exit)
+                return true
+            }
+        }
+        pendingPreDrawListener = listener
+        screen.viewTreeObserver.addOnPreDrawListener(listener)
     }
 
     /** Also drops the picture of the previous screen, so it has to run whenever the vault hides its content. */
     fun cancel() {
+        removePreDrawListener()
         val overlay = previousScreen ?: return
         previousScreen = null
         screen.removeCallbacks(finish)
+        activeEnter?.setAnimationListener(null)
+        activeExit?.setAnimationListener(null)
+        activeEnter = null
+        activeExit = null
         screen.clearAnimation()
         screen.background = screenBackground
         overlay.clearAnimation()
         (overlay.parent as? ViewGroup)?.removeView(overlay)
+    }
+
+    private fun startAnimations(overlay: ImageView, enter: Animation?, exit: Animation?) {
+        val enterDuration = enter?.computeDurationHint() ?: 0L
+        val exitDuration = exit?.computeDurationHint() ?: 0L
+        val maxDuration = maxOf(enterDuration, exitDuration)
+        if (maxDuration <= 0L) {
+            screen.post(finish)
+            return
+        }
+
+        val longest = if (exitDuration >= enterDuration) exit else enter
+        longest?.setAnimationListener(object : Animation.AnimationListener {
+            override fun onAnimationStart(animation: Animation?) = Unit
+            override fun onAnimationRepeat(animation: Animation?) = Unit
+            override fun onAnimationEnd(animation: Animation?) {
+                screen.post(finish)
+            }
+        })
+
+        activeEnter = enter
+        activeExit = exit
+        if (exit != null) {
+            overlay.startAnimation(exit)
+        }
+        if (enter != null) {
+            screen.startAnimation(enter)
+        }
+        screen.postDelayed(finish, maxDuration + FINISH_FALLBACK_DELAY_MS)
+    }
+
+    private fun removePreDrawListener() {
+        val listener = pendingPreDrawListener ?: return
+        pendingPreDrawListener = null
+        val observer = screen.viewTreeObserver
+        if (observer.isAlive) {
+            observer.removeOnPreDrawListener(listener)
+        }
+    }
+
+    private fun stripAlpha(animation: Animation): Animation? {
+        return when (animation) {
+            is AlphaAnimation -> null
+            is AnimationSet -> {
+                if (animation.animations.none { containsAlpha(it) }) {
+                    return animation
+                }
+                val filtered = AnimationSet(false).apply {
+                    startOffset = animation.startOffset
+                    fillAfter = animation.fillAfter
+                    fillBefore = animation.fillBefore
+                    isFillEnabled = animation.isFillEnabled
+                }
+                animation.animations.forEach { child ->
+                    stripAlpha(child)?.let {
+                        if (it.interpolator == null && animation.interpolator != null) {
+                            it.interpolator = animation.interpolator
+                        }
+                        filtered.addAnimation(it)
+                    }
+                }
+                if (filtered.animations.isEmpty()) null else filtered
+            }
+            else -> animation
+        }
+    }
+
+    private fun containsAlpha(animation: Animation): Boolean {
+        return when (animation) {
+            is AlphaAnimation -> true
+            is AnimationSet -> animation.animations.any { containsAlpha(it) }
+            else -> false
+        }
     }
 
     private fun takePicture(backgroundColor: Int): Bitmap? {
@@ -93,5 +189,9 @@ internal class VaultScreenTransition(private val activity: Activity, private val
         val animationId = attributes.getResourceId(0, 0)
         attributes.recycle()
         return AnimationUtils.loadAnimation(activity, animationId).apply { scaleCurrentDuration(scale) }
+    }
+
+    companion object {
+        private const val FINISH_FALLBACK_DELAY_MS = 100L
     }
 }

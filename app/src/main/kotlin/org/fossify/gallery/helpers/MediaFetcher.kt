@@ -79,6 +79,9 @@ class MediaFetcher(val context: Context) {
                             media.forEach { medium ->
                                 if (medium.path == newMedium.path) {
                                     newMedium.size = medium.size
+                                    if (newMedium.modified <= 1L && medium.modified > 1L) {
+                                        newMedium.modified = medium.modified
+                                    }
                                 }
                             }
                         }
@@ -152,7 +155,7 @@ class MediaFetcher(val context: Context) {
     }
 
     // a single query for every video, asking for the durations one by one is slow on big libraries
-    private fun getAllVideoDurations(): Map<String, Int> {
+    fun getAllVideoDurations(): Map<String, Int> {
         val durations = HashMap<String, Int>()
         val projection = arrayOf(Video.Media.DATA, Video.Media.DURATION)
         try {
@@ -494,7 +497,8 @@ class MediaFetcher(val context: Context) {
                 var newLastModified = lastModifieds[path]
                 if (newLastModified == null) {
                     newLastModified = if (getProperLastModified) {
-                        file.lastModified()
+                        // Match MediaStore DATE_MODIFIED precision (whole seconds) so indexed and unindexed files sort consistently.
+                        (file.lastModified() / 1000L) * 1000L
                     } else {
                         0L
                     }
@@ -502,8 +506,8 @@ class MediaFetcher(val context: Context) {
                 lastModified = newLastModified
 
                 var dateTaken = lastModified
-                val videoDuration = if (getVideoDurations && isVideo) {
-                    videoDurations[path] ?: context.getDuration(path) ?: 0
+                val videoDuration = if (isVideo) {
+                    videoDurations[path] ?: (if (getVideoDurations) context.getDuration(path) else null) ?: 0
                 } else {
                     0
                 }
@@ -903,6 +907,10 @@ class MediaFetcher(val context: Context) {
                 sorting and SORT_BY_SIZE != 0 -> o1.size.compareTo(o2.size)
                 sorting and SORT_BY_DATE_MODIFIED != 0 -> o1.modified.compareTo(o2.modified)
                 else -> o1.taken.compareTo(o2.taken)
+            }
+
+            if (result == 0) {
+                result = o1.path.lowercase(Locale.getDefault()).compareTo(o2.path.lowercase(Locale.getDefault()))
             }
 
             if (sorting and SORT_DESCENDING != 0) {

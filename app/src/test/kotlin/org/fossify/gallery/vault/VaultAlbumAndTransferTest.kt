@@ -85,9 +85,193 @@ class VaultAlbumAndTransferTest {
             assertEquals(2, album.sortOrder)
             assertTrue(album.isPinned)
             assertFalse(album.keepWhenEmpty)
+            assertNull(album.coverItemId)
 
             catalog.pruneEmptyAlbums()
             assertTrue(catalog.albums().isEmpty())
+        }
+    }
+
+    @Test
+    fun setAlbumCoverStoresEncryptedCoverItemIdRejectsMissingItemsAndResetsToDefault() {
+        val dir = trackedDir()
+        val index = FakeVaultIndex()
+        val session = newUnlockedSession()
+        val engine = newEngine(dir, session, index)
+
+        val album = (engine.createAlbum(parentId = null, name = "Covers") as VaultAlbumCreateResult.Created).album
+        val itemId = "cover-item-secret-id"
+        session.withMasterKey { masterKey ->
+            VaultCatalog(index, masterKey).use { catalog ->
+                catalog.save(
+                    VaultItem(
+                        id = itemId,
+                        albumId = album.id,
+                        name = "sunset.jpg",
+                        sourcePath = "/storage/emulated/0/Covers/sunset.jpg",
+                        type = TYPE_IMAGES,
+                        size = 100L,
+                        modified = 1L,
+                        taken = 1L,
+                        state = VaultItemState.STORED
+                    )
+                )
+            }
+        }
+
+        // Unknown item id is rejected.
+        assertFalse(engine.setAlbumCover(album.id, "does-not-exist"))
+        assertNull(engine.contents()!!.albums.single { it.id == album.id }.coverItemId)
+
+        // Valid stored item id is saved encrypted.
+        assertTrue(engine.setAlbumCover(album.id, itemId))
+        val rawRow = index.albums().single { it.id == album.id }
+        assertFalse(String(rawRow.metadata, Charsets.UTF_8).contains(itemId))
+        assertEquals(itemId, engine.contents()!!.albums.single { it.id == album.id }.coverItemId)
+
+        // Resetting to null restores automatic cover.
+        assertTrue(engine.setAlbumCover(album.id, null))
+        assertNull(engine.contents()!!.albums.single { it.id == album.id }.coverItemId)
+    }
+
+    @Test
+    fun movingCoverItemToAnotherAlbumClearsSourceAlbumCover() {
+        val dir = trackedDir()
+        val index = FakeVaultIndex()
+        val session = newUnlockedSession()
+        val engine = newEngine(dir, session, index)
+
+        val sourceAlbum = (engine.createAlbum(parentId = null, name = "Source") as VaultAlbumCreateResult.Created).album
+        val targetAlbum = (engine.createAlbum(parentId = null, name = "Target") as VaultAlbumCreateResult.Created).album
+        val itemId = "moved-cover-id"
+        session.withMasterKey { masterKey ->
+            VaultCatalog(index, masterKey).use { catalog ->
+                catalog.save(
+                    VaultItem(
+                        id = itemId,
+                        albumId = sourceAlbum.id,
+                        name = "cover.jpg",
+                        sourcePath = "/storage/emulated/0/Source/cover.jpg",
+                        type = TYPE_IMAGES,
+                        size = 100L,
+                        modified = 1L,
+                        taken = 1L,
+                        state = VaultItemState.STORED
+                    )
+                )
+            }
+        }
+
+        assertTrue(engine.setAlbumCover(sourceAlbum.id, itemId))
+        assertEquals(itemId, engine.contents()!!.albums.single { it.id == sourceAlbum.id }.coverItemId)
+
+        val report = engine.copyOrMove(
+            selection = VaultSelection(itemIds = setOf(itemId)),
+            destinationAlbumId = targetAlbum.id,
+            isCopyOperation = false,
+            resolver = { VaultConflictResolution.KEEP_BOTH }
+        )
+        assertNotNull(report)
+        assertEquals(1, report!!.transferred)
+        assertNull(engine.contents()!!.albums.single { it.id == sourceAlbum.id }.coverItemId)
+        assertEquals(targetAlbum.id, engine.contents()!!.items.single { it.id == itemId }.albumId)
+    }
+
+    @Test
+    fun movingCoverItemOrSubfolderUpdatesLostAncestorCoversOnly() {
+        val dir = trackedDir()
+        val index = FakeVaultIndex()
+        val session = newUnlockedSession()
+        val engine = newEngine(dir, session, index)
+
+        val parentA = (engine.createAlbum(parentId = null, name = "A") as VaultAlbumCreateResult.Created).album
+        val childB = (engine.createAlbum(parentId = parentA.id, name = "B") as VaultAlbumCreateResult.Created).album
+        val childC = (engine.createAlbum(parentId = parentA.id, name = "C") as VaultAlbumCreateResult.Created).album
+        val other = (engine.createAlbum(parentId = null, name = "Other") as VaultAlbumCreateResult.Created).album
+        val itemId = "nested-cover-id"
+        session.withMasterKey { masterKey ->
+            VaultCatalog(index, masterKey).use { catalog ->
+                catalog.save(
+                    VaultItem(
+                        id = itemId,
+                        albumId = childB.id,
+                        name = "nested.jpg",
+                        sourcePath = "/storage/emulated/0/A/B/nested.jpg",
+                        type = TYPE_IMAGES,
+                        size = 100L,
+                        modified = 1L,
+                        taken = 1L,
+                        state = VaultItemState.STORED
+                    )
+                )
+            }
+        }
+
+        assertTrue(engine.setAlbumCover(parentA.id, itemId))
+        assertTrue(engine.setAlbumCover(childB.id, itemId))
+
+        // Move item from A/B to A/C: B loses cover, A keeps cover because item stayed inside A.
+        engine.copyOrMove(
+            selection = VaultSelection(itemIds = setOf(itemId)),
+            destinationAlbumId = childC.id,
+            isCopyOperation = false,
+            resolver = { VaultConflictResolution.KEEP_BOTH }
+        )
+        assertNull(engine.contents()!!.albums.single { it.id == childB.id }.coverItemId)
+        assertEquals(itemId, engine.contents()!!.albums.single { it.id == parentA.id }.coverItemId)
+
+        // Set cover on C as well, then move subfolder C out of A into Other:
+        // A loses cover (item left A), C keeps its own cover.
+        assertTrue(engine.setAlbumCover(childC.id, itemId))
+        engine.copyOrMove(
+            selection = VaultSelection(albumIds = setOf(childC.id)),
+            destinationAlbumId = other.id,
+            isCopyOperation = false,
+            resolver = { VaultConflictResolution.KEEP_BOTH }
+        )
+        assertNull(engine.contents()!!.albums.single { it.id == parentA.id }.coverItemId)
+        assertEquals(itemId, engine.contents()!!.albums.single { it.id == childC.id }.coverItemId)
+    }
+
+    @Test
+    fun movingSubalbumClearsAncestorCoverPointingAtARestoringItem() {
+        // empty target: a failed restore that is still shown. Otherwise: an interrupted one that recovery can undo
+        for (restoreTarget in listOf("", "/storage/emulated/0/Restored/cover.jpg")) {
+            val dir = trackedDir()
+            val index = FakeVaultIndex()
+            val session = newUnlockedSession()
+            val engine = newEngine(dir, session, index)
+
+            val parent = (engine.createAlbum(parentId = null, name = "A") as VaultAlbumCreateResult.Created).album
+            val child = (engine.createAlbum(parentId = parent.id, name = "B") as VaultAlbumCreateResult.Created).album
+            val other = (engine.createAlbum(parentId = null, name = "Other") as VaultAlbumCreateResult.Created).album
+            val item = VaultItem(
+                id = "restoring-cover-id",
+                albumId = child.id,
+                name = "cover.jpg",
+                sourcePath = "/storage/emulated/0/A/B/cover.jpg",
+                type = TYPE_IMAGES,
+                size = 100L,
+                modified = 1L,
+                taken = 1L,
+                state = VaultItemState.STORED
+            )
+            fun save(saved: VaultItem) {
+                session.withMasterKey { masterKey -> VaultCatalog(index, masterKey).use { it.save(saved) } }
+            }
+            save(item)
+            assertTrue(engine.setAlbumCover(parent.id, item.id))
+            save(item.copy(state = VaultItemState.RESTORING, restoreTargetPath = restoreTarget))
+
+            val report = engine.copyOrMove(
+                selection = VaultSelection(albumIds = setOf(child.id)),
+                destinationAlbumId = other.id,
+                isCopyOperation = false,
+                resolver = { VaultConflictResolution.KEEP_BOTH }
+            )
+
+            assertEquals(1, report!!.transferred)
+            assertNull(engine.contents()!!.albums.single { it.id == parent.id }.coverItemId)
         }
     }
 
