@@ -151,5 +151,12 @@ data class Medium(
             (size <= 0L || other.size <= 0L || size == other.size)
     }
 
+    // a different size or modification time means the file was replaced, its old duration does not apply anymore.
+    // Unknown values do not count, and times are compared in seconds as MediaStore does not store milliseconds
+    fun canReuseVideoDurationOf(previous: Medium): Boolean {
+        val wasModified = modified > 1L && previous.modified > 1L && modified / 1000L != previous.modified / 1000L
+        return !wasModified && (previous.size == size || previous.size == 0L || size == 0L)
+    }
+
     fun toFileDirItem() = FileDirItem(path, name, false, 0, size, modified, mediaStoreId)
 }

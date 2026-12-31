@@ -80,8 +80,7 @@ interface MediumDao {
 
         replaceAll(media.map { medium ->
             val previous = saved[medium.path]
-            // a different size means the file was replaced, its old duration does not apply anymore
-            if (previous != null && (previous.size == medium.size || previous.size == 0L || medium.size == 0L)) {
+            if (previous != null && medium.canReuseVideoDurationOf(previous)) {
                 medium.copy(videoDuration = previous.videoDuration)
             } else {
                 medium

@@ -2290,7 +2290,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         for (item in newMedia) {
             if (item is Medium && item.isVideo() && item.videoDuration == 0) {
                 val previous = knownDurations[item.path]
-                if (previous != null && (previous.size == item.size || previous.size == 0L || item.size == 0L)) {
+                if (previous != null && item.canReuseVideoDurationOf(previous)) {
                     result.add(item.copy(videoDuration = previous.videoDuration))
                     replacedAny = true
                     continue
