@@ -1211,15 +1211,22 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     }
 
     private fun searchQueryChanged(text: String) {
+        // the directory can be switched in place while the results are being prepared
+        val spaceId = mDisplayedSpaceId
+        val path = mPath
         ensureBackgroundThread {
             try {
                 val filtered = mMedia.filterIsInstance<Medium>()
                     .filterTo(ArrayList()) { it.name.contains(text, true) }
                 filtered.sortBy { !it.name.startsWith(text, true) }
                 val grouped = MediaFetcher(applicationContext).groupMedia(
-                    media = filtered, path = mPath
+                    media = filtered, path = path
                 )
                 runOnUiThread {
+                    if (spaceId != mDisplayedSpaceId || path != mPath) {
+                        return@runOnUiThread
+                    }
+
                     if (grouped.isEmpty()) {
                         binding.mediaEmptyTextPlaceholder.text =
                             getString(org.fossify.commons.R.string.no_items_found)
