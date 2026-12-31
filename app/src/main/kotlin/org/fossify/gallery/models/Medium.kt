@@ -140,5 +140,16 @@ data class Medium(
         return false
     }
 
+    fun hasDurationOnlyChangeComparedTo(other: Medium): Boolean {
+        return videoDuration != other.videoDuration &&
+            name == other.name &&
+            path == other.path &&
+            type == other.type &&
+            isFavorite == other.isFavorite &&
+            deletedTS == other.deletedTS &&
+            (modified <= 1L || other.modified <= 1L || modified / 1000L == other.modified / 1000L) &&
+            (size <= 0L || other.size <= 0L || size == other.size)
+    }
+
     fun toFileDirItem() = FileDirItem(path, name, false, 0, size, modified, mediaStoreId)
 }

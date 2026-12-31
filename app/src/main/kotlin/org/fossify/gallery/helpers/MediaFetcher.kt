@@ -497,7 +497,8 @@ class MediaFetcher(val context: Context) {
                 var newLastModified = lastModifieds[path]
                 if (newLastModified == null) {
                     newLastModified = if (getProperLastModified) {
-                        file.lastModified()
+                        // Match MediaStore DATE_MODIFIED precision (whole seconds) so indexed and unindexed files sort consistently.
+                        (file.lastModified() / 1000L) * 1000L
                     } else {
                         0L
                     }
@@ -906,6 +907,10 @@ class MediaFetcher(val context: Context) {
                 sorting and SORT_BY_SIZE != 0 -> o1.size.compareTo(o2.size)
                 sorting and SORT_BY_DATE_MODIFIED != 0 -> o1.modified.compareTo(o2.modified)
                 else -> o1.taken.compareTo(o2.taken)
+            }
+
+            if (result == 0) {
+                result = o1.path.lowercase(Locale.getDefault()).compareTo(o2.path.lowercase(Locale.getDefault()))
             }
 
             if (sorting and SORT_DESCENDING != 0) {

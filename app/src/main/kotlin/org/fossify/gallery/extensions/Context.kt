@@ -1858,8 +1858,23 @@ fun Context.addPathToDB(path: String) {
         }
 
         try {
-            val now = System.currentTimeMillis()
-            mediaDB.insert(createMediumFromPath(path, now, now))
+            val file = File(path)
+            val fileModified = file.lastModified().takeIf { it > 0L }?.let { (it / 1000L) * 1000L }
+                ?: System.currentTimeMillis()
+            val fileSize = file.length()
+            val existing = mediaDB.getMediaFromFullPaths(listOf(path)).firstOrNull()
+            // Keep existing dates/duration when the file was not replaced in place.
+            if (
+                existing != null &&
+                existing.size > 0L &&
+                existing.size == fileSize &&
+                existing.modified > 0L &&
+                existing.modified / 1000L == fileModified / 1000L
+            ) {
+                return@ensureBackgroundThread
+            }
+
+            mediaDB.insert(createMediumFromPath(path, fileModified, fileModified))
         } catch (ignored: Exception) {
         }
     }

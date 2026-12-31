@@ -126,6 +126,7 @@ class MediaAdapter(
         private const val ITEM_SECTION = 0
         private const val ITEM_MEDIUM_VIDEO_PORTRAIT = 1
         private const val ITEM_MEDIUM_PHOTO = 2
+        private const val PAYLOAD_VIDEO_DURATION = "payload_video_duration"
     }
 
     private val config = activity.config
@@ -174,6 +175,23 @@ class MediaAdapter(
             }
         }
         return createViewHolder(binding.root)
+    }
+
+    override fun onBindViewHolder(holder: ViewHolder, position: Int, payloads: MutableList<Any>) {
+        if (payloads.isNotEmpty() && payloads.all { it == PAYLOAD_VIDEO_DURATION }) {
+            val medium = media.getOrNull(position) as? Medium
+            if (medium != null) {
+                bindItem(holder.itemView, medium).apply {
+                    val showVideoDuration = medium.isVideo() && config.showThumbnailVideoDuration
+                    if (showVideoDuration) {
+                        videoDuration?.text = medium.videoDuration.getFormattedDuration()
+                    }
+                    videoDuration?.beVisibleIf(showVideoDuration)
+                }
+                return
+            }
+        }
+        super.onBindViewHolder(holder, position, payloads)
     }
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
@@ -854,35 +872,40 @@ class MediaAdapter(
             return
         }
 
-        val changedIndices = ArrayList<Int>()
+        val durationOnlyIndices = ArrayList<Int>()
+        val otherChangedIndices = ArrayList<Int>()
         for (i in thumbnailItems.indices) {
             val oldItem = oldMedia[i]
             val newItem = thumbnailItems[i]
-            val changed = when {
-                oldItem is Medium && newItem is Medium -> oldItem.hasVisualChangeComparedTo(newItem)
-                else -> oldItem != newItem
-            }
-            if (changed) {
-                changedIndices.add(i)
+            when {
+                oldItem is Medium && newItem is Medium -> {
+                    if (oldItem.hasDurationOnlyChangeComparedTo(newItem)) {
+                        durationOnlyIndices.add(i)
+                    } else if (oldItem.hasVisualChangeComparedTo(newItem)) {
+                        otherChangedIndices.add(i)
+                    }
+                }
+                oldItem != newItem -> otherChangedIndices.add(i)
             }
         }
 
         media = thumbnailItems
-        if (changedIndices.isEmpty()) {
+        if (durationOnlyIndices.isEmpty() && otherChangedIndices.isEmpty()) {
             return
         }
 
-        // If paths changed order/membership or many items changed, fall back to a full refresh.
-        val structuralChange = changedIndices.any { idx ->
+        // If paths changed order/membership or many non-duration items changed, fall back to a full refresh.
+        val structuralChange = otherChangedIndices.any { idx ->
             val oldItem = oldMedia[idx]
             val newItem = thumbnailItems[idx]
             oldItem.javaClass != newItem.javaClass || (oldItem is Medium && newItem is Medium && oldItem.path != newItem.path)
         }
-        if (structuralChange || changedIndices.size > thumbnailItems.size / 2) {
+        if (structuralChange || otherChangedIndices.size > thumbnailItems.size / 2) {
             notifyDataSetChanged()
             finishActMode()
         } else {
-            changedIndices.forEach { notifyItemChanged(it) }
+            otherChangedIndices.forEach { notifyItemChanged(it) }
+            durationOnlyIndices.forEach { notifyItemChanged(it, PAYLOAD_VIDEO_DURATION) }
         }
     }
 

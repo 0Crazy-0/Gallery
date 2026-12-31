@@ -183,6 +183,8 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     private var mLatestMediaId = 0L
     private var mLatestMediaDateId = 0L
     private var mLastMediaHandler = Handler(Looper.getMainLooper())
+    private var mDebouncedReloadHandler = Handler(Looper.getMainLooper())
+    private var mDebouncedReloadRunnable: Runnable? = null
     private var mTempShowHiddenHandler = Handler(Looper.getMainLooper())
     private var mCurrAsyncTask: GetMediaAsynctask? = null
     private val mMediaRequestId = AtomicInteger(0)
@@ -414,6 +416,8 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         binding.mediaRefreshLayout.isRefreshing = false
         storeStateVariables()
         mLastMediaHandler.removeCallbacksAndMessages(null)
+        mDebouncedReloadHandler.removeCallbacksAndMessages(null)
+        mDebouncedReloadRunnable = null
 
         if (mMedia.isNotEmpty()) {
             mCurrAsyncTask?.stopFetching()
@@ -445,6 +449,8 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
 
         unregisterFileUpdateListener()
         mTempShowHiddenHandler.removeCallbacksAndMessages(null)
+        mDebouncedReloadHandler.removeCallbacksAndMessages(null)
+        mDebouncedReloadRunnable = null
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -1358,6 +1364,19 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         binding.mediaFastscroller.setScrollVertically(!scrollHorizontally)
     }
 
+    private fun scheduleDebouncedReload(delayMs: Long = 500L) {
+        mDebouncedReloadRunnable?.let(mDebouncedReloadHandler::removeCallbacks)
+        val runnable = Runnable {
+            mDebouncedReloadRunnable = null
+            if (!isFinishing && !isDestroyed) {
+                cancelActiveMediaFetch()
+                getMedia()
+            }
+        }
+        mDebouncedReloadRunnable = runnable
+        mDebouncedReloadHandler.postDelayed(runnable, delayMs)
+    }
+
     private fun checkLastMediaChanged() {
         if (isDestroyed || config.getFolderSorting(mPath) and SORT_BY_RANDOM != 0) {
             return
@@ -1372,7 +1391,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
                     mLatestMediaId = mediaId
                     mLatestMediaDateId = mediaDateId
                     runOnUiThread {
-                        getMedia()
+                        scheduleDebouncedReload()
                     }
                 } else {
                     checkLastMediaChanged()
@@ -1546,7 +1565,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
             shouldLoadCached = !mLoadedInitialPhotos
             mLoadedInitialPhotos = true
             if (!shouldLoadCached) {
-                startAsyncTask(requestId)
+                startAsyncTask(requestId, ArrayList(mMedia))
                 return
             }
         }
@@ -1601,8 +1620,9 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
 
                     mCurrAsyncTask = null
 
+                    val preservedMedia = preserveKnownVideoDurations(newMedia, cachedMedia)
                     try {
-                        gotMedia(newMedia, false)
+                        gotMedia(preservedMedia, false)
                     } catch (e: Exception) {
                         return@ensureBackgroundThread
                     }
@@ -2198,6 +2218,40 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         getMedia()
     }
 
+    private fun preserveKnownVideoDurations(
+        newMedia: ArrayList<ThumbnailItem>,
+        cachedMedia: List<ThumbnailItem>
+    ): ArrayList<ThumbnailItem> {
+        val knownDurations = HashMap<String, Medium>()
+        cachedMedia.forEach { item ->
+            if (item is Medium && item.isVideo() && item.videoDuration > 0) {
+                knownDurations[item.path] = item
+            }
+        }
+        if (knownDurations.isEmpty()) {
+            return newMedia
+        }
+
+        var replacedAny = false
+        val result = ArrayList<ThumbnailItem>(newMedia.size)
+        for (item in newMedia) {
+            if (item is Medium && item.isVideo() && item.videoDuration == 0) {
+                val previous = knownDurations[item.path]
+                if (previous != null && (previous.size == item.size || previous.size == 0L || item.size == 0L)) {
+                    result.add(item.copy(videoDuration = previous.videoDuration))
+                    replacedAny = true
+                    continue
+                }
+            }
+            result.add(item)
+        }
+        return if (replacedAny) result else newMedia
+    }
+
+    override fun isViewingPath(path: String): Boolean {
+        return !mShowAll && path.trimEnd('/') == mPath.trimEnd('/')
+    }
+
     override fun onCopyMoveCompleted(
         fileDirItems: ArrayList<FileDirItem>,
         destinationPath: String,
@@ -2207,7 +2261,7 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
         super.onCopyMoveCompleted(fileDirItems, destinationPath, isCopyOperation, movedPaths)
         // media copied into this folder, like the ones added to an empty folder, have to show up too
         if (!isCopyOperation || destinationPath.trimEnd('/') == mPath.trimEnd('/')) {
-            refreshItems()
+            scheduleDebouncedReload(delayMs = 300L)
         }
     }
 
