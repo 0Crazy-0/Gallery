@@ -256,7 +256,7 @@ class VaultAlbumAndTransferTest {
                 taken = 1L,
                 state = VaultItemState.STORED
             )
-            val save = { saved: VaultItem ->
+            fun save(saved: VaultItem) {
                 session.withMasterKey { masterKey -> VaultCatalog(index, masterKey).use { it.save(saved) } }
             }
             save(item)
