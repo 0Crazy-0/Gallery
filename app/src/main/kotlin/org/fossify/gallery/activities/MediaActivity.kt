@@ -2240,7 +2240,10 @@ class MediaActivity : SimpleActivity(), MediaOperationsListener {
     }
 
     private fun currentMediaScrollPosition(): ScrollPositionState? {
-        return mPendingScrollRestore ?: binding.mediaGrid.captureScrollPosition()
+        // while a space switch waits for its media, the grid still holds the position of the space that was left
+        val isGridStale = mSpaceSwitchInteractionGuard.isInteractionLocked()
+        return mPendingScrollRestore
+            ?: if (isGridStale) null else binding.mediaGrid.captureScrollPosition()
     }
 
     private fun clearLastOpenedDirectoryIfNeeded() {

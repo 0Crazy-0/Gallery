@@ -3033,8 +3033,12 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     }
 
     private fun currentMainScrollPosition(): ScrollPositionState? {
+        // until the replacement folders arrive, the grid still holds the position of what was shown before
+        val isGridStale = mIsGridBehindNavigation ||
+            mReloadDirsOnResume ||
+            mSpaceSwitchInteractionGuard.isInteractionLocked()
         return mPendingMainScrollRestore
-            ?: if (mIsGridBehindNavigation) null else binding.directoriesGrid.captureScrollPosition()
+            ?: if (isGridStale) null else binding.directoriesGrid.captureScrollPosition()
     }
 
     private fun restoreSubfolderState() {
@@ -4222,7 +4226,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             mCurrentPathPrefix = ""
             mOpenedSubfolders = arrayListOf("")
             mPendingMainScrollRestore = null
-            saveMainActivityBrowsingState()
+            // the grid is not locked yet, but it still shows the space that was left
+            saveMainActivityBrowsingState(mainScrollPosition = null)
         }
 
         if (binding.mainMenu.isSearchOpen) {
