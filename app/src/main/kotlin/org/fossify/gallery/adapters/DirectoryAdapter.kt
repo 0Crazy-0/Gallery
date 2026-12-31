@@ -800,6 +800,10 @@ class DirectoryAdapter(
 
                     finishActMode()
                     listener?.updateDirectories(newDirs)
+                    // adding the .nomedia file can fail, nothing has to be dropped then
+                    if (path.doesThisOrParentHaveNoMedia(HashMap(), null)) {
+                        listener?.onFolderHidden(path)
+                    }
                 }
             }
         }

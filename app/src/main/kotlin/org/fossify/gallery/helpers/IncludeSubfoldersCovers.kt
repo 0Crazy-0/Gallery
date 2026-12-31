@@ -21,14 +21,19 @@ import java.util.Locale
  *
  * The covers are only shown, they are never written into the folders or the database.
  */
+@Suppress("TooManyFunctions")
 class IncludeSubfoldersCovers(private val context: Context) {
     @Volatile
     private var covers = Covers()
 
+    // bumped by [removeCoversInside], so a pass that was already running does not bring the removed covers back
+    private var removals = 0
+
     /** Fast pass over the cached media, to be shown before the folders are scanned again. Call off the main thread. */
     fun loadCached(dirs: List<Directory>, isPickImage: Boolean, isPickVideo: Boolean) {
-        val previous = covers
         resolveAndStore(dirs, isStillWanted = { true }) { path, key, noMediaFolders ->
+            // read here, so a cover removed by [removeCoversInside] is not taken from an older copy
+            val previous = covers
             previous.paths[key]?.takeIf {
                 previous.noMediaFolders == noMediaFolders && context.getDoesFilePathExist(it, context.config.OTGPath)
             } ?: findCachedCover(path, isPickImage, isPickVideo)
@@ -43,6 +48,17 @@ class IncludeSubfoldersCovers(private val context: Context) {
             val task = GetMediaAsynctask(context, path, isPickImage, isPickVideo, showAll = false) {}
             findFirstPath(task.fetchMediaBlocking(snapshot))
         }
+    }
+
+    /** Forgets the covers shown from inside a folder that has just been hidden. A cover picked by the user stays. */
+    @Synchronized
+    fun removeCoversInside(folderPath: String) {
+        val prefix = "${folderPath.trimEnd('/')}/"
+        val remaining = covers.paths.filter { (key, cover) ->
+            cover == key.pickedCover || !cover.startsWith(prefix, ignoreCase = true)
+        }
+        covers = Covers(remaining, covers.noMediaFolders)
+        removals++
     }
 
     fun applyTo(dirs: ArrayList<Directory>): ArrayList<Directory> {
@@ -81,10 +97,11 @@ class IncludeSubfoldersCovers(private val context: Context) {
         isStillWanted: () -> Boolean,
         findCover: (path: String, key: CoverKey, noMediaFolders: Set<String>) -> String?
     ) {
+        val removalsAtStart = synchronized(this) { removals }
         val albums = findAlbumsIncludingSubfolders(dirs)
         if (albums.isEmpty()) {
             if (isStillWanted()) {
-                covers = Covers()
+                store(Covers(), removalsAtStart)
             }
             return
         }
@@ -115,7 +132,14 @@ class IncludeSubfoldersCovers(private val context: Context) {
 
         // covers read while a setting or the Space was changing must not be kept under the previous state
         if (isStillWanted() && state == getContentState()) {
-            covers = Covers(resolved, noMediaFolders)
+            store(Covers(resolved, noMediaFolders), removalsAtStart)
+        }
+    }
+
+    @Synchronized
+    private fun store(newCovers: Covers, removalsAtStart: Int) {
+        if (removals == removalsAtStart) {
+            covers = newCovers
         }
     }
 

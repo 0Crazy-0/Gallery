@@ -3803,6 +3803,34 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
     }
 
+    override fun onFolderHidden(path: String) {
+        mIncludeSubfoldersCovers.removeCoversInside(path)
+        // a running fetch still lists the hidden folders and would bring them back
+        invalidateDirectoryFetch()
+
+        val prefix = "${path.trimEnd('/')}/"
+        val includedFolders = config.includedFolders
+        val remainingDirs = synchronized(mDirsFetchLock) {
+            // the folders behind the grid have to be updated too, grouping and navigation are built from them
+            val dirs = ArrayList(mDirsIgnoringSearch.ifEmpty { mDirs })
+            dirs.removeAll { dir ->
+                val isInside = dir.path.equals(path, true) || dir.path.startsWith(prefix, true)
+                isInside && !includedFolders.contains(dir.path)
+            }
+            mDirs = dirs
+            mDirsIgnoringSearch = dirs
+            dirs
+        }
+        setupAdapter(remainingDirs)
+
+        // finds the new covers of the albums, and finishes the fetch that may have been stopped above
+        val fetchIdentity = captureDirectoryFetchIdentity()
+        val dirsToValidate = ArrayList(remainingDirs)
+        ensureBackgroundThread {
+            gotDirectories(dirsToValidate, fetchIdentity)
+        }
+    }
+
     override fun onSpaceFoldersChanged() {
         val activeSpace = config.getActiveSpace()
         if (mCurrentPathPrefix.isNotEmpty() &&
