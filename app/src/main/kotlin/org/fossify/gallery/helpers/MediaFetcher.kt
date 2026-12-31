@@ -152,7 +152,7 @@ class MediaFetcher(val context: Context) {
     }
 
     // a single query for every video, asking for the durations one by one is slow on big libraries
-    private fun getAllVideoDurations(): Map<String, Int> {
+    fun getAllVideoDurations(): Map<String, Int> {
         val durations = HashMap<String, Int>()
         val projection = arrayOf(Video.Media.DATA, Video.Media.DURATION)
         try {
@@ -502,8 +502,8 @@ class MediaFetcher(val context: Context) {
                 lastModified = newLastModified
 
                 var dateTaken = lastModified
-                val videoDuration = if (getVideoDurations && isVideo) {
-                    videoDurations[path] ?: context.getDuration(path) ?: 0
+                val videoDuration = if (isVideo) {
+                    videoDurations[path] ?: (if (getVideoDurations) context.getDuration(path) else null) ?: 0
                 } else {
                     0
                 }

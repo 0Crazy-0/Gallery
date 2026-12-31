@@ -2577,6 +2577,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
             dateTakens = dateTakens
         )
         val spaceMatcher = activeSpace?.let { SpacePathMatcher(it) }
+        // the media fetched here gets cached and shown in albums, fill in the durations MediaStore already knows
+        val videoDurations = if (config.showThumbnailVideoDuration) mediaFetcher.getAllVideoDurations() else emptyMap()
         try {
             for (directory in dirs) {
                 if (!shouldContinueDirectoryFetch(fetchIdentity)) {
@@ -2607,7 +2609,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                     getVideoDurations = false,
                     lastModifieds = lastModifieds,
                     dateTakens = dateTakens,
-                    android11Files = android11Files
+                    android11Files = android11Files,
+                    videoDurations = videoDurations
                 )
 
                 if (!shouldContinueDirectoryFetch(fetchIdentity)) {
@@ -2779,7 +2782,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
                 getVideoDurations = false,
                 lastModifieds = lastModifieds,
                 dateTakens = dateTakens,
-                android11Files = android11Files
+                android11Files = android11Files,
+                videoDurations = videoDurations
             )
 
             if (!shouldContinueDirectoryFetch(fetchIdentity)) {

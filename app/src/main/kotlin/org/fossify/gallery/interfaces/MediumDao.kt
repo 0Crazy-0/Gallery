@@ -63,7 +63,31 @@ interface MediumDao {
     fun insert(medium: Medium)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    fun insertAll(media: List<Medium>)
+    fun replaceAll(media: List<Medium>)
+
+    @SuppressWarnings(RoomWarnings.QUERY_MISMATCH)
+    @Query("SELECT filename, full_path, parent_path, last_modified, date_taken, size, type, video_duration, is_favorite, deleted_ts, media_store_id FROM media WHERE full_path IN (:paths) AND video_duration > 0")
+    fun getMediaWithDuration(paths: List<String>): List<Medium>
+
+    // a video with no duration was fetched without reading it, do not let it erase the saved one
+    @Transaction
+    fun insertAll(media: List<Medium>) {
+        val saved = media.filter { it.isVideo() && it.videoDuration == 0 }
+            .map { it.path }
+            .chunked(900)
+            .flatMap { getMediaWithDuration(it) }
+            .associateBy { it.path }
+
+        replaceAll(media.map { medium ->
+            val previous = saved[medium.path]
+            // a different size means the file was replaced, its old duration does not apply anymore
+            if (previous != null && (previous.size == medium.size || previous.size == 0L || medium.size == 0L)) {
+                medium.copy(videoDuration = previous.videoDuration)
+            } else {
+                medium
+            }
+        })
+    }
 
     @Delete
     fun deleteMedia(vararg medium: Medium)
