@@ -25,7 +25,10 @@ data class Directory(
     // used with "Group direct subfolders" enabled
     @Ignore var subfoldersCount: Int = 0,
     @Ignore var subfoldersMediaCount: Int = 0,
-    @Ignore var containsMediaFilesDirectly: Boolean = true
+    @Ignore var containsMediaFilesDirectly: Boolean = true,
+
+    // the stored thumbnail, only set on copies showing another cover
+    @Ignore var storedTmb: String? = null
 ) {
 
     constructor() : this(null, "", "", "", 0, 0L, 0L, 0L, 0, 0, "", 0, 0)

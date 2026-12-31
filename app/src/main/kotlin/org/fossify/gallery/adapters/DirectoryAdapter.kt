@@ -649,20 +649,27 @@ class DirectoryAdapter(
                     }
                 }
 
+                // the cover of an album that includes its subfolders can be deeper than the folder itself
+                val moveThumbnail = { thumbnail: String ->
+                    if (thumbnail.startsWith("$sourcePath/")) {
+                        it + thumbnail.substring(sourcePath.length)
+                    } else {
+                        File(it, thumbnail.getFilenameFromPath()).absolutePath
+                    }
+                }
+
                 firstDir.apply {
                     path = it
                     name = it.getFilenameFromPath()
-                    // the cover of an album that includes its subfolders can be deeper than the folder itself
-                    tmb = if (tmb.startsWith("$sourcePath/")) {
-                        it + tmb.substring(sourcePath.length)
-                    } else {
-                        File(it, tmb.getFilenameFromPath()).absolutePath
-                    }
+                    tmb = moveThumbnail(tmb)
+                    storedTmb = storedTmb?.let(moveThumbnail)
                 }
                 updateDirs(dirs)
                 ensureBackgroundThread {
                     try {
-                        activity.directoryDB.updateDirectoryAfterRename(firstDir.tmb, firstDir.name, firstDir.path, sourcePath)
+                        val thumbnail = firstDir.storedTmb ?: firstDir.tmb
+                        activity.directoryDB
+                            .updateDirectoryAfterRename(thumbnail, firstDir.name, firstDir.path, sourcePath)
                         listener?.refreshItems()
                     } catch (e: Exception) {
                         activity.showErrorToast(e)

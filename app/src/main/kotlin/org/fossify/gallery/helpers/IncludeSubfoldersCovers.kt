@@ -59,7 +59,19 @@ class IncludeSubfoldersCovers(private val context: Context) {
                 null
             }
 
-            if (cover == null || cover == dir.tmb) dir else dir.copy(tmb = cover)
+            if (cover == null || cover == dir.tmb) dir else dir.copy(tmb = cover, storedTmb = dir.storedTmb ?: dir.tmb)
+        }
+    }
+
+    /** Undoes [applyTo]. Shown folders have to go through this before they are saved or loaded again. */
+    fun removeFrom(dirs: ArrayList<Directory>): ArrayList<Directory> {
+        if (dirs.none { it.storedTmb != null }) {
+            return dirs
+        }
+
+        return dirs.mapTo(ArrayList(dirs.size)) { dir ->
+            val storedTmb = dir.storedTmb
+            if (storedTmb == null) dir else dir.copy(tmb = storedTmb, storedTmb = null)
         }
     }
 

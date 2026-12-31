@@ -3640,7 +3640,8 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
         }
     }
 
-    private fun getCurrentlyDisplayedDirs() = getRecyclerAdapter()?.dirs ?: ArrayList()
+    private fun getCurrentlyDisplayedDirs() =
+        mIncludeSubfoldersCovers.removeFrom(getRecyclerAdapter()?.dirs ?: ArrayList())
 
     private fun setupLatestMediaId() {
         ensureBackgroundThread {
@@ -3795,8 +3796,9 @@ class MainActivity : SimpleActivity(), DirectoryOperationsListener {
     }
 
     override fun updateDirectories(directories: ArrayList<Directory>) {
+        val storedDirs = mIncludeSubfoldersCovers.removeFrom(directories)
         ensureBackgroundThread {
-            storeDirectoryItems(directories)
+            storeDirectoryItems(storedDirs)
             removeInvalidDBDirectories()
         }
     }
