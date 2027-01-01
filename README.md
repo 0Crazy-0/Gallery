@@ -78,3 +78,12 @@ Resume where you left off with optional settings in **Settings**:
 
 - Upstream project: https://github.com/FossifyOrg/Gallery
 - More Fossify apps: https://www.fossify.org
+
+## License
+
+This project is licensed under the GNU General Public License v3.0
+(`GPL-3.0-only`). See the [LICENSE](LICENSE) file for the full license text and
+[NOTICE](NOTICE) for attribution and modification details.
+
+This is a fork of [Fossify Gallery](https://github.com/FossifyOrg/Gallery);
+modifications in this fork are © 2026 0Crazy-0.
