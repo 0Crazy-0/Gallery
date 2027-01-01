@@ -86,4 +86,4 @@ This project is licensed under the GNU General Public License v3.0
 [NOTICE](NOTICE) for attribution and modification details.
 
 This is a fork of [Fossify Gallery](https://github.com/FossifyOrg/Gallery);
-modifications in this fork are © 2026 0Crazy-0.
+modifications in this fork are © 2026–2027 0Crazy-0.
